@@ -1,4 +1,5 @@
 import type { CapacitorConfig } from '@capacitor/cli';
+import { KeyboardResize } from '@capacitor/keyboard';
 
 const config: CapacitorConfig = {
   appId: 'io.zenox.app',
@@ -8,6 +9,15 @@ const config: CapacitorConfig = {
     contentInset: 'automatic',
     backgroundColor: '#070103',
     preferredContentMode: 'mobile',
+  },
+  plugins: {
+    Keyboard: {
+      resize: KeyboardResize.Body,
+      autoBackdropColor: 'dom',
+    },
+    StatusBar: {
+      overlaysWebView: true,
+    },
   },
   server: {
     androidScheme: 'https',

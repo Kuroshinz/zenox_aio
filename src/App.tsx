@@ -27,6 +27,8 @@ import {
 } from './utils/calendarUtils';
 
 const Scene = lazy(() => import('./Scene').then((m) => ({ default: m.Scene })));
+const LandingPage = lazy(() => import('./components/LandingPage').then((m) => ({ default: m.LandingPage })));
+const MobileAppIntro = lazy(() => import('./components/MobileAppIntro').then((m) => ({ default: m.MobileAppIntro })));
 const TimeAnalyticsView = lazy(() =>
   import('./components/analytics/TimeAnalyticsView').then((m) => ({ default: m.TimeAnalyticsView }))
 );
@@ -126,7 +128,7 @@ import { auth, initAuth, logout, getAccessToken, clearAccessToken, googleSignIn,
 import { fetchGoogleCalendarEvents, createGoogleCalendarEvent, deleteGoogleCalendarEvent } from './services/googleCalendarSync';
 import { fetchCalendarFromICalUrl } from './services/googleCalendarUrlSync';
 import { Bell, FileText, LayoutDashboard, CalendarDays, Dumbbell, ListChecks, Wallet } from 'lucide-react';
-import { triggerHaptic } from './utils/nativeBridge';
+import { isAppShellEnvironment, syncNativeSystemTheme, triggerHaptic } from './utils/nativeBridge';
 import { CalendarActionBar } from './components/CalendarActionBar';
 import { ToastContainer } from './components/ToastContainer';
 
@@ -154,6 +156,11 @@ export default function App() {
       document.body.classList.remove('dark');
       localStorage.setItem('gcal_theme', 'light');
     }
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) {
+      themeMeta.setAttribute('content', darkMode ? '#070103' : '#f8fafc');
+    }
+    void syncNativeSystemTheme(darkMode);
   }, [darkMode]);
 
   const toggleDarkMode = () => setDarkMode((prev) => !prev);
@@ -163,12 +170,19 @@ export default function App() {
     localStorage.setItem('gcal_lang', nextLang);
   };
 
-  // 2b. Authenticated User State (Crypto-verified session)
+  // 2b. Platform split: App Shell (.ipa / Home-Screen PWA) vs Desktop/Mobile Web Browser
+  const isAppShell = useMemo(() => isAppShellEnvironment(), []);
+  const [hasSeenAppIntro, setHasSeenAppIntro] = useState<boolean>(() => {
+    if (typeof localStorage === 'undefined') return false;
+    return localStorage.getItem('zenox_mobile_intro_seen') === 'true';
+  });
+
+  // 2c. Authenticated User State (Crypto-verified session)
   const [user, setUser] = useState<ZenoxUser | AppUser | User | null>(() => {
     return verifyZenoxSession();
   });
 
-  // 3. Current active date & view (Direct Workspace / Login shell, skip marketing landing page)
+  // 3. Current active date & view (Web shows LandingPage first; App Shell opens compact Intro/Workspace)
   const [currentDate, setCurrentDate] = useState<Date>(() => new Date());
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
   const [loginModalMode, setLoginModalMode] = useState<'login' | 'register'>('login');
@@ -177,17 +191,31 @@ export default function App() {
       return 'scene';
     }
 
+    const appShell = isAppShellEnvironment();
     const verified = verifyZenoxSession();
-    if (verified) {
-      sessionStorage.setItem('zenox_workspace_entered', 'true');
+    const enteredWorkspace =
+      typeof sessionStorage !== 'undefined' &&
+      sessionStorage.getItem('zenox_workspace_entered') === 'true';
+
+    if (verified && (appShell || enteredWorkspace)) {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem('zenox_workspace_entered', 'true');
+      }
       const saved = localStorage.getItem('gcal_view') as CalendarViewType | null;
       return saved && saved !== 'landing' ? saved : 'dashboard';
     }
 
-    return 'dashboard';
+    return appShell ? 'dashboard' : 'landing';
   });
 
   const handleViewChange = (newView: CalendarViewType) => {
+    if (newView === 'landing' && !isAppShell) {
+      setView('landing');
+      sessionStorage.removeItem('zenox_workspace_entered');
+      navigateToRoute('landing');
+      return;
+    }
+
     if (newView !== 'landing' && !user) {
       setLoginModalMode('login');
       setIsLoginModalOpen(true);
@@ -203,21 +231,29 @@ export default function App() {
 
   // Dynamic Browser Tab Space Title
   useEffect(() => {
-    if (!user) {
+    if (!isAppShell && view === 'landing') {
+      document.title = 'ZENOX · Hệ Điều Hành Hiệu Suất & Thể Hình';
+    } else if (!user) {
       document.title = 'ZENOX · Đăng Nhập';
     } else {
       document.title = `ZENOX · ${user.displayName || 'Cá Nhân'}`;
     }
-  }, [user, view]);
+  }, [user, view, isAppShell]);
 
   useEffect(() => {
     const handleRouteSync = () => {
       const route = getCurrentRoute();
       const verified = verifyZenoxSession();
 
+      if (route === 'landing' && !isAppShell) {
+        sessionStorage.removeItem('zenox_workspace_entered');
+        setView('landing');
+        return;
+      }
+
       if (route === 'workspace') {
         if (!verified) {
-          setView('dashboard');
+          setView(isAppShell ? 'dashboard' : 'landing');
           setLoginModalMode('login');
           setIsLoginModalOpen(true);
         } else {
@@ -1056,7 +1092,12 @@ export default function App() {
     setUser(null);
     localStorage.removeItem('gcal_active_user');
     sessionStorage.removeItem('zenox_workspace_entered');
-    setView('dashboard');
+    if (isAppShell) {
+      setView('dashboard');
+    } else {
+      setView('landing');
+      navigateToRoute('landing');
+    }
   };
 
   const handleAuthUserSuccess = (authedUser: ZenoxUser, syncGoogleCalendar: boolean = true) => {
@@ -1514,19 +1555,82 @@ export default function App() {
     );
   }
 
-  // Direct App Auth Guard: skip marketing landing page, open directly to clean mobile Auth screen
-  if (!user) {
+  // App Shell (.ipa / standalone PWA): compact utility intro on first launch, then direct standalone auth
+  if (isAppShell && !user) {
+    if (!hasSeenAppIntro) {
+      return (
+        <>
+          <Suspense fallback={<ChunkFallback />}>
+            <MobileAppIntro
+              lang={lang}
+              onContinue={(authMode) => {
+                localStorage.setItem('zenox_mobile_intro_seen', 'true');
+                setHasSeenAppIntro(true);
+                setLoginModalMode(authMode);
+              }}
+            />
+          </Suspense>
+          <ToastContainer />
+        </>
+      );
+    }
+
     return (
-      <LoginModal
-        isOpen={true}
-        standalone={true}
-        onClose={() => {}}
-        initialMode={loginModalMode}
-        onLoginSuccess={(authedUser, syncAgreed) => {
-          handleAuthUserSuccess(authedUser, syncAgreed);
-        }}
-        lang={lang}
-      />
+      <>
+        <LoginModal
+          isOpen={true}
+          standalone={true}
+          onClose={() => {}}
+          initialMode={loginModalMode}
+          onLoginSuccess={(authedUser, syncAgreed) => {
+            handleAuthUserSuccess(authedUser, syncAgreed);
+          }}
+          lang={lang}
+        />
+        <ToastContainer />
+      </>
+    );
+  }
+
+  // Web Browser: keep full LandingPage when on landing view or not yet authenticated
+  if (!isAppShell && (!user || view === 'landing')) {
+    return (
+      <>
+        <Suspense fallback={<ChunkFallback />}>
+          <LandingPage
+            onEnterApp={() => {
+              if (user) {
+                handleViewChange('dashboard');
+              } else {
+                setLoginModalMode('login');
+                setIsLoginModalOpen(true);
+              }
+            }}
+            onOpenLogin={() => {
+              if (user) {
+                handleViewChange('dashboard');
+              } else {
+                setLoginModalMode('login');
+                setIsLoginModalOpen(true);
+              }
+            }}
+            isLoggedIn={Boolean(user)}
+            userName={user?.displayName || undefined}
+            darkMode={darkMode}
+            onToggleDarkMode={toggleDarkMode}
+          />
+        </Suspense>
+        <LoginModal
+          isOpen={isLoginModalOpen}
+          onClose={() => setIsLoginModalOpen(false)}
+          initialMode={loginModalMode}
+          onLoginSuccess={(authedUser, syncAgreed) => {
+            handleAuthUserSuccess(authedUser, syncAgreed);
+          }}
+          lang={lang}
+        />
+        <ToastContainer />
+      </>
     );
   }
 
@@ -1628,7 +1732,7 @@ export default function App() {
         />
 
         {/* Viewport Content */}
-        <main className="flex-1 overflow-y-auto p-3 sm:p-5 lg:p-6 min-w-0">
+        <main className="flex-1 overflow-y-auto p-3 pb-24 sm:p-5 sm:pb-24 lg:p-6 min-w-0">
           <div key={view} className="view-slide-down-smooth h-full flex flex-col min-w-0">
           {view === 'month' ||
           view === 'week' ||
@@ -2045,48 +2149,61 @@ export default function App() {
         </div>
         </main>
 
-        {/* iPhone / Mobile Native Bottom Navigation Bar */}
-        <nav
-          aria-label="Điều hướng nhanh"
-          className="lg:hidden shrink-0 border-t border-slate-200/80 dark:border-white/[0.08] bg-white/95 dark:bg-[#090205]/95 backdrop-blur-2xl px-2 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))] z-30"
-        >
-          <div className="grid grid-cols-5 gap-1">
-            {(
-              [
-                { id: 'dashboard', label: lang === 'vi' ? 'Tổng quan' : 'Home', icon: LayoutDashboard, active: view === 'dashboard' },
-                {
-                  id: 'month',
-                  label: lang === 'vi' ? 'Lịch' : 'Calendar',
-                  icon: CalendarDays,
-                  active: view === 'month' || view === 'week' || view === 'day' || view === 'fourDay' || view === 'year' || view === 'schedule',
-                },
-                { id: 'health', label: lang === 'vi' ? 'Thể hình' : 'Fitness', icon: Dumbbell, active: view === 'health' },
-                { id: 'tasks', label: lang === 'vi' ? 'Nhiệm vụ' : 'Tasks', icon: ListChecks, active: view === 'tasks' },
-                { id: 'finance', label: lang === 'vi' ? 'Tài chính' : 'Finance', icon: Wallet, active: view === 'finance' },
-              ] as const
-            ).map((item) => {
-              const Icon = item.icon;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('light');
-                    handleViewChange(item.id);
-                  }}
-                  className={`flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl transition-all cursor-pointer ${
-                    item.active
-                      ? 'text-rose-500 bg-rose-500/10 font-bold'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white font-medium'
-                  }`}
-                >
-                  <Icon className="w-5 h-5 shrink-0" />
-                  <span className="text-[10px] leading-tight truncate max-w-full">{item.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </nav>
+        {/* iPhone / Mobile Floating Liquid Glass Dock */}
+        {(() => {
+          const mobileNavItems = [
+            { id: 'dashboard', label: lang === 'vi' ? 'Tổng quan' : 'Home', icon: LayoutDashboard, active: view === 'dashboard' },
+            {
+              id: 'month',
+              label: lang === 'vi' ? 'Lịch' : 'Calendar',
+              icon: CalendarDays,
+              active: view === 'month' || view === 'week' || view === 'day' || view === 'fourDay' || view === 'year' || view === 'schedule',
+            },
+            { id: 'health', label: lang === 'vi' ? 'Thể hình' : 'Fitness', icon: Dumbbell, active: view === 'health' },
+            { id: 'tasks', label: lang === 'vi' ? 'Nhiệm vụ' : 'Tasks', icon: ListChecks, active: view === 'tasks' },
+            { id: 'finance', label: lang === 'vi' ? 'Tài chính' : 'Finance', icon: Wallet, active: view === 'finance' },
+          ] as const;
+          const activeNavIndex = Math.max(0, mobileNavItems.findIndex((item) => item.active));
+          return (
+            <nav
+              aria-label="Điều hướng nhanh"
+              className="fixed lg:hidden inset-x-3 bottom-[max(0.6rem,env(safe-area-inset-bottom))] z-40 pointer-events-none"
+            >
+              <div className="max-w-md mx-auto pointer-events-auto liquid-glass-bar rounded-[28px] p-1.5">
+                <div className="relative grid grid-cols-5 items-center">
+                  <div
+                    aria-hidden="true"
+                    style={{ transform: `translateX(${activeNavIndex * 100}%)` }}
+                    className="absolute inset-y-0 left-0 w-1/5 p-0.5 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] pointer-events-none"
+                  >
+                    <div className="w-full h-full rounded-[22px] liquid-glass-lens" />
+                  </div>
+                  {mobileNavItems.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('light');
+                          handleViewChange(item.id);
+                        }}
+                        className={`relative z-10 flex flex-col items-center justify-center gap-0.5 py-2 px-1 rounded-[22px] transition-all duration-200 cursor-pointer active:scale-95 ${
+                          item.active
+                            ? 'text-rose-600 dark:text-white font-bold'
+                            : 'text-slate-600 dark:text-slate-300/80 hover:text-slate-900 dark:hover:text-white font-medium'
+                        }`}
+                      >
+                        <Icon className={`w-[19px] h-[19px] shrink-0 transition-transform duration-200 ${item.active ? 'scale-105 text-rose-500 dark:text-rose-300' : ''}`} />
+                        <span className="text-[10px] leading-tight truncate max-w-full tracking-tight">{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </nav>
+          );
+        })()}
       </div>
 
       {/* Slide-over Right Drawer for Notes & Tasks */}

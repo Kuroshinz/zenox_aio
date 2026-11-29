@@ -6,6 +6,7 @@ import {
   getRedirectResult,
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
+  sendPasswordResetEmail,
   updateProfile,
   GoogleAuthProvider,
   onAuthStateChanged,
@@ -220,6 +221,11 @@ export const loginWithFirebaseEmail = async (
     displayName: cred.user.displayName,
     photoURL: cred.user.photoURL,
   };
+};
+
+export const sendFirebasePasswordReset = async (email: string): Promise<void> => {
+  auth.languageCode = 'vi';
+  await sendPasswordResetEmail(auth, email.trim().toLowerCase());
 };
 
 export const logout = async () => {

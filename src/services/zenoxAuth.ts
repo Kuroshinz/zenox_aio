@@ -14,9 +14,18 @@ export interface ZenoxAccount {
   email: string;
   passwordHash: string;
   salt: string;
+  recoveryCodeHash?: string;
+  recoveryCodeSalt?: string;
   createdAt: string;
   lastLoginAt: string;
   syncConsent?: 'agreed' | 'declined';
+}
+
+export interface PasswordResetRequestResult {
+  success: boolean;
+  method?: 'firebase_email' | 'local_recovery_code' | 'local_legacy_identity';
+  message?: string;
+  error?: string;
 }
 
 export interface ZenoxUser {
@@ -132,6 +141,30 @@ function generateSessionToken(): string {
   return 'zenox_st_' + getRandomHex(32);
 }
 
+const RECOVERY_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+/** Generate human-readable ZNX-XXXX-XXXX recovery key for offline / local account recovery. */
+function generateRecoveryCode(): string {
+  const bytes = new Uint8Array(8);
+  const c = typeof globalThis !== 'undefined' ? globalThis.crypto : undefined;
+  if (c?.getRandomValues) {
+    c.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  let chars = '';
+  for (let i = 0; i < 8; i++) {
+    chars += RECOVERY_ALPHABET[bytes[i] % RECOVERY_ALPHABET.length];
+  }
+  return `ZNX-${chars.slice(0, 4)}-${chars.slice(4, 8)}`;
+}
+
+function normalizeRecoveryCode(code: string): string {
+  return code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
 /** Persist a verified ZENOX session + active user consistently across all auth entry points. */
 export function establishZenoxSession(
   userInput: {
@@ -210,7 +243,7 @@ export async function registerZenoxAccount(
   name: string,
   email: string,
   password: string
-): Promise<{ success: boolean; error?: string; user?: ZenoxUser }> {
+): Promise<{ success: boolean; error?: string; user?: ZenoxUser; recoveryCode?: string }> {
   const cleanName = name.trim();
   const cleanEmail = email.trim().toLowerCase();
 
@@ -265,12 +298,18 @@ export async function registerZenoxAccount(
 
   const salt = generateRandomSalt();
   const passwordHash = await hashWithSalt(password, salt);
+  const recoveryCode = generateRecoveryCode();
+  const recoveryCodeSalt = generateRandomSalt();
+  const recoveryCodeHash = await hashWithSalt(normalizeRecoveryCode(recoveryCode), recoveryCodeSalt);
+
   const newAccount: ZenoxAccount = {
     id: firebaseUid || 'zenox-usr-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
     name: cleanName,
     email: cleanEmail,
     passwordHash,
     salt,
+    recoveryCodeHash,
+    recoveryCodeSalt,
     createdAt: new Date().toISOString(),
     lastLoginAt: new Date().toISOString(),
   };
@@ -290,7 +329,7 @@ export async function registerZenoxAccount(
     true
   );
 
-  return { success: true, user };
+  return { success: true, user, recoveryCode };
 }
 
 /** Authenticate existing user with email and password */
@@ -317,22 +356,26 @@ export async function loginZenoxAccount(
       const { loginWithFirebaseEmail } = await import('./auth');
       const fbUser = await loginWithFirebaseEmail(cleanEmail, password);
       firebaseUid = fbUser.uid;
-      // Sync cloud account into local vault if this device hasn't seen it yet
+      const freshSalt = generateRandomSalt();
+      const freshHash = await hashWithSalt(password, freshSalt);
       if (!account) {
-        const salt = generateRandomSalt();
-        const passwordHash = await hashWithSalt(password, salt);
+        // Sync cloud account into local vault if this device hasn't seen it yet
         account = {
           id: fbUser.uid,
           name: fbUser.displayName || cleanEmail.split('@')[0],
           email: cleanEmail,
-          passwordHash,
-          salt,
+          passwordHash: freshHash,
+          salt: freshSalt,
           createdAt: new Date().toISOString(),
           lastLoginAt: new Date().toISOString(),
         };
         accounts.push(account);
-        saveVaultAccounts(accounts);
+      } else {
+        // Refresh local vault hash after e.g. Firebase email password reset
+        account.salt = freshSalt;
+        account.passwordHash = freshHash;
       }
+      saveVaultAccounts(accounts);
     } catch (fbErr: any) {
       const code = fbErr?.code || '';
       if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
@@ -388,6 +431,234 @@ export async function loginZenoxAccount(
   );
 
   return { success: true, user };
+}
+
+/**
+ * Start account recovery for a forgotten password:
+ * - Firebase Cloud accounts send an official password reset email.
+ * - Local/offline vault accounts route to Recovery Code (or legacy full-name verification on first upgrade).
+ */
+export async function requestPasswordReset(email: string): Promise<PasswordResetRequestResult> {
+  const cleanEmail = email.trim().toLowerCase();
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!emailRegex.test(cleanEmail)) {
+    return { success: false, error: 'Địa chỉ Email không hợp lệ.' };
+  }
+
+  const accounts = getVaultAccounts();
+  const account = accounts.find((a) => a.email.toLowerCase() === cleanEmail);
+
+  if (account?.passwordHash === 'google_oauth_managed') {
+    return {
+      success: false,
+      error:
+        'Email này sử dụng đăng nhập Google (không có mật khẩu riêng). Vui lòng chọn "Đăng nhập bằng tài khoản Google".',
+    };
+  }
+
+  // Local-only account created without Firebase UID cannot receive Firebase reset emails
+  if (account && account.id.startsWith('zenox-usr-')) {
+    if (account.recoveryCodeHash && account.recoveryCodeSalt) {
+      return {
+        success: true,
+        method: 'local_recovery_code',
+        message:
+          'Tài khoản này lưu cục bộ trên thiết bị. Nhập Mã khôi phục (ZNX-...) để đặt lại mật khẩu và vào lại dữ liệu cũ.',
+      };
+    }
+    return {
+      success: true,
+      method: 'local_legacy_identity',
+      message:
+        'Tài khoản cục bộ cũ trên thiết bị này chưa có mã khôi phục. Hãy xác nhận đúng Họ và tên đã đăng ký để đặt lại mật khẩu mới.',
+    };
+  }
+
+  if (typeof window !== 'undefined') {
+    try {
+      const { sendFirebasePasswordReset } = await import('./auth');
+      await sendFirebasePasswordReset(cleanEmail);
+      return {
+        success: true,
+        method: 'firebase_email',
+        message:
+          'Đã gửi email đặt lại mật khẩu. Hãy mở hộp thư (kiểm tra cả mục Spam/Thư rác), bấm vào liên kết đổi mật khẩu rồi quay lại Đăng Nhập.',
+      };
+    } catch (fbErr: any) {
+      const code = fbErr?.code || '';
+      if (account) {
+        if (account.recoveryCodeHash && account.recoveryCodeSalt) {
+          return {
+            success: true,
+            method: 'local_recovery_code',
+            message:
+              'Không gửi được email Cloud lúc này — hãy dùng Mã khôi phục (ZNX-...) để mở khóa lại tài khoản trên thiết bị.',
+          };
+        }
+        return {
+          success: true,
+          method: 'local_legacy_identity',
+          message:
+            'Không gửi được email Cloud lúc này — hãy xác nhận Họ và tên tài khoản cục bộ để đặt lại mật khẩu trên thiết bị.',
+        };
+      }
+      if (code === 'auth/user-not-found') {
+        return {
+          success: false,
+          error: 'Không tìm thấy tài khoản nào ứng với email này trên hệ thống.',
+        };
+      }
+      if (code === 'auth/too-many-requests') {
+        return {
+          success: false,
+          error: 'Bạn đã yêu cầu quá nhiều lần. Vui lòng đợi ít phút rồi thử lại.',
+        };
+      }
+      return {
+        success: false,
+        error:
+          'Không thể gửi email khôi phục lúc này. Kiểm tra kết nối mạng hoặc bật Email/Password trong Firebase Authentication.',
+      };
+    }
+  }
+
+  if (account) {
+    if (account.recoveryCodeHash && account.recoveryCodeSalt) {
+      return {
+        success: true,
+        method: 'local_recovery_code',
+        message: 'Nhập Mã khôi phục (ZNX-...) để đặt lại mật khẩu tài khoản.',
+      };
+    }
+    return {
+      success: true,
+      method: 'local_legacy_identity',
+      message: 'Xác nhận Họ và tên tài khoản đã đăng ký để đặt lại mật khẩu.',
+    };
+  }
+
+  return {
+    success: false,
+    error: 'Không tìm thấy tài khoản nào ứng với email này.',
+  };
+}
+
+/**
+ * Reset password for an account stored in the local device vault, preserving its UID and all scoped data.
+ */
+export async function resetLocalAccountPassword(input: {
+  email: string;
+  verificationValue: string;
+  newPassword: string;
+}): Promise<{ success: boolean; error?: string; user?: ZenoxUser; recoveryCode?: string }> {
+  const cleanEmail = input.email.trim().toLowerCase();
+  if (!cleanEmail) {
+    return { success: false, error: 'Vui lòng nhập Email tài khoản.' };
+  }
+  if (!input.newPassword || input.newPassword.length < 6) {
+    return { success: false, error: 'Mật khẩu mới phải có tối thiểu 6 ký tự.' };
+  }
+
+  const accounts = getVaultAccounts();
+  const account = accounts.find((a) => a.email.toLowerCase() === cleanEmail);
+  if (!account) {
+    return {
+      success: false,
+      error: 'Không tìm thấy tài khoản cục bộ trên thiết bị này. Nếu bạn từng tạo tài khoản trên máy khác, hãy dùng khôi phục qua Email Cloud.',
+    };
+  }
+
+  if (account.passwordHash === 'google_oauth_managed') {
+    return {
+      success: false,
+      error: 'Email này đăng nhập bằng Google, vui lòng bấm "Đăng nhập bằng tài khoản Google".',
+    };
+  }
+
+  if (account.recoveryCodeHash && account.recoveryCodeSalt) {
+    const normalizedInput = normalizeRecoveryCode(input.verificationValue || '');
+    if (!normalizedInput) {
+      return { success: false, error: 'Vui lòng nhập Mã khôi phục tài khoản (ZNX-XXXX-XXXX).' };
+    }
+    const candidateHash = await hashWithSalt(normalizedInput, account.recoveryCodeSalt);
+    if (candidateHash !== account.recoveryCodeHash) {
+      return { success: false, error: 'Mã khôi phục không chính xác. Vui lòng kiểm tra lại.' };
+    }
+  } else {
+    const cleanExpectedName = account.name.trim().toLowerCase();
+    const cleanInputName = (input.verificationValue || '').trim().toLowerCase();
+    if (!cleanInputName || cleanInputName !== cleanExpectedName) {
+      return {
+        success: false,
+        error: 'Họ và tên xác nhận không khớp với tài khoản đã lưu trên thiết bị.',
+      };
+    }
+  }
+
+  const freshSalt = generateRandomSalt();
+  const freshPasswordHash = await hashWithSalt(input.newPassword, freshSalt);
+  const rotatedRecoveryCode = generateRecoveryCode();
+  const rotatedRecoverySalt = generateRandomSalt();
+  const rotatedRecoveryHash = await hashWithSalt(
+    normalizeRecoveryCode(rotatedRecoveryCode),
+    rotatedRecoverySalt
+  );
+
+  account.salt = freshSalt;
+  account.passwordHash = freshPasswordHash;
+  account.recoveryCodeSalt = rotatedRecoverySalt;
+  account.recoveryCodeHash = rotatedRecoveryHash;
+  account.lastLoginAt = new Date().toISOString();
+  saveVaultAccounts(accounts);
+
+  const user = establishZenoxSession(
+    {
+      uid: account.id,
+      displayName: account.name,
+      email: account.email,
+      photoURL: null,
+      firebaseUid: account.id.startsWith('zenox-usr-') ? undefined : account.id,
+    },
+    'zenox_vault',
+    true
+  );
+
+  return { success: true, user, recoveryCode: rotatedRecoveryCode };
+}
+
+/** Generate/rotate a ZNX-XXXX-XXXX recovery key for a currently signed-in vault account. */
+export async function issueRecoveryCodeForActiveAccount(
+  email: string
+): Promise<{ success: boolean; recoveryCode?: string; error?: string }> {
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail) {
+    return { success: false, error: 'Không xác định được email tài khoản.' };
+  }
+
+  const accounts = getVaultAccounts();
+  const account = accounts.find((a) => a.email.toLowerCase() === cleanEmail);
+  if (!account) {
+    return {
+      success: false,
+      error: 'Tài khoản này chưa có trong kho cục bộ trên thiết bị.',
+    };
+  }
+  if (account.passwordHash === 'google_oauth_managed') {
+    return {
+      success: false,
+      error: 'Tài khoản đăng nhập Google dùng bảo mật của Google, không cần mã khôi phục riêng.',
+    };
+  }
+
+  const recoveryCode = generateRecoveryCode();
+  const recoveryCodeSalt = generateRandomSalt();
+  const recoveryCodeHash = await hashWithSalt(normalizeRecoveryCode(recoveryCode), recoveryCodeSalt);
+
+  account.recoveryCodeSalt = recoveryCodeSalt;
+  account.recoveryCodeHash = recoveryCodeHash;
+  saveVaultAccounts(accounts);
+
+  return { success: true, recoveryCode };
 }
 
 /**

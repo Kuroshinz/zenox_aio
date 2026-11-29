@@ -8,12 +8,14 @@ import {
   Eye,
   EyeOff,
   ArrowRight,
+  ArrowLeft,
   AlertCircle,
   KeyRound,
   CheckCircle2,
   Calendar,
   XCircle,
   Sparkles,
+  Copy,
 } from 'lucide-react';
 import {
   loginZenoxAccount,
@@ -23,6 +25,8 @@ import {
   syncGoogleCalendarData,
   getAccountSyncConsent,
   setAccountSyncConsent,
+  requestPasswordReset,
+  resetLocalAccountPassword,
   ZenoxUser,
 } from '../../services/zenoxAuth';
 import { accountStorage } from '../../services/accountStorage';
@@ -45,7 +49,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   initialMode = 'login',
   standalone = false,
 }) => {
-  const [mode, setMode] = useState<'login' | 'register'>(initialMode);
+  const [mode, setMode] = useState<'login' | 'register' | 'forgot'>(initialMode);
 
   // Login fields
   const [loginEmail, setLoginEmail] = useState('');
@@ -59,6 +63,18 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   const [regPassword, setRegPassword] = useState('');
   const [regConfirmPassword, setRegConfirmPassword] = useState('');
   const [showRegPassword, setShowRegPassword] = useState(false);
+
+  // Forgot password & account recovery fields
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotStep, setForgotStep] = useState<'email' | 'firebase_sent' | 'local_verify' | 'recovered'>('email');
+  const [forgotMethod, setForgotMethod] = useState<'local_recovery_code' | 'local_legacy_identity'>('local_recovery_code');
+  const [forgotVerificationValue, setForgotVerificationValue] = useState('');
+  const [forgotNewPassword, setForgotNewPassword] = useState('');
+  const [forgotConfirmPassword, setForgotConfirmPassword] = useState('');
+  const [showForgotPassword, setShowForgotPassword] = useState(false);
+  const [forgotNotice, setForgotNotice] = useState<string | null>(null);
+  const [issuedRecoveryCode, setIssuedRecoveryCode] = useState<string | null>(null);
+  const [recoveredUser, setRecoveredUser] = useState<ZenoxUser | null>(null);
 
   // Isolated status flags
   const [isSubmittingForm, setIsSubmittingForm] = useState(false);
@@ -103,6 +119,13 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     setPendingUser(null);
     setIsAskingSyncConsent(false);
     setIsProcessing(false);
+    setForgotStep('email');
+    setForgotNotice(null);
+    setForgotVerificationValue('');
+    setForgotNewPassword('');
+    setForgotConfirmPassword('');
+    setIssuedRecoveryCode(null);
+    setRecoveredUser(null);
     clearHandshakeTimers();
 
     if (isOpen) {
@@ -287,12 +310,96 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     try {
       const res = await registerZenoxAccount(regName, regEmail, regPassword);
       if (res.success && res.user) {
+        if (res.recoveryCode) {
+          setIssuedRecoveryCode(res.recoveryCode);
+        }
         await proceedWithAuthenticatedUser(res.user);
       } else {
         setErrorMessage(res.error || (lang === 'vi' ? 'Đăng ký thất bại.' : 'Registration failed.'));
       }
     } catch (err: any) {
       setErrorMessage(err?.message || (lang === 'vi' ? 'Lỗi hệ thống đăng ký.' : 'Registration error.'));
+    } finally {
+      setIsSubmittingForm(false);
+    }
+  };
+
+  const copyRecoveryCodeToClipboard = (code: string) => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard.writeText(code).catch(() => undefined);
+      notifySuccess(
+        lang === 'vi' ? 'Đã sao chép mã khôi phục' : 'Recovery code copied',
+        code
+      );
+    }
+  };
+
+  const handleOpenForgotMode = () => {
+    setErrorMessage(null);
+    setForgotNotice(null);
+    setForgotEmail((prev) => prev || loginEmail);
+    setForgotStep('email');
+    setForgotVerificationValue('');
+    setForgotNewPassword('');
+    setForgotConfirmPassword('');
+    setRecoveredUser(null);
+    setMode('forgot');
+  };
+
+  const handleForgotEmailSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isAnySubmitting) return;
+    setErrorMessage(null);
+    setForgotNotice(null);
+    setIsSubmittingForm(true);
+
+    try {
+      const res = await requestPasswordReset(forgotEmail);
+      if (!res.success) {
+        setErrorMessage(res.error || (lang === 'vi' ? 'Không thể khôi phục tài khoản.' : 'Recovery failed.'));
+        return;
+      }
+      setForgotNotice(res.message || null);
+      if (res.method === 'firebase_email') {
+        setForgotStep('firebase_sent');
+      } else {
+        setForgotMethod(res.method === 'local_legacy_identity' ? 'local_legacy_identity' : 'local_recovery_code');
+        setForgotStep('local_verify');
+      }
+    } catch (err: any) {
+      setErrorMessage(err?.message || (lang === 'vi' ? 'Lỗi khôi phục mật khẩu.' : 'Password recovery error.'));
+    } finally {
+      setIsSubmittingForm(false);
+    }
+  };
+
+  const handleLocalResetSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isAnySubmitting) return;
+    setErrorMessage(null);
+
+    if (forgotNewPassword !== forgotConfirmPassword) {
+      setErrorMessage(lang === 'vi' ? 'Mật khẩu xác nhận không khớp.' : 'Passwords do not match.');
+      return;
+    }
+
+    setIsSubmittingForm(true);
+    try {
+      const res = await resetLocalAccountPassword({
+        email: forgotEmail,
+        verificationValue: forgotVerificationValue,
+        newPassword: forgotNewPassword,
+      });
+      if (!res.success || !res.user) {
+        setErrorMessage(res.error || (lang === 'vi' ? 'Đặt lại mật khẩu thất bại.' : 'Reset failed.'));
+        return;
+      }
+      setIssuedRecoveryCode(res.recoveryCode || null);
+      setRecoveredUser(res.user);
+      setLoginEmail(res.user.email);
+      setForgotStep('recovered');
+    } catch (err: any) {
+      setErrorMessage(err?.message || (lang === 'vi' ? 'Không thể đặt lại mật khẩu.' : 'Could not reset password.'));
     } finally {
       setIsSubmittingForm(false);
     }
@@ -391,9 +498,36 @@ export const LoginModal: React.FC<LoginModalProps> = ({
               Đồng bộ dữ liệu từ Google Calendar?
             </h3>
 
-            <p className="text-xs text-zinc-300 leading-relaxed max-w-sm mb-6 px-1">
+            <p className="text-xs text-zinc-300 leading-relaxed max-w-sm mb-5 px-1">
               Chào mừng <strong className="text-white font-semibold">{pendingUser.displayName}</strong>! Bạn có đồng ý đồng bộ các lịch hẹn và sự kiện từ Google Calendar vào Workspace không?
             </p>
+
+            {issuedRecoveryCode && (
+              <div className="w-full mb-5 p-3.5 rounded-2xl bg-amber-500/10 border border-amber-400/35 text-left space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-amber-300 flex items-center gap-1.5">
+                    <KeyRound className="w-3.5 h-3.5" />
+                    {lang === 'vi' ? 'Mã khôi phục tài khoản của bạn' : 'Your account recovery key'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => copyRecoveryCodeToClipboard(issuedRecoveryCode)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 text-[11px] font-medium text-amber-200 cursor-pointer transition-colors"
+                  >
+                    <Copy className="w-3 h-3" />
+                    <span>{lang === 'vi' ? 'Sao chép' : 'Copy'}</span>
+                  </button>
+                </div>
+                <div className="font-mono text-sm font-bold tracking-widest text-white bg-black/40 border border-white/10 rounded-xl py-2 px-3 text-center select-all">
+                  {issuedRecoveryCode}
+                </div>
+                <p className="text-[10px] text-zinc-300 leading-relaxed">
+                  {lang === 'vi'
+                    ? 'Hãy lưu lại mã này (Notes/Ảnh chụp màn hình) để tự đặt lại mật khẩu và khôi phục tài khoản khi offline hoặc không dùng email.'
+                    : 'Save this key safely to reset your password and recover local data anytime.'}
+                </p>
+              </div>
+            )}
 
             {errorMessage && (
               <div className="w-full mb-4 p-3 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-start gap-2 text-left">
@@ -455,9 +589,13 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                   ? lang === 'vi'
                     ? 'Đăng nhập để vào không gian cá nhân của bạn'
                     : 'Sign in to access your personal workspace'
-                  : lang === 'vi'
-                    ? 'Tạo tài khoản cá nhân mới trên ZENOX'
-                    : 'Create your personal ZENOX account'}
+                  : mode === 'register'
+                    ? lang === 'vi'
+                      ? 'Tạo tài khoản cá nhân mới trên ZENOX'
+                      : 'Create your personal ZENOX account'
+                    : lang === 'vi'
+                      ? 'Khôi phục mật khẩu để lấy lại tài khoản và dữ liệu của bạn'
+                      : 'Recover your password and get back into your account'}
               </p>
             </div>
 
@@ -534,73 +672,77 @@ export const LoginModal: React.FC<LoginModalProps> = ({
             )}
 
             <div className="w-full space-y-4">
-              {/* DIRECT GOOGLE SIGN-IN BUTTON */}
-              <div>
-                <button
-                  type="button"
-                  onClick={() => handleGoogleSignInClick()}
-                  disabled={isAnySubmitting}
-                  className="w-full py-3 px-4 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 hover:border-sky-500/40 text-white text-xs font-semibold flex items-center justify-center gap-2.5 transition-all duration-200 shadow-[0_4px_20px_rgba(0,0,0,0.5)] cursor-pointer group active:scale-[0.99] disabled:opacity-60 disabled:cursor-not-allowed"
-                  title="Đăng nhập trực tiếp bằng tài khoản Google của bạn"
-                >
-                  <svg className="w-4 h-4 shrink-0 transition-transform group-hover:scale-110" viewBox="0 0 24 24">
-                    <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-                    <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-                    <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
-                    <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
-                  </svg>
-                  <span>
-                    {isSubmittingGoogle
-                      ? lang === 'vi'
-                        ? 'Đang mở cửa sổ Google...'
-                        : 'Opening Google Auth...'
-                      : lang === 'vi'
-                        ? 'Đăng nhập bằng tài khoản Google'
-                        : 'Sign In with Google Account'}
-                  </span>
-                </button>
-              </div>
+              {mode !== 'forgot' && (
+                <>
+                  {/* DIRECT GOOGLE SIGN-IN BUTTON */}
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => handleGoogleSignInClick()}
+                      disabled={isAnySubmitting}
+                      className="w-full py-3 px-4 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 hover:border-sky-500/40 text-white text-xs font-semibold flex items-center justify-center gap-2.5 transition-all duration-200 shadow-[0_4px_20px_rgba(0,0,0,0.5)] cursor-pointer group active:scale-[0.99] disabled:opacity-60 disabled:cursor-not-allowed"
+                      title="Đăng nhập trực tiếp bằng tài khoản Google của bạn"
+                    >
+                      <svg className="w-4 h-4 shrink-0 transition-transform group-hover:scale-110" viewBox="0 0 24 24">
+                        <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                        <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                        <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
+                        <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
+                      </svg>
+                      <span>
+                        {isSubmittingGoogle
+                          ? lang === 'vi'
+                            ? 'Đang mở cửa sổ Google...'
+                            : 'Opening Google Auth...'
+                          : lang === 'vi'
+                            ? 'Đăng nhập bằng tài khoản Google'
+                            : 'Sign In with Google Account'}
+                      </span>
+                    </button>
+                  </div>
 
-              <div className="relative py-1">
-                <div className="flex items-center gap-3">
-                  <div className="h-px bg-white/10 flex-1" />
-                  <span className="text-[10px] text-zinc-400 font-mono tracking-widest uppercase">
-                    {lang === 'vi' ? 'HOẶC TÀI KHOẢN TẠO TRÊN WEB' : 'OR WEB ACCOUNT'}
-                  </span>
-                  <div className="h-px bg-white/10 flex-1" />
-                </div>
-              </div>
+                  <div className="relative py-1">
+                    <div className="flex items-center gap-3">
+                      <div className="h-px bg-white/10 flex-1" />
+                      <span className="text-[10px] text-zinc-400 font-mono tracking-widest uppercase">
+                        {lang === 'vi' ? 'HOẶC TÀI KHOẢN TẠO TRÊN WEB' : 'OR WEB ACCOUNT'}
+                      </span>
+                      <div className="h-px bg-white/10 flex-1" />
+                    </div>
+                  </div>
 
-              <div className="flex rounded-2xl bg-white/[0.04] p-1 border border-white/10 w-full">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode('login');
-                    setErrorMessage(null);
-                  }}
-                  className={`flex-1 py-2 text-xs font-medium rounded-xl transition-all cursor-pointer ${
-                    mode === 'login'
-                      ? 'bg-white/10 text-white shadow-sm font-semibold'
-                      : 'text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  {lang === 'vi' ? 'Đăng Nhập' : 'Sign In'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode('register');
-                    setErrorMessage(null);
-                  }}
-                  className={`flex-1 py-2 text-xs font-medium rounded-xl transition-all cursor-pointer ${
-                    mode === 'register'
-                      ? 'bg-white/10 text-white shadow-sm font-semibold'
-                      : 'text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  {lang === 'vi' ? 'Đăng Ký' : 'Register'}
-                </button>
-              </div>
+                  <div className="flex rounded-2xl bg-white/[0.04] p-1 border border-white/10 w-full">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode('login');
+                        setErrorMessage(null);
+                      }}
+                      className={`flex-1 py-2 text-xs font-medium rounded-xl transition-all cursor-pointer ${
+                        mode === 'login'
+                          ? 'bg-white/10 text-white shadow-sm font-semibold'
+                          : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      {lang === 'vi' ? 'Đăng Nhập' : 'Sign In'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode('register');
+                        setErrorMessage(null);
+                      }}
+                      className={`flex-1 py-2 text-xs font-medium rounded-xl transition-all cursor-pointer ${
+                        mode === 'register'
+                          ? 'bg-white/10 text-white shadow-sm font-semibold'
+                          : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      {lang === 'vi' ? 'Đăng Ký' : 'Register'}
+                    </button>
+                  </div>
+                </>
+              )}
 
               {mode === 'login' && (
                 <form onSubmit={handleLoginSubmit} className="w-full space-y-3.5">
@@ -658,6 +800,13 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                       />
                       <span>{lang === 'vi' ? 'Ghi nhớ đăng nhập' : 'Remember session'}</span>
                     </label>
+                    <button
+                      type="button"
+                      onClick={handleOpenForgotMode}
+                      className="text-[11px] text-rose-400 hover:text-rose-300 font-medium cursor-pointer transition-colors"
+                    >
+                      {lang === 'vi' ? 'Quên mật khẩu?' : 'Forgot password?'}
+                    </button>
                   </div>
 
                   <div className="pt-1">
@@ -696,7 +845,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                       value={regName}
                       onChange={(e) => setRegName(e.target.value)}
                       placeholder={lang === 'vi' ? 'Họ và tên của bạn' : 'Your full name'}
-                      className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white/[0.04] border border-white/10 text-white text-xs placeholder:text-zinc-500 focus:outline-none focus:border-rose-500/60 focus:ring-1 focus:ring-rose-500/40 transition-all"
+                      className="w-full pl-10 pr-4 py-3 sm:py-2.5 rounded-xl bg-white/[0.04] border border-white/10 text-white text-base sm:text-xs placeholder:text-zinc-500 focus:outline-none focus:border-rose-500/60 focus:ring-1 focus:ring-rose-500/40 transition-all"
                     />
                   </div>
 
@@ -765,10 +914,14 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                     <input
                       type={showRegPassword ? 'text' : 'password'}
                       required
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      autoComplete="new-password"
                       value={regConfirmPassword}
                       onChange={(e) => setRegConfirmPassword(e.target.value)}
                       placeholder={lang === 'vi' ? 'Xác nhận lại mật khẩu' : 'Confirm password'}
-                      className="w-full pl-10 pr-10 py-2.5 rounded-xl bg-white/[0.04] border border-white/10 text-white text-xs placeholder:text-zinc-500 focus:outline-none focus:border-rose-500/60 focus:ring-1 focus:ring-rose-500/40 transition-all"
+                      className="w-full pl-10 pr-10 py-3 sm:py-2.5 rounded-xl bg-white/[0.04] border border-white/10 text-white text-base sm:text-xs placeholder:text-zinc-500 focus:outline-none focus:border-rose-500/60 focus:ring-1 focus:ring-rose-500/40 transition-all"
                     />
                     {regConfirmPassword && regConfirmPassword === regPassword && (
                       <span className="absolute inset-y-0 right-3.5 flex items-center text-emerald-400">
@@ -799,6 +952,276 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                     </button>
                   </div>
                 </form>
+              )}
+
+              {mode === 'forgot' && (
+                <div className="w-full space-y-3.5 animate-in fade-in duration-200">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('login');
+                      setErrorMessage(null);
+                      setForgotNotice(null);
+                    }}
+                    className="inline-flex items-center gap-1.5 text-[11px] text-zinc-400 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>{lang === 'vi' ? 'Quay lại Đăng Nhập' : 'Back to Sign In'}</span>
+                  </button>
+
+                  {forgotNotice && (
+                    <div className="p-3 rounded-2xl bg-sky-500/10 border border-sky-400/30 text-sky-200 text-xs leading-relaxed">
+                      {forgotNotice}
+                    </div>
+                  )}
+
+                  {forgotStep === 'email' && (
+                    <form onSubmit={handleForgotEmailSubmit} className="w-full space-y-3.5">
+                      <div className="relative">
+                        <span className="absolute inset-y-0 left-3.5 flex items-center pointer-events-none text-zinc-400">
+                          <Mail className="w-4 h-4" />
+                        </span>
+                        <input
+                          type="email"
+                          required
+                          autoCapitalize="none"
+                          autoCorrect="off"
+                          spellCheck={false}
+                          autoComplete="email"
+                          value={forgotEmail}
+                          onChange={(e) => setForgotEmail(e.target.value)}
+                          placeholder={lang === 'vi' ? 'Nhập email tài khoản cần lấy lại' : 'Account email to recover'}
+                          className="w-full pl-10 pr-4 py-3 sm:py-2.5 rounded-xl bg-white/[0.04] border border-white/10 text-white text-base sm:text-xs placeholder:text-zinc-500 focus:outline-none focus:border-rose-500/60 focus:ring-1 focus:ring-rose-500/40 transition-all font-mono"
+                        />
+                      </div>
+
+                      <p className="text-[11px] text-zinc-400 leading-relaxed px-0.5">
+                        {lang === 'vi'
+                          ? 'Tài khoản Cloud sẽ nhận email đặt lại mật khẩu. Tài khoản lưu cục bộ trên thiết bị sẽ xác minh qua Mã khôi phục (ZNX-...) hoặc Họ tên đã đăng ký.'
+                          : 'Cloud accounts receive a reset email. Local accounts verify via recovery key or registered name.'}
+                      </p>
+
+                      <button
+                        type="submit"
+                        disabled={isAnySubmitting}
+                        className="login-glass-submit-btn disabled:opacity-60 disabled:cursor-not-allowed"
+                      >
+                        <span className="login-glass-submit-btn__title">
+                          <span>
+                            {isSubmittingForm
+                              ? lang === 'vi'
+                                ? 'Đang kiểm tra...'
+                                : 'Checking...'
+                              : lang === 'vi'
+                                ? 'Tiếp Tục Khôi Phục Tài Khoản'
+                                : 'Continue Account Recovery'}
+                          </span>
+                          <ArrowRight className="w-4 h-4 ml-1" />
+                        </span>
+                        <span className="login-glass-submit-btn__circle" aria-hidden="true" />
+                      </button>
+                    </form>
+                  )}
+
+                  {forgotStep === 'firebase_sent' && (
+                    <div className="space-y-3 p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-400/30">
+                      <div className="flex items-start gap-2.5 text-emerald-200 text-xs">
+                        <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400 mt-0.5" />
+                        <div className="space-y-1">
+                          <div className="font-semibold text-white">
+                            {lang === 'vi' ? 'Đã gửi liên kết đặt lại mật khẩu' : 'Password reset link sent'}
+                          </div>
+                          <p className="text-[11px] text-zinc-300 leading-relaxed">
+                            {lang === 'vi'
+                              ? `Kiểm tra hộp thư ${forgotEmail} (kể cả Spam/Thư rác), bấm liên kết đổi mật khẩu mới rồi quay lại Đăng Nhập để khôi phục dữ liệu Cloud.`
+                              : `Check ${forgotEmail} (including Spam), follow the reset link, then return to Sign In.`}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLoginEmail(forgotEmail.trim().toLowerCase());
+                            setMode('login');
+                            setErrorMessage(null);
+                          }}
+                          className="flex-1 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer transition-colors"
+                        >
+                          {lang === 'vi' ? 'Quay lại Đăng Nhập' : 'Return to Sign In'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setForgotMethod('local_recovery_code');
+                            setForgotStep('local_verify');
+                            setForgotNotice(null);
+                            setErrorMessage(null);
+                          }}
+                          className="py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-zinc-200 text-[11px] font-medium cursor-pointer transition-colors"
+                        >
+                          {lang === 'vi' ? 'Dùng mã khôi phục' : 'Use recovery key'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {forgotStep === 'local_verify' && (
+                    <form onSubmit={handleLocalResetSubmit} className="w-full space-y-3">
+                      <div className="relative">
+                        <span className="absolute inset-y-0 left-3.5 flex items-center pointer-events-none text-zinc-400">
+                          {forgotMethod === 'local_recovery_code' ? (
+                            <KeyRound className="w-4 h-4" />
+                          ) : (
+                            <User className="w-4 h-4" />
+                          )}
+                        </span>
+                        <input
+                          type="text"
+                          required
+                          autoCapitalize={forgotMethod === 'local_recovery_code' ? 'characters' : 'words'}
+                          autoCorrect="off"
+                          spellCheck={false}
+                          value={forgotVerificationValue}
+                          onChange={(e) => setForgotVerificationValue(e.target.value)}
+                          placeholder={
+                            forgotMethod === 'local_recovery_code'
+                              ? lang === 'vi'
+                                ? 'Mã khôi phục (VD: ZNX-A1B2-C3D4)'
+                                : 'Recovery code (e.g. ZNX-A1B2-C3D4)'
+                              : lang === 'vi'
+                                ? 'Họ và tên đã đăng ký tài khoản'
+                                : 'Registered full name'
+                          }
+                          className={`w-full pl-10 pr-4 py-3 sm:py-2.5 rounded-xl bg-white/[0.04] border border-white/10 text-white text-base sm:text-xs placeholder:text-zinc-500 focus:outline-none focus:border-rose-500/60 focus:ring-1 focus:ring-rose-500/40 transition-all ${
+                            forgotMethod === 'local_recovery_code' ? 'font-mono uppercase' : ''
+                          }`}
+                        />
+                      </div>
+
+                      <div className="relative">
+                        <span className="absolute inset-y-0 left-3.5 flex items-center pointer-events-none text-zinc-400">
+                          <Lock className="w-4 h-4" />
+                        </span>
+                        <input
+                          type={showForgotPassword ? 'text' : 'password'}
+                          required
+                          autoCapitalize="none"
+                          autoCorrect="off"
+                          spellCheck={false}
+                          autoComplete="new-password"
+                          value={forgotNewPassword}
+                          onChange={(e) => setForgotNewPassword(e.target.value)}
+                          placeholder={lang === 'vi' ? 'Mật khẩu mới (tối thiểu 6 ký tự)' : 'New password (min 6 chars)'}
+                          className="w-full pl-10 pr-10 py-3 sm:py-2.5 rounded-xl bg-white/[0.04] border border-white/10 text-white text-base sm:text-xs placeholder:text-zinc-500 focus:outline-none focus:border-rose-500/60 focus:ring-1 focus:ring-rose-500/40 transition-all"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowForgotPassword(!showForgotPassword)}
+                          className="absolute inset-y-0 right-3.5 flex items-center text-zinc-400 hover:text-white cursor-pointer"
+                        >
+                          {showForgotPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+
+                      <div className="relative">
+                        <span className="absolute inset-y-0 left-3.5 flex items-center pointer-events-none text-zinc-400">
+                          <KeyRound className="w-4 h-4" />
+                        </span>
+                        <input
+                          type={showForgotPassword ? 'text' : 'password'}
+                          required
+                          autoCapitalize="none"
+                          autoCorrect="off"
+                          spellCheck={false}
+                          autoComplete="new-password"
+                          value={forgotConfirmPassword}
+                          onChange={(e) => setForgotConfirmPassword(e.target.value)}
+                          placeholder={lang === 'vi' ? 'Xác nhận mật khẩu mới' : 'Confirm new password'}
+                          className="w-full pl-10 pr-10 py-3 sm:py-2.5 rounded-xl bg-white/[0.04] border border-white/10 text-white text-base sm:text-xs placeholder:text-zinc-500 focus:outline-none focus:border-rose-500/60 focus:ring-1 focus:ring-rose-500/40 transition-all"
+                        />
+                        {forgotConfirmPassword && forgotConfirmPassword === forgotNewPassword && (
+                          <span className="absolute inset-y-0 right-3.5 flex items-center text-emerald-400">
+                            <CheckCircle2 className="w-4 h-4" />
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="pt-1">
+                        <button
+                          type="submit"
+                          disabled={isAnySubmitting}
+                          className="login-glass-submit-btn disabled:opacity-60 disabled:cursor-not-allowed"
+                        >
+                          <span className="login-glass-submit-btn__title">
+                            <span>
+                              {isSubmittingForm
+                                ? lang === 'vi'
+                                  ? 'Đang đặt lại mật khẩu...'
+                                  : 'Resetting...'
+                                : lang === 'vi'
+                                  ? 'Đặt Lại Mật Khẩu & Mở Khóa'
+                                  : 'Reset Password & Unlock'}
+                            </span>
+                            <ArrowRight className="w-4 h-4 ml-1" />
+                          </span>
+                          <span className="login-glass-submit-btn__circle" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {forgotStep === 'recovered' && recoveredUser && (
+                    <div className="space-y-3 p-4 rounded-2xl bg-emerald-500/10 border border-emerald-400/35">
+                      <div className="flex items-start gap-2.5 text-emerald-200 text-xs">
+                        <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400 mt-0.5" />
+                        <div className="space-y-1">
+                          <div className="font-semibold text-white">
+                            {lang === 'vi'
+                              ? 'Khôi phục mật khẩu thành công!'
+                              : 'Password recovered successfully!'}
+                          </div>
+                          <p className="text-[11px] text-zinc-300 leading-relaxed">
+                            {lang === 'vi'
+                              ? `Tài khoản ${recoveredUser.email} đã sẵn sàng với toàn bộ dữ liệu cũ.`
+                              : `${recoveredUser.email} is ready with all existing data intact.`}
+                          </p>
+                        </div>
+                      </div>
+
+                      {issuedRecoveryCode && (
+                        <div className="p-3 rounded-xl bg-black/40 border border-amber-400/30 space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] font-semibold text-amber-300 uppercase tracking-wider">
+                              {lang === 'vi' ? 'Mã khôi phục mới (lưu lại)' : 'New recovery code'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => copyRecoveryCodeToClipboard(issuedRecoveryCode)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-400/20 hover:bg-amber-400/30 text-[10px] text-amber-200 cursor-pointer"
+                            >
+                              <Copy className="w-3 h-3" />
+                              <span>{lang === 'vi' ? 'Sao chép' : 'Copy'}</span>
+                            </button>
+                          </div>
+                          <div className="font-mono text-sm font-bold tracking-widest text-white text-center select-all">
+                            {issuedRecoveryCode}
+                          </div>
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => proceedWithAuthenticatedUser(recoveredUser)}
+                        className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer shadow-lg transition-all"
+                      >
+                        <span>{lang === 'vi' ? 'Vào lại ZENOX Workspace ngay' : 'Enter ZENOX Workspace'}</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+                </div>
               )}
             </div>
 

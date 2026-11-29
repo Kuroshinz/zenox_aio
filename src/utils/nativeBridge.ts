@@ -9,6 +9,22 @@ function isNativePlatform(): boolean {
   return Boolean(cap?.isNativePlatform?.());
 }
 
+/**
+ * True when running inside the iOS/Android Capacitor app (.ipa) or an installed standalone PWA.
+ * Web browsers return false so desktop/web keeps its full Landing Page cleanly separate from App.
+ */
+export function isAppShellEnvironment(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (isNativePlatform() || window.location.protocol === 'capacitor:') return true;
+  const nav = window.navigator as Navigator & { standalone?: boolean };
+  if (nav.standalone === true) return true;
+  if (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches) {
+    return true;
+  }
+  const params = new URLSearchParams(window.location.search);
+  return params.get('mode') === 'app';
+}
+
 const REST_TIMER_NOTIF_ID = 9001;
 
 export async function triggerHaptic(kind: 'light' | 'medium' | 'success' | 'warning' = 'light'): Promise<void> {
@@ -65,5 +81,20 @@ export async function cancelRestTimerNotification(): Promise<void> {
     await LocalNotifications.cancel({ notifications: [{ id: REST_TIMER_NOTIF_ID }] });
   } catch {
     // Ignore cancel errors
+  }
+}
+
+/** Keep iOS native StatusBar text contrast & virtual keyboard theme synced with ZENOX Dark/Light mode. */
+export async function syncNativeSystemTheme(isDark: boolean): Promise<void> {
+  if (!isNativePlatform()) return;
+  try {
+    const [{ StatusBar, Style }, { Keyboard, KeyboardStyle }] = await Promise.all([
+      import('@capacitor/status-bar'),
+      import('@capacitor/keyboard'),
+    ]);
+    await StatusBar.setStyle({ style: isDark ? Style.Dark : Style.Light });
+    await Keyboard.setStyle({ style: isDark ? KeyboardStyle.Dark : KeyboardStyle.Light });
+  } catch {
+    // Native plugin unavailable
   }
 }

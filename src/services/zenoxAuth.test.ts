@@ -39,6 +39,9 @@ import {
   getVaultAccounts,
   getAccountSyncConsent,
   setAccountSyncConsent,
+  requestPasswordReset,
+  resetLocalAccountPassword,
+  issueRecoveryCodeForActiveAccount,
   sha256HexFallback,
 } from './zenoxAuth';
 import { accountStorage } from './accountStorage';
@@ -254,4 +257,91 @@ test('sha256HexFallback matches RFC 6234 vectors and auth works without crypto.s
       Object.defineProperty(globalThis, 'crypto', originalCryptoDesc);
     }
   }
+});
+
+test('forgot password issues and verifies recovery code, preserves UID/data, and rotates recovery key', async () => {
+  const reg = await registerZenoxAccount('Recover User', 'recover@zenox.local', 'OldSecret123');
+  assert.equal(reg.success, true);
+  assert.ok(reg.user?.uid);
+  assert.ok(reg.recoveryCode && reg.recoveryCode.startsWith('ZNX-'));
+
+  const originalUid = reg.user!.uid;
+  const savedEvents = JSON.stringify([{ id: 'evt-keep-1', title: 'Gym Session' }]);
+  accountStorage.setItem('gcal_events', savedEvents, originalUid);
+
+  logoutZenoxSession();
+
+  const req = await requestPasswordReset('recover@zenox.local');
+  assert.equal(req.success, true);
+  assert.equal(req.method, 'local_recovery_code');
+
+  const wrongCode = await resetLocalAccountPassword({
+    email: 'recover@zenox.local',
+    verificationValue: 'ZNX-0000-0000',
+    newPassword: 'NewPassword999',
+  });
+  assert.equal(wrongCode.success, false);
+
+  // Strip hyphens & lowercase to prove normalization works cleanly on iPhone keyboard input
+  const compactCode = reg.recoveryCode!.replace(/-/g, '').toLowerCase();
+  const okReset = await resetLocalAccountPassword({
+    email: 'recover@zenox.local',
+    verificationValue: compactCode,
+    newPassword: 'NewPassword999',
+  });
+  assert.equal(okReset.success, true);
+  assert.equal(okReset.user?.uid, originalUid);
+  assert.ok(okReset.recoveryCode && okReset.recoveryCode !== reg.recoveryCode);
+  assert.equal(accountStorage.getItem('gcal_events', originalUid), savedEvents);
+  assert.equal(verifyZenoxSession()?.uid, originalUid);
+
+  logoutZenoxSession();
+  const oldPwFail = await loginZenoxAccount('recover@zenox.local', 'OldSecret123');
+  assert.equal(oldPwFail.success, false);
+
+  const newPwOk = await loginZenoxAccount('recover@zenox.local', 'NewPassword999');
+  assert.equal(newPwOk.success, true);
+  assert.equal(newPwOk.user?.uid, originalUid);
+});
+
+test('legacy local account without recoveryCodeHash recovers via registered name and upgrades to recovery code', async () => {
+  const reg = await registerZenoxAccount('Legacy Owner', 'legacy@zenox.local', 'LegacyPass1');
+  assert.equal(reg.success, true);
+
+  // Strip recoveryCodeHash/Salt to simulate an account registered prior to recovery-key upgrade
+  const accounts = getVaultAccounts();
+  const target = accounts.find((a) => a.email === 'legacy@zenox.local')!;
+  delete target.recoveryCodeHash;
+  delete target.recoveryCodeSalt;
+  localStorage.setItem('zenox_vault_accounts', JSON.stringify(accounts));
+  logoutZenoxSession();
+
+  const req = await requestPasswordReset('legacy@zenox.local');
+  assert.equal(req.success, true);
+  assert.equal(req.method, 'local_legacy_identity');
+
+  const wrongName = await resetLocalAccountPassword({
+    email: 'legacy@zenox.local',
+    verificationValue: 'Someone Else',
+    newPassword: 'RecoveredPass2',
+  });
+  assert.equal(wrongName.success, false);
+
+  const ok = await resetLocalAccountPassword({
+    email: 'legacy@zenox.local',
+    verificationValue: '  legacy owner  ',
+    newPassword: 'RecoveredPass2',
+  });
+  assert.equal(ok.success, true);
+  assert.equal(ok.user?.uid, reg.user?.uid);
+  assert.ok(ok.recoveryCode?.startsWith('ZNX-'));
+
+  // Subsequent recovery request on this upgraded account must enforce cryptographic recovery code
+  const nextReq = await requestPasswordReset('legacy@zenox.local');
+  assert.equal(nextReq.method, 'local_recovery_code');
+
+  // Logged-in account can also issue a fresh recovery key directly from Profile settings
+  const issued = await issueRecoveryCodeForActiveAccount('legacy@zenox.local');
+  assert.equal(issued.success, true);
+  assert.ok(issued.recoveryCode?.startsWith('ZNX-'));
 });
