@@ -14,6 +14,7 @@ import {
 import { auth } from './auth';
 import { CalendarCategory, CalendarEvent } from '../types/calendar';
 import { isDemoEventId } from '../utils/calendarUtils';
+import type { ProductivitySnapshotData } from '../utils/productivityBackup';
 
 let cachedDb: ReturnType<typeof getFirestore> | null = null;
 function getDb() {
@@ -445,4 +446,243 @@ export async function hydrateLocalAccountFromFirestore(
   }
 
   return { hydratedProductivity, hydratedEvents, hasBiometrics };
+}
+
+/**
+ * Determine whether a productivity snapshot contains genuine user data
+ * so an uninitialized device (e.g. fresh iPhone login) never uploads an empty snapshot
+ * to overwrite existing Web data.
+ */
+export function hasMeaningfulProductivityData(
+  snap: Partial<ProductivitySnapshotData> | null | undefined
+): boolean {
+  if (!snap) return false;
+  const listFields: (keyof ProductivitySnapshotData)[] = [
+    'tasks',
+    'goals',
+    'sessions',
+    'transactions',
+    'healthLogs',
+    'workouts',
+    'wellness',
+    'habits',
+    'bodyPoints',
+    'plannedSessions',
+    'workoutSessions',
+    'sportSessions',
+    'meals',
+    'weeklyCheckins',
+    'savedRoadmaps',
+    'customExercises',
+    'savedCtgRoadmaps',
+  ];
+  for (const key of listFields) {
+    const val = snap[key];
+    if (Array.isArray(val) && val.length > 0) return true;
+  }
+  if (snap.ctgPeriodizedRoadmap && Array.isArray(snap.ctgPeriodizedRoadmap.phases) && snap.ctgPeriodizedRoadmap.phases.length > 0) {
+    return true;
+  }
+  if (snap.ctgProfile?.biometricsCompleted === true && Number(snap.ctgProfile?.heightCm) > 0) {
+    return true;
+  }
+  if (snap.budget && Number(snap.budget.initialBalance) !== 0) {
+    return true;
+  }
+  return false;
+}
+
+function mergeArrayByKey<T extends Record<string, any>>(
+  localArr: T[] | undefined,
+  remoteArr: T[] | undefined,
+  keyField: 'id' | 'date'
+): T[] {
+  const map = new Map<string, T>();
+  for (const item of remoteArr || []) {
+    const k = String(item?.[keyField] || '');
+    if (k) map.set(k, item);
+  }
+  for (const item of localArr || []) {
+    const k = String(item?.[keyField] || '');
+    if (!k) continue;
+    const existing = map.get(k);
+    if (!existing) {
+      map.set(k, item);
+      continue;
+    }
+    const localTs = Number(item.updatedAt || item.createdAt || 0);
+    const remoteTs = Number(existing.updatedAt || existing.createdAt || 0);
+    if (localTs > remoteTs) {
+      map.set(k, item);
+    }
+  }
+  return Array.from(map.values());
+}
+
+/**
+ * Non-destructive two-way merge for Productivity & Fitness snapshots between Web and iPhone.
+ * Preserves items created on either device and reconciles biometrics / roadmaps cleanly.
+ */
+export function mergeProductivitySnapshots(
+  localSnap: ProductivitySnapshotData,
+  remoteSnap: Partial<ProductivitySnapshotData> | null | undefined
+): ProductivitySnapshotData {
+  if (!remoteSnap) return localSnap;
+
+  const localHasBio = Boolean(
+    localSnap.ctgProfile?.biometricsCompleted && Number(localSnap.ctgProfile?.heightCm) > 0
+  );
+  const remoteHasBio = Boolean(
+    remoteSnap.ctgProfile?.biometricsCompleted && Number(remoteSnap.ctgProfile?.heightCm) > 0
+  );
+
+  const mergedCtgProfile = {
+    ...(remoteSnap.ctgProfile || {}),
+    ...(localSnap.ctgProfile || {}),
+    ...(remoteHasBio && !localHasBio ? remoteSnap.ctgProfile : {}),
+    biometricsCompleted: Boolean(
+      localSnap.ctgProfile?.biometricsCompleted || remoteSnap.ctgProfile?.biometricsCompleted
+    ),
+    trainingStartDate:
+      localSnap.ctgProfile?.trainingStartDate || remoteSnap.ctgProfile?.trainingStartDate,
+  } as ProductivitySnapshotData['ctgProfile'];
+
+  return {
+    tasks: mergeArrayByKey(localSnap.tasks, remoteSnap.tasks, 'id'),
+    goals: mergeArrayByKey(localSnap.goals, remoteSnap.goals, 'id'),
+    sessions: mergeArrayByKey(localSnap.sessions, remoteSnap.sessions, 'id'),
+    transactions: mergeArrayByKey(localSnap.transactions, remoteSnap.transactions, 'id'),
+    budget:
+      Number(localSnap.budget?.initialBalance || 0) !== 0
+        ? localSnap.budget
+        : remoteSnap.budget || localSnap.budget,
+    healthLogs: mergeArrayByKey(localSnap.healthLogs, remoteSnap.healthLogs, 'date'),
+    workouts: mergeArrayByKey(localSnap.workouts, remoteSnap.workouts, 'id'),
+    wellness: mergeArrayByKey(localSnap.wellness, remoteSnap.wellness, 'date'),
+    healthProfile:
+      Number(localSnap.healthProfile?.heightCm || 0) > 0
+        ? localSnap.healthProfile
+        : remoteSnap.healthProfile || localSnap.healthProfile,
+    habits: mergeArrayByKey(localSnap.habits, remoteSnap.habits, 'id'),
+    ctgProfile: mergedCtgProfile,
+    bodyPoints: mergeArrayByKey(localSnap.bodyPoints, remoteSnap.bodyPoints, 'id'),
+    plannedSessions: mergeArrayByKey(localSnap.plannedSessions, remoteSnap.plannedSessions, 'id'),
+    workoutSessions: mergeArrayByKey(localSnap.workoutSessions, remoteSnap.workoutSessions, 'id'),
+    sportSessions: mergeArrayByKey(localSnap.sportSessions, remoteSnap.sportSessions, 'id'),
+    meals: mergeArrayByKey(localSnap.meals, remoteSnap.meals, 'id'),
+    nutritionSettings:
+      remoteSnap.nutritionSettings || localSnap.nutritionSettings,
+    weeklyCheckins: mergeArrayByKey(localSnap.weeklyCheckins, remoteSnap.weeklyCheckins, 'id'),
+    savedRoadmaps: mergeArrayByKey(localSnap.savedRoadmaps, remoteSnap.savedRoadmaps, 'id'),
+    customExercises: mergeArrayByKey(localSnap.customExercises, remoteSnap.customExercises, 'id'),
+    ctgPeriodizedRoadmap:
+      localSnap.ctgPeriodizedRoadmap || remoteSnap.ctgPeriodizedRoadmap || null,
+    savedCtgRoadmaps: mergeArrayByKey(localSnap.savedCtgRoadmaps, remoteSnap.savedCtgRoadmaps, 'id'),
+  };
+}
+
+export function formatCloudSyncErrorMessage(err: unknown, lang: 'vi' | 'en' = 'vi'): string {
+  const code = String((err as any)?.code || '');
+  const raw = String((err as any)?.message || err || '');
+  const lower = raw.toLowerCase();
+
+  if (
+    code.includes('permission-denied') ||
+    lower.includes('permission denied on the service') ||
+    lower.includes('missing or insufficient permissions')
+  ) {
+    return lang === 'vi'
+      ? 'Cloud Firestore trên Firebase Project hiện chưa được bật API hoặc chưa mở Rules quyền ghi/đọc (HTTP 403 PERMISSION_DENIED). Hãy bật Cloud Firestore, gắn Firebase Config riêng, hoặc dùng Gói Đồng Bộ 1 Chạm Web ↔ iPhone bên dưới.'
+      : 'Cloud Firestore API or Security Rules blocked access (PERMISSION_DENIED). Enable Firestore, attach your Firebase config, or use Instant Web ↔ iPhone Sync Bundle below.';
+  }
+  if (code.includes('not-found') || lower.includes('database') && lower.includes('not found')) {
+    return lang === 'vi'
+      ? 'Firebase Project chưa tạo cơ sở dữ liệu Firestore (default).'
+      : 'Firestore database has not been created on this Firebase project.';
+  }
+  if (code.includes('unavailable') || lower.includes('offline')) {
+    return lang === 'vi'
+      ? 'Không kết nối được tới máy chủ Firebase Firestore (mạng yếu hoặc ngoại tuyến).'
+      : 'Unable to reach Firebase Firestore (weak connection or offline).';
+  }
+  return raw || (lang === 'vi' ? 'Lỗi đồng bộ Cloud Firestore.' : 'Cloud Firestore sync error.');
+}
+
+export interface ZenoxAccountSyncBundle {
+  kind: 'zenox-account-sync';
+  version: 1;
+  exportedAt: string;
+  email?: string;
+  events: CalendarEvent[];
+  categories: CalendarCategory[];
+  weekStartsOnMonday: boolean;
+  productivity: ProductivitySnapshotData;
+}
+
+export function buildZenoxAccountSyncBundle(input: {
+  email?: string;
+  events: CalendarEvent[];
+  categories: CalendarCategory[];
+  weekStartsOnMonday: boolean;
+  productivity: ProductivitySnapshotData;
+}): ZenoxAccountSyncBundle {
+  return {
+    kind: 'zenox-account-sync',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    email: input.email,
+    events: input.events.filter(isSyncableCalendarEvent),
+    categories: input.categories,
+    weekStartsOnMonday: input.weekStartsOnMonday,
+    productivity: input.productivity,
+  };
+}
+
+export function parseZenoxAccountSyncBundle(raw: unknown): ZenoxAccountSyncBundle | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  if (obj.kind !== 'zenox-account-sync' || !obj.productivity || typeof obj.productivity !== 'object') {
+    return null;
+  }
+  return {
+    kind: 'zenox-account-sync',
+    version: 1,
+    exportedAt: typeof obj.exportedAt === 'string' ? obj.exportedAt : new Date().toISOString(),
+    email: typeof obj.email === 'string' ? obj.email : undefined,
+    events: Array.isArray(obj.events) ? (obj.events as CalendarEvent[]) : [],
+    categories: Array.isArray(obj.categories) ? (obj.categories as CalendarCategory[]) : [],
+    weekStartsOnMonday: Boolean(obj.weekStartsOnMonday),
+    productivity: obj.productivity as ProductivitySnapshotData,
+  };
+}
+
+export function encodeSyncBundleToken(bundle: ZenoxAccountSyncBundle): string {
+  const json = JSON.stringify(bundle);
+  const bytes = new TextEncoder().encode(json);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return 'ZNXSYNC1:' + btoa(binary);
+}
+
+export function decodeSyncBundleToken(input: string): ZenoxAccountSyncBundle | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  try {
+    if (trimmed.startsWith('ZNXSYNC1:')) {
+      const b64 = trimmed.slice('ZNXSYNC1:'.length).trim();
+      const binary = atob(b64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      const json = new TextDecoder().decode(bytes);
+      return parseZenoxAccountSyncBundle(JSON.parse(json));
+    }
+    if (trimmed.startsWith('{')) {
+      return parseZenoxAccountSyncBundle(JSON.parse(trimmed));
+    }
+  } catch {}
+  return null;
 }

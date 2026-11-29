@@ -935,15 +935,21 @@ export const Header: React.FC<HeaderProps> = ({
                   <div className="mt-1.5 flex items-center gap-1.5">
                     <span
                       className={`w-2 h-2 rounded-full ${
-                        isGoogleAccount || hasCloudSync ? 'bg-emerald-500' : 'bg-cyan-400'
+                        lastSyncError
+                          ? 'bg-rose-500'
+                          : isGoogleAccount || hasCloudSync
+                            ? 'bg-emerald-500'
+                            : 'bg-cyan-400'
                       }`}
                     />
                     <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                      {isGoogleAccount
-                        ? 'Google Synced'
-                        : hasCloudSync
-                          ? (lang === 'vi' ? 'Cloud Synced (Email)' : 'Cloud Synced')
-                          : (lang === 'vi' ? 'Lưu cục bộ trên máy' : 'Local Vault')}
+                      {lastSyncError
+                        ? (lang === 'vi' ? 'Cloud Sync cần kiểm tra' : 'Cloud Sync Error')
+                        : isGoogleAccount
+                          ? 'Google Synced'
+                          : hasCloudSync
+                            ? (lang === 'vi' ? 'Cloud Synced (Email)' : 'Cloud Synced')
+                            : (lang === 'vi' ? 'Lưu cục bộ trên máy' : 'Local Vault')}
                     </span>
                   </div>
                 </div>

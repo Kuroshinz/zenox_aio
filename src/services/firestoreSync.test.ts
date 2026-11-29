@@ -1,7 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CalendarEvent } from '../types/calendar';
-import { isSyncableCalendarEvent, mergeCloudAndLocalEvents } from './firestoreSync';
+import { DEFAULT_BUDGET, DEFAULT_HEALTH_PROFILE } from '../types/productivity';
+import { ProductivitySnapshotData } from '../utils/productivityBackup';
+import {
+  buildZenoxAccountSyncBundle,
+  decodeSyncBundleToken,
+  encodeSyncBundleToken,
+  formatCloudSyncErrorMessage,
+  hasMeaningfulProductivityData,
+  isSyncableCalendarEvent,
+  mergeCloudAndLocalEvents,
+  mergeProductivitySnapshots,
+} from './firestoreSync';
 
 const makeEvent = (overrides: Partial<CalendarEvent> = {}): CalendarEvent => ({
   id: 'usr-ev-1',
@@ -71,4 +82,108 @@ test('mergeCloudAndLocalEvents keeps newer local changes and schedules upload', 
     result.eventsToUpload.map((e) => e.id),
     ['usr-shared-1']
   );
+});
+
+const emptySnapshot = (): ProductivitySnapshotData => ({
+  tasks: [],
+  goals: [],
+  sessions: [],
+  transactions: [],
+  budget: DEFAULT_BUDGET,
+  healthLogs: [],
+  workouts: [],
+  wellness: [],
+  healthProfile: DEFAULT_HEALTH_PROFILE,
+  habits: [],
+  ctgProfile: {
+    name: '',
+    sex: 'male',
+    age: 0,
+    heightCm: 0,
+    goal: 'maintain',
+    activity: 'moderate',
+    targetWeightKg: 0,
+    targetBodyFatPct: 0,
+    stepGoal: 8000,
+    biometricsCompleted: false,
+  },
+  bodyPoints: [],
+  plannedSessions: [],
+  workoutSessions: [],
+  sportSessions: [],
+  meals: [],
+  weeklyCheckins: [],
+  savedRoadmaps: [],
+  customExercises: [],
+  ctgPeriodizedRoadmap: null,
+  savedCtgRoadmaps: [],
+});
+
+test('hasMeaningfulProductivityData distinguishes empty starter shell from real user data', () => {
+  const empty = emptySnapshot();
+  assert.equal(hasMeaningfulProductivityData(empty), false);
+
+  const withBio = emptySnapshot();
+  withBio.ctgProfile = { ...withBio.ctgProfile!, biometricsCompleted: true, heightCm: 175 };
+  assert.equal(hasMeaningfulProductivityData(withBio), true);
+});
+
+test('mergeProductivitySnapshots preserves Web and iPhone items without overwriting', () => {
+  const iphoneEmpty = emptySnapshot();
+  const webFull = emptySnapshot();
+  webFull.ctgProfile = {
+    ...webFull.ctgProfile!,
+    biometricsCompleted: true,
+    heightCm: 176,
+    trainingStartDate: '2026-10-01',
+  };
+  webFull.tasks = [
+    {
+      id: 't-web',
+      title: 'Web Task',
+      categoryId: 'work',
+      status: 'todo',
+      priority: 'medium',
+      subtasks: [],
+      createdAt: 1000,
+    },
+  ];
+
+  const merged = mergeProductivitySnapshots(iphoneEmpty, webFull);
+  assert.equal(merged.ctgProfile?.biometricsCompleted, true);
+  assert.equal(merged.ctgProfile?.heightCm, 176);
+  assert.equal(merged.ctgProfile?.trainingStartDate, '2026-10-01');
+  assert.equal(merged.tasks.length, 1);
+  assert.equal(merged.tasks[0].id, 't-web');
+});
+
+test('encodeSyncBundleToken and decodeSyncBundleToken roundtrip Unicode Vietnamese data', () => {
+  const snap = emptySnapshot();
+  snap.tasks = [
+    {
+      id: 't-vn',
+      title: 'Tập ngực + Vai',
+      categoryId: 'health',
+      status: 'todo',
+      priority: 'high',
+      subtasks: [],
+      createdAt: 1234,
+    },
+  ];
+  const bundle = buildZenoxAccountSyncBundle({
+    email: 'user@gmail.com',
+    events: [makeEvent({ title: 'Lịch họp tiếng Việt' })],
+    categories: [],
+    weekStartsOnMonday: true,
+    productivity: snap,
+  });
+
+  const token = encodeSyncBundleToken(bundle);
+  assert.ok(token.startsWith('ZNXSYNC1:'));
+  const decoded = decodeSyncBundleToken(token);
+  assert.ok(decoded);
+  assert.equal(decoded?.email, 'user@gmail.com');
+  assert.equal(decoded?.events[0].title, 'Lịch họp tiếng Việt');
+  assert.equal(decoded?.productivity.tasks[0].title, 'Tập ngực + Vai');
+  assert.ok(formatCloudSyncErrorMessage(new Error('Permission denied on the service.')).includes('403'));
 });

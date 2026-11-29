@@ -18,14 +18,88 @@ import {
 } from 'firebase/auth';
 import firebaseConfigJson from '../../firebase-applet-config.json';
 
+export const CUSTOM_FIREBASE_CONFIG_KEY = 'zenox_custom_firebase_config';
+
+function readCustomFirebaseConfig(): Partial<typeof firebaseConfigJson> {
+  if (typeof localStorage === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(CUSTOM_FIREBASE_CONFIG_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (parsed && typeof parsed.apiKey === 'string' && typeof parsed.projectId === 'string') {
+      return {
+        apiKey: String(parsed.apiKey).trim(),
+        authDomain:
+          typeof parsed.authDomain === 'string' && parsed.authDomain.trim()
+            ? parsed.authDomain.trim()
+            : `${String(parsed.projectId).trim()}.firebaseapp.com`,
+        projectId: String(parsed.projectId).trim(),
+        storageBucket:
+          typeof parsed.storageBucket === 'string' && parsed.storageBucket.trim()
+            ? parsed.storageBucket.trim()
+            : `${String(parsed.projectId).trim()}.firebasestorage.app`,
+        messagingSenderId:
+          typeof parsed.messagingSenderId === 'string' ? parsed.messagingSenderId.trim() : '',
+        appId: typeof parsed.appId === 'string' ? parsed.appId.trim() : '',
+      };
+    }
+  } catch {}
+  return {};
+}
+
+const customFb = readCustomFirebaseConfig();
+
 const envConfig = {
-  apiKey: (import.meta.env?.VITE_FIREBASE_API_KEY as string | undefined) || firebaseConfigJson.apiKey,
-  authDomain: (import.meta.env?.VITE_FIREBASE_AUTH_DOMAIN as string | undefined) || firebaseConfigJson.authDomain,
-  projectId: (import.meta.env?.VITE_FIREBASE_PROJECT_ID as string | undefined) || firebaseConfigJson.projectId,
-  storageBucket: firebaseConfigJson.storageBucket,
-  messagingSenderId: firebaseConfigJson.messagingSenderId,
-  appId: (import.meta.env?.VITE_FIREBASE_APP_ID as string | undefined) || firebaseConfigJson.appId,
+  apiKey:
+    customFb.apiKey ||
+    (import.meta.env?.VITE_FIREBASE_API_KEY as string | undefined) ||
+    firebaseConfigJson.apiKey,
+  authDomain:
+    customFb.authDomain ||
+    (import.meta.env?.VITE_FIREBASE_AUTH_DOMAIN as string | undefined) ||
+    firebaseConfigJson.authDomain,
+  projectId:
+    customFb.projectId ||
+    (import.meta.env?.VITE_FIREBASE_PROJECT_ID as string | undefined) ||
+    firebaseConfigJson.projectId,
+  storageBucket: customFb.storageBucket || firebaseConfigJson.storageBucket,
+  messagingSenderId: customFb.messagingSenderId || firebaseConfigJson.messagingSenderId,
+  appId:
+    customFb.appId ||
+    (import.meta.env?.VITE_FIREBASE_APP_ID as string | undefined) ||
+    firebaseConfigJson.appId,
 };
+
+export function getActiveFirebaseProjectInfo(): { projectId: string; isCustom: boolean } {
+  return {
+    projectId: envConfig.projectId,
+    isCustom: Boolean(customFb.projectId),
+  };
+}
+
+export function saveCustomFirebaseConfig(rawJson: string): { ok: boolean; error?: string; projectId?: string } {
+  try {
+    const parsed = JSON.parse(rawJson) as Record<string, unknown>;
+    if (!parsed || typeof parsed.apiKey !== 'string' || typeof parsed.projectId !== 'string') {
+      return {
+        ok: false,
+        error: 'JSON Firebase phải chứa tối thiểu apiKey và projectId.',
+      };
+    }
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(CUSTOM_FIREBASE_CONFIG_KEY, JSON.stringify(parsed));
+    }
+    return { ok: true, projectId: String(parsed.projectId).trim() };
+  } catch {
+    return { ok: false, error: 'Định dạng JSON cấu hình Firebase không hợp lệ.' };
+  }
+}
+
+export function clearCustomFirebaseConfig(): void {
+  if (typeof localStorage !== 'undefined') {
+    localStorage.removeItem(CUSTOM_FIREBASE_CONFIG_KEY);
+  }
+}
 
 function isCapacitorNativeRuntime(): boolean {
   if (typeof window === 'undefined') return false;
