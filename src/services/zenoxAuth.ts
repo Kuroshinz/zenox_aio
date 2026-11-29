@@ -894,7 +894,8 @@ export function finalizeGoogleVaultUser(
  */
 export async function loginWithGoogleAccount(
   customClientId?: string,
-  customWebOrigin?: string
+  customWebOrigin?: string,
+  withCalendarScopes: boolean = false
 ): Promise<{
   success: boolean;
   redirecting?: boolean;
@@ -914,6 +915,7 @@ export async function loginWithGoogleAccount(
         const nativeRes = await signInWithGoogleViaNativeAppRelay({
           webOrigin: customWebOrigin,
           customClientId,
+          withCalendarScopes,
         });
         if (!nativeRes.success || !nativeRes.user?.email) {
           return {

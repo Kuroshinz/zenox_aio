@@ -13,6 +13,10 @@ import {
   mergeCloudAndLocalEvents,
   mergeProductivitySnapshots,
 } from './firestoreSync';
+import {
+  decodeFirestoreFields,
+  encodeFirestoreFields,
+} from './firestoreRest';
 
 const makeEvent = (overrides: Partial<CalendarEvent> = {}): CalendarEvent => ({
   id: 'usr-ev-1',
@@ -206,4 +210,22 @@ test('mergeCloudAndLocalEvents keeps unconfirmed uploads out of confirmedCloudId
     knownCloudIds: firstSync.confirmedCloudIds,
   });
   assert.deepEqual(secondSync.mergedEvents.map((e) => e.id), ['usr-local-1']);
+});
+
+test('encodeFirestoreFields and decodeFirestoreFields roundtrip nested Vietnamese snapshots', () => {
+  const sample = {
+    updatedAt: 1795948505615,
+    data: {
+      tasks: [{ id: 't-1', title: 'Họp dự án ZENOX', done: false }],
+      budget: { monthlyLimit: 5000000, ratio: 0.75, emptyVal: null },
+    },
+  };
+  const encoded = encodeFirestoreFields(sample);
+  const decoded = decodeFirestoreFields(encoded) as typeof sample;
+  assert.equal(decoded.updatedAt, 1795948505615);
+  assert.equal(decoded.data.tasks[0].title, 'Họp dự án ZENOX');
+  assert.equal(decoded.data.tasks[0].done, false);
+  assert.equal(decoded.data.budget.monthlyLimit, 5000000);
+  assert.equal(decoded.data.budget.ratio, 0.75);
+  assert.equal(decoded.data.budget.emptyVal, null);
 });

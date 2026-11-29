@@ -1829,13 +1829,34 @@ export default function App() {
 
       // Flush pending local productivity snapshot & reconcile cloud events if linked to Firebase
       if (getFirestoreSyncUid(user)) {
-        await flushProductivityToCloud().catch(() => undefined);
+        await handleSyncCloudNow().catch(() => flushProductivityToCloud().catch(() => undefined));
       }
 
-      // 2. If Google Calendar access token exists, flush pending outbox ops FIRST, then pull authoritatively
+      // 2. If Google Calendar access token exists, backfill unlinked locals + flush outbox FIRST, then pull authoritatively
       const token = await getAccessToken();
       if (token) {
         try {
+          const unsyncedLocals = eventsRef.current.filter(
+            (ev) =>
+              ev?.id &&
+              !ev.googleEventId &&
+              !ev.id.startsWith('gcal-') &&
+              !isDemoEventId(ev.id) &&
+              !ev.id.startsWith('task-') &&
+              !ev.id.startsWith('wo-ev-') &&
+              !ev.id.startsWith('plan-ev-')
+          );
+          for (const localEv of unsyncedLocals.slice(0, 40)) {
+            enqueueGoogleSyncOp(
+              {
+                kind: 'upsert',
+                eventId: localEv.id,
+                eventSnapshot: localEv,
+                timestamp: localEv.updatedAt || Date.now(),
+              },
+              user?.uid
+            );
+          }
           const { linkedIds } = await flushGoogleSyncOutbox(token, user?.uid);
           const gEvents = await fetchGoogleCalendarEvents(token);
           const { windowStart, windowEnd } = getDefaultGoogleSyncWindow();
@@ -2017,6 +2038,27 @@ export default function App() {
         // (Google OAuth popup / access token / secret iCal URL).
         setIsCloudSyncOpen(true);
         return;
+      }
+      const unsyncedLocals = eventsRef.current.filter(
+        (ev) =>
+          ev?.id &&
+          !ev.googleEventId &&
+          !ev.id.startsWith('gcal-') &&
+          !isDemoEventId(ev.id) &&
+          !ev.id.startsWith('task-') &&
+          !ev.id.startsWith('wo-ev-') &&
+          !ev.id.startsWith('plan-ev-')
+      );
+      for (const localEv of unsyncedLocals.slice(0, 40)) {
+        enqueueGoogleSyncOp(
+          {
+            kind: 'upsert',
+            eventId: localEv.id,
+            eventSnapshot: localEv,
+            timestamp: localEv.updatedAt || Date.now(),
+          },
+          user?.uid
+        );
       }
       const { linkedIds } = await flushGoogleSyncOutbox(token, user?.uid);
       const gEvents = await fetchGoogleCalendarEvents(token);

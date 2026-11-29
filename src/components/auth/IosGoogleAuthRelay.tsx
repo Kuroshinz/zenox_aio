@@ -21,6 +21,7 @@ export const IosGoogleAuthRelay: React.FC = () => {
     typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
   const callbackUrl = searchParams.get('callback') || IOS_AUTH_CALLBACK_URL;
   const nonce = searchParams.get('nonce') || '';
+  const withCalendarScopes = searchParams.get('scope') === 'calendar';
 
   const finishAndReturnToApp = (payload: Omit<NativeGoogleAuthPayload, 'nonce'>) => {
     const deepLink = buildRelaySuccessRedirectUrl(callbackUrl, {
@@ -60,7 +61,7 @@ export const IosGoogleAuthRelay: React.FC = () => {
     setStatus('authenticating');
 
     try {
-      const res = await googleSignIn();
+      const res = await googleSignIn(withCalendarScopes);
       if (!res?.user?.email || (!res.idToken && !res.accessToken)) {
         throw new Error('Google không trả về phiên đăng nhập hợp lệ. Vui lòng thử lại.');
       }

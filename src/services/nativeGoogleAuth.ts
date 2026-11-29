@@ -83,12 +83,16 @@ export function buildNativeGoogleAuthRelayUrl(options: {
   nonce: string;
   callbackUrl?: string;
   customClientId?: string;
+  withCalendarScopes?: boolean;
 }): string {
   const baseOrigin = normalizeWebOrigin(options.webOrigin) || DEFAULT_WEB_AUTH_ORIGIN;
   const url = new URL(baseOrigin);
   url.searchParams.set('zenox_app_auth', '1');
   url.searchParams.set('callback', options.callbackUrl || IOS_AUTH_CALLBACK_URL);
   url.searchParams.set('nonce', options.nonce);
+  if (options.withCalendarScopes) {
+    url.searchParams.set('scope', 'calendar');
+  }
   if (options.customClientId?.trim()) {
     url.searchParams.set('client_id', options.customClientId.trim());
   }
@@ -193,6 +197,7 @@ export function parseNativeGoogleAuthCallbackUrl(
 export async function signInWithGoogleViaNativeAppRelay(options?: {
   webOrigin?: string;
   customClientId?: string;
+  withCalendarScopes?: boolean;
 }): Promise<{
   success: boolean;
   error?: string;
@@ -230,6 +235,7 @@ export async function signInWithGoogleViaNativeAppRelay(options?: {
       callbackUrl: IOS_AUTH_CALLBACK_URL,
       nonce,
       customClientId: options?.customClientId,
+      withCalendarScopes: options?.withCalendarScopes,
     });
 
     const result = await ZenoxNativeAuth.startWebAuthSession({

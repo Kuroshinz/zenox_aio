@@ -85,6 +85,8 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
   const [manualToken, setManualToken] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [isAuthorizingGoogle, setIsAuthorizingGoogle] = useState(false);
+  const [isRepairing, setIsRepairing] = useState(false);
   const [isCheckingHealth, setIsCheckingHealth] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -131,7 +133,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
     );
 
   const handleDirectGoogleLogin = async (overrideClientId?: string) => {
-    setIsLoading(true);
+    setIsAuthorizingGoogle(true);
     setErrorMsg(null);
     setSuccessMsg(null);
 
@@ -143,26 +145,36 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
       }
 
       if (isNativeIosApp) {
-        const res = await loginWithGoogleAccount(activeClientId || undefined);
+        const res = await loginWithGoogleAccount(activeClientId || undefined, undefined, true);
         if (!res.success || !res.user) {
           throw new Error(res.error || 'Không thể đăng nhập Google trên App iOS.');
         }
+        onRefreshUserFromSession?.();
         playSuccessSound();
         notifySuccess(
           lang === 'vi' ? 'Đã kết nối Google qua App!' : 'Google Connected in App!',
           res.user.email
         );
-        if (onSyncCloudNow) {
-          await onSyncCloudNow().catch(() => undefined);
+        if (onSyncGoogleCalendar) {
+          await Promise.race([
+            onSyncGoogleCalendar().catch(() => undefined),
+            new Promise<void>((resolve) => setTimeout(resolve, 6000)),
+          ]);
+        }
+        if (onAutoRepairSync) {
+          const check = await onAutoRepairSync().catch(() => null);
+          if (check) setRepairResult(check);
+        } else if (onSyncCloudNow) {
+          await Promise.race([
+            onSyncCloudNow().catch(() => undefined),
+            new Promise<void>((resolve) => setTimeout(resolve, 6000)),
+          ]);
         }
         setSuccessMsg(
           lang === 'vi'
-            ? `Đã đăng nhập Google (${res.user.email}) & bật đồng bộ Web ↔ App!`
-            : `Signed in with Google (${res.user.email}) & enabled Web ↔ App sync!`
+            ? `Đã cấp quyền Google (${res.user.email}) & đồng bộ lịch!`
+            : `Authorized Google (${res.user.email}) & synced!`
         );
-        setTimeout(() => {
-          onClose();
-        }, 1200);
         return;
       }
 
@@ -260,7 +272,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
       setErrorMsg(msg);
       setShowAdvanced(true);
     } finally {
-      setIsLoading(false);
+      setIsAuthorizingGoogle(false);
     }
   };
 
@@ -480,11 +492,13 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                           ? repairResult.firestoreStatus === 'ok'
                             ? 'text-emerald-600 dark:text-emerald-400'
                             : 'text-rose-600 dark:text-rose-400'
-                          : cloudSyncError
-                            ? 'text-rose-600 dark:text-rose-400'
-                            : hasCloudSync
-                              ? 'text-emerald-600 dark:text-emerald-400'
-                              : 'text-amber-600 dark:text-amber-400'
+                          : isCheckingHealth
+                            ? 'text-sky-600 dark:text-sky-400'
+                            : cloudSyncError
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : hasCloudSync
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-amber-600 dark:text-amber-400'
                       }`}
                     >
                       {repairResult
@@ -493,11 +507,13 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                           : repairResult.firestoreStatus === 'service_disabled'
                             ? (lang === 'vi' ? 'Chưa bật API trên Project' : 'API Disabled')
                             : (lang === 'vi' ? 'Bị chặn quyền / Lỗi mạng' : 'Blocked / Offline')
-                        : cloudSyncError
-                          ? (lang === 'vi' ? 'Đang bị chặn' : 'Blocked')
-                          : hasCloudSync
-                            ? (lang === 'vi' ? 'Sẵn sàng' : 'Ready')
-                            : (lang === 'vi' ? 'Chưa kết nối' : 'Not connected')}
+                        : isCheckingHealth
+                          ? (lang === 'vi' ? 'Đang kiểm tra...' : 'Checking...')
+                          : cloudSyncError
+                            ? (lang === 'vi' ? 'Đang bị chặn' : 'Blocked')
+                            : hasCloudSync
+                              ? (lang === 'vi' ? 'Sẵn sàng' : 'Ready')
+                              : (lang === 'vi' ? 'Chưa kết nối' : 'Not connected')}
                     </span>
                   </div>
 
@@ -535,9 +551,9 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
-                      disabled={isLoading || isCheckingHealth}
+                      disabled={isRepairing || isCheckingHealth}
                       onClick={async () => {
-                        setIsLoading(true);
+                        setIsRepairing(true);
                         setErrorMsg(null);
                         setSuccessMsg(null);
                         try {
@@ -570,14 +586,14 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                         } catch (err: any) {
                           setErrorMsg(err?.message || 'Không thể sửa lỗi kết nối.');
                         } finally {
-                          setIsLoading(false);
+                          setIsRepairing(false);
                         }
                       }}
                       className="flex-1 min-w-[180px] flex items-center justify-center gap-2 py-2.5 px-3.5 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white text-xs font-bold cursor-pointer transition-colors"
                     >
-                      <Wrench className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+                      <Wrench className={`w-3.5 h-3.5 ${isRepairing ? 'animate-spin' : ''}`} />
                       <span>
-                        {isLoading
+                        {isRepairing
                           ? (lang === 'vi' ? 'Đang sửa & đồng bộ...' : 'Repairing & syncing...')
                           : (lang === 'vi' ? 'Sửa lỗi & Đồng bộ lại' : 'Repair & Re-sync')}
                       </span>
@@ -658,12 +674,12 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                 <button
                   type="button"
                   onClick={() => handleDirectGoogleLogin()}
-                  disabled={isLoading}
+                  disabled={isAuthorizingGoogle}
                   className="w-full flex items-center justify-center gap-2 py-2.5 px-4 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer disabled:opacity-50"
                 >
-                  <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
+                  <RefreshCw className={`w-4 h-4 ${isAuthorizingGoogle ? 'animate-spin' : ''}`} />
                   <span>
-                    {isLoading
+                    {isAuthorizingGoogle
                       ? (lang === 'vi' ? 'Đang cấp lại quyền...' : 'Re-authorizing...')
                       : (lang === 'vi' ? 'Cấp Lại Quyền / Đồng Bộ Google Calendar' : 'Re-Authorize Google Calendar')}
                   </span>

@@ -11,24 +11,46 @@ import {
   writeBatch,
   Unsubscribe,
 } from 'firebase/firestore';
-import { auth } from './auth';
+import { auth, getActiveFirebaseProjectInfo } from './auth';
+import {
+  deleteRestDoc,
+  hydrateAccountSnapshotViaRest,
+  setRestDoc,
+} from './firestoreRest';
 import { CalendarCategory, CalendarEvent } from '../types/calendar';
 import { isDemoEventId } from '../utils/calendarUtils';
 import type { ProductivitySnapshotData } from '../utils/productivityBackup';
 
+function isNativeCapacitor(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    Boolean(
+      (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.() ||
+        window.location.protocol === 'capacitor:'
+    )
+  );
+}
+
+async function getRestAuthContext(): Promise<{ projectId: string; idToken: string } | null> {
+  const current = auth.currentUser;
+  if (!current) return null;
+  try {
+    const idToken = await current.getIdToken();
+    if (!idToken) return null;
+    const { projectId } = getActiveFirebaseProjectInfo();
+    return { projectId, idToken };
+  } catch {
+    return null;
+  }
+}
+
 let cachedDb: ReturnType<typeof getFirestore> | null = null;
 function getDb() {
   if (!cachedDb) {
-    const isNative =
-      typeof window !== 'undefined' &&
-      Boolean(
-        (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.() ||
-          window.location.protocol === 'capacitor:'
-      );
-    if (isNative) {
+    if (isNativeCapacitor()) {
       try {
         cachedDb = initializeFirestore(auth.app, {
-          experimentalAutoDetectLongPolling: true,
+          experimentalForceLongPolling: true,
         });
       } catch {
         cachedDb = getFirestore(auth.app);
@@ -160,11 +182,30 @@ export async function saveEventToFirestore(
   event: CalendarEvent
 ): Promise<void> {
   if (!isSyncableCalendarEvent(event)) return;
-  const eventRef = doc(getDb(), 'users', userId, 'events', event.id);
   const sanitized = JSON.parse(
     JSON.stringify({ ...event, updatedAt: event.updatedAt || Date.now() })
   ) as Record<string, unknown>;
-  await setDoc(eventRef, sanitized, { merge: true });
+  if (isNativeCapacitor()) {
+    const ctx = await getRestAuthContext();
+    if (ctx) {
+      await setRestDoc(ctx.projectId, ctx.idToken, ['users', userId, 'events', event.id], sanitized);
+      return;
+    }
+  }
+  try {
+    const eventRef = doc(getDb(), 'users', userId, 'events', event.id);
+    await setDoc(eventRef, sanitized, { merge: true });
+  } catch (err: any) {
+    const code = String(err?.code || '');
+    if (code.includes('unavailable') || String(err?.message || '').toLowerCase().includes('offline')) {
+      const ctx = await getRestAuthContext();
+      if (ctx) {
+        await setRestDoc(ctx.projectId, ctx.idToken, ['users', userId, 'events', event.id], sanitized);
+        return;
+      }
+    }
+    throw err;
+  }
 }
 
 /**
@@ -174,8 +215,27 @@ export async function deleteEventFromFirestore(
   userId: string,
   eventId: string
 ): Promise<void> {
-  const eventRef = doc(getDb(), 'users', userId, 'events', eventId);
-  await deleteDoc(eventRef);
+  if (isNativeCapacitor()) {
+    const ctx = await getRestAuthContext();
+    if (ctx) {
+      await deleteRestDoc(ctx.projectId, ctx.idToken, ['users', userId, 'events', eventId]);
+      return;
+    }
+  }
+  try {
+    const eventRef = doc(getDb(), 'users', userId, 'events', eventId);
+    await deleteDoc(eventRef);
+  } catch (err: any) {
+    const code = String(err?.code || '');
+    if (code.includes('unavailable') || String(err?.message || '').toLowerCase().includes('offline')) {
+      const ctx = await getRestAuthContext();
+      if (ctx) {
+        await deleteRestDoc(ctx.projectId, ctx.idToken, ['users', userId, 'events', eventId]);
+        return;
+      }
+    }
+    throw err;
+  }
 }
 
 /**
@@ -188,23 +248,52 @@ export async function batchUploadEvents(
   const syncable = events.filter(isSyncableCalendarEvent);
   if (syncable.length === 0) return 0;
 
-  let count = 0;
-  // Firestore writeBatch limit is 500 writes per batch.
-  for (let i = 0; i < syncable.length; i += 400) {
-    const chunk = syncable.slice(i, i + 400);
-    const batch = writeBatch(getDb());
-    for (const ev of chunk) {
-      const eventRef = doc(getDb(), 'users', userId, 'events', ev.id);
-      const sanitized = JSON.parse(
-        JSON.stringify({ ...ev, updatedAt: ev.updatedAt || Date.now() })
-      ) as Record<string, unknown>;
-      batch.set(eventRef, sanitized, { merge: true });
-      count++;
+  if (isNativeCapacitor()) {
+    const ctx = await getRestAuthContext();
+    if (ctx) {
+      for (const ev of syncable) {
+        const sanitized = JSON.parse(
+          JSON.stringify({ ...ev, updatedAt: ev.updatedAt || Date.now() })
+        ) as Record<string, unknown>;
+        await setRestDoc(ctx.projectId, ctx.idToken, ['users', userId, 'events', ev.id], sanitized);
+      }
+      return syncable.length;
     }
-    await batch.commit();
   }
 
-  return count;
+  let count = 0;
+  try {
+    // Firestore writeBatch limit is 500 writes per batch.
+    for (let i = 0; i < syncable.length; i += 400) {
+      const chunk = syncable.slice(i, i + 400);
+      const batch = writeBatch(getDb());
+      for (const ev of chunk) {
+        const eventRef = doc(getDb(), 'users', userId, 'events', ev.id);
+        const sanitized = JSON.parse(
+          JSON.stringify({ ...ev, updatedAt: ev.updatedAt || Date.now() })
+        ) as Record<string, unknown>;
+        batch.set(eventRef, sanitized, { merge: true });
+        count++;
+      }
+      await batch.commit();
+    }
+    return count;
+  } catch (err: any) {
+    const code = String(err?.code || '');
+    if (code.includes('unavailable') || String(err?.message || '').toLowerCase().includes('offline')) {
+      const ctx = await getRestAuthContext();
+      if (ctx) {
+        for (const ev of syncable) {
+          const sanitized = JSON.parse(
+            JSON.stringify({ ...ev, updatedAt: ev.updatedAt || Date.now() })
+          ) as Record<string, unknown>;
+          await setRestDoc(ctx.projectId, ctx.idToken, ['users', userId, 'events', ev.id], sanitized);
+        }
+        return syncable.length;
+      }
+    }
+    throw err;
+  }
 }
 
 export interface RemoteProductivityDoc {
@@ -251,8 +340,33 @@ export async function saveProductivitySnapshot(
   updatedAt: number = Date.now()
 ): Promise<void> {
   const sanitized = JSON.parse(JSON.stringify(snapshot)) as Record<string, unknown>;
-  const snapRef = doc(getDb(), 'users', userId, 'productivity', 'snapshot');
-  await setDoc(snapRef, { data: sanitized, updatedAt }, { merge: true });
+  if (isNativeCapacitor()) {
+    const ctx = await getRestAuthContext();
+    if (ctx) {
+      await setRestDoc(ctx.projectId, ctx.idToken, ['users', userId, 'productivity', 'snapshot'], {
+        data: sanitized,
+        updatedAt,
+      });
+      return;
+    }
+  }
+  try {
+    const snapRef = doc(getDb(), 'users', userId, 'productivity', 'snapshot');
+    await setDoc(snapRef, { data: sanitized, updatedAt }, { merge: true });
+  } catch (err: any) {
+    const code = String(err?.code || '');
+    if (code.includes('unavailable') || String(err?.message || '').toLowerCase().includes('offline')) {
+      const ctx = await getRestAuthContext();
+      if (ctx) {
+        await setRestDoc(ctx.projectId, ctx.idToken, ['users', userId, 'productivity', 'snapshot'], {
+          data: sanitized,
+          updatedAt,
+        });
+        return;
+      }
+    }
+    throw err;
+  }
 }
 
 export interface WorkspacePreferencesDoc {
@@ -293,8 +407,27 @@ export async function saveWorkspacePreferences(
   updatedAt: number = Date.now()
 ): Promise<void> {
   const sanitized = JSON.parse(JSON.stringify({ ...prefs, updatedAt })) as Record<string, unknown>;
-  const prefRef = doc(getDb(), 'users', userId, 'preferences', 'workspace');
-  await setDoc(prefRef, sanitized, { merge: true });
+  if (isNativeCapacitor()) {
+    const ctx = await getRestAuthContext();
+    if (ctx) {
+      await setRestDoc(ctx.projectId, ctx.idToken, ['users', userId, 'preferences', 'workspace'], sanitized);
+      return;
+    }
+  }
+  try {
+    const prefRef = doc(getDb(), 'users', userId, 'preferences', 'workspace');
+    await setDoc(prefRef, sanitized, { merge: true });
+  } catch (err: any) {
+    const code = String(err?.code || '');
+    if (code.includes('unavailable') || String(err?.message || '').toLowerCase().includes('offline')) {
+      const ctx = await getRestAuthContext();
+      if (ctx) {
+        await setRestDoc(ctx.projectId, ctx.idToken, ['users', userId, 'preferences', 'workspace'], sanitized);
+        return;
+      }
+    }
+    throw err;
+  }
 }
 
 /**
@@ -306,35 +439,58 @@ export async function hydrateAccountSnapshotFromFirestore(userId: string): Promi
   preferences: WorkspacePreferencesDoc | null;
   events: CalendarEvent[];
 }> {
-  const db = getDb();
-  const [prodSnap, prefSnap, eventsSnap] = await Promise.all([
-    getDoc(doc(db, 'users', userId, 'productivity', 'snapshot')),
-    getDoc(doc(db, 'users', userId, 'preferences', 'workspace')),
-    getDocs(collection(db, 'users', userId, 'events')),
-  ]);
-
-  let productivity: RemoteProductivityDoc | null = null;
-  if (prodSnap.exists()) {
-    const raw = prodSnap.data() as { data?: Record<string, unknown>; updatedAt?: number };
-    if (raw?.data && typeof raw.updatedAt === 'number') {
-      productivity = { data: raw.data, updatedAt: raw.updatedAt };
+  if (isNativeCapacitor()) {
+    const ctx = await getRestAuthContext();
+    if (ctx) {
+      return hydrateAccountSnapshotViaRest(ctx.projectId, ctx.idToken, userId);
     }
   }
 
-  let preferences: WorkspacePreferencesDoc | null = null;
-  if (prefSnap.exists()) {
-    const raw = prefSnap.data() as WorkspacePreferencesDoc;
-    if (raw && typeof raw.updatedAt === 'number') {
-      preferences = raw;
+  try {
+    const db = getDb();
+    const [prodSnap, prefSnap, eventsSnap] = await Promise.race([
+      Promise.all([
+        getDoc(doc(db, 'users', userId, 'productivity', 'snapshot')),
+        getDoc(doc(db, 'users', userId, 'preferences', 'workspace')),
+        getDocs(collection(db, 'users', userId, 'events')),
+      ]),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(Object.assign(new Error('offline timeout'), { code: 'unavailable' })), 7000)
+      ),
+    ]);
+
+    let productivity: RemoteProductivityDoc | null = null;
+    if (prodSnap.exists()) {
+      const raw = prodSnap.data() as { data?: Record<string, unknown>; updatedAt?: number };
+      if (raw?.data && typeof raw.updatedAt === 'number') {
+        productivity = { data: raw.data, updatedAt: raw.updatedAt };
+      }
     }
+
+    let preferences: WorkspacePreferencesDoc | null = null;
+    if (prefSnap.exists()) {
+      const raw = prefSnap.data() as WorkspacePreferencesDoc;
+      if (raw && typeof raw.updatedAt === 'number') {
+        preferences = raw;
+      }
+    }
+
+    const events: CalendarEvent[] = [];
+    eventsSnap.forEach((d) => {
+      events.push({ ...(d.data() as CalendarEvent), id: d.id });
+    });
+
+    return { productivity, preferences, events };
+  } catch (err: any) {
+    const code = String(err?.code || '');
+    if (code.includes('unavailable') || String(err?.message || '').toLowerCase().includes('offline')) {
+      const ctx = await getRestAuthContext();
+      if (ctx) {
+        return hydrateAccountSnapshotViaRest(ctx.projectId, ctx.idToken, userId);
+      }
+    }
+    throw err;
   }
-
-  const events: CalendarEvent[] = [];
-  eventsSnap.forEach((d) => {
-    events.push({ ...(d.data() as CalendarEvent), id: d.id });
-  });
-
-  return { productivity, preferences, events };
 }
 
 /**
