@@ -223,51 +223,70 @@
 @keyframes tabSlideDownSmooth {
   0% {
     opacity: 0;
-    transform: translate3d(0, -22px, 0);
-    filter: blur(4px);
+    transform: translate3d(0, -12px, 0);
   }
   100% {
     opacity: 1;
     transform: translate3d(0, 0, 0);
-    filter: blur(0);
   }
 }
 
 .tab-enter-active {
-  animation: tabSlideDownSmooth 0.38s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-  will-change: transform, opacity, filter;
+  animation: tabSlideDownSmooth 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
 }
 
 /* =========================================================================
    CINEMATIC VIEW & FUNCTION TRANSITION ANIMATION
    ========================================================================= */
 
-/* Silky smooth pull-down view transition animation */
+/* Silky smooth 60fps/120fps GPU view transition animation */
 @keyframes viewSlideDownSmooth {
   0% {
     opacity: 0;
-    transform: translate3d(0, -32px, 0) scale(0.985);
-    filter: blur(8px);
-  }
-  60% {
-    opacity: 0.92;
-    filter: blur(1px);
+    transform: translate3d(0, -14px, 0) scale(0.992);
   }
   100% {
     opacity: 1;
     transform: translate3d(0, 0, 0) scale(1);
-    filter: blur(0);
   }
 }
 
 .view-slide-down-smooth {
-  animation: viewSlideDownSmooth 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-  will-change: transform, opacity, filter;
+  animation: viewSlideDownSmooth 0.26s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
 }
 
 .view-transition-motion {
-  animation: viewSlideDownSmooth 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-  will-change: transform, opacity, filter;
+  animation: viewSlideDownSmooth 0.26s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+/* Native-feeling iOS bottom sheet slide-up on mobile */
+@keyframes mobileSheetUp {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 28px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.mobile-sheet-enter {
+  animation: mobileSheetUp 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@media (max-width: 768px) {
+  .vortex-canvas {
+    background-attachment: scroll;
+  }
+  .overflow-y-auto,
+  .overflow-x-auto {
+    -webkit-overflow-scrolling: touch;
+  }
 }
 
 .tab-nav-anim {

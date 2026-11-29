@@ -1406,24 +1406,22 @@ export default function App() {
     setIsEventModalOpen(true);
   };
 
-  // Inline Quick Add trigger on MonthView or TimeGridView click
+  // Open full EventModal directly on MonthView/TimeGridView/DayPlanner click so all advanced options (recurrence, reminder, location, etc.) are immediately available
   const handleOpenInlineQuickAdd = (
     dateStr: string,
     startTime: string = '09:00',
     endTime: string = '10:00',
-    clientX?: number,
-    clientY?: number
+    _clientX?: number,
+    _clientY?: number
   ) => {
-    const left = clientX !== undefined ? clientX : window.innerWidth / 2 - 180;
-    const top = clientY !== undefined ? clientY : window.innerHeight / 2 - 170;
-
-    setMiniPopover({
-      isOpen: true,
-      position: { top, left },
-      dateStr,
-      startTime,
-      endTime,
-    });
+    setEventToEdit(null);
+    setModalDate(dateStr || formatDateString(currentDate));
+    setModalTime(startTime || '09:00');
+    setModalEndTime(endTime || '10:00');
+    setModalTitle('');
+    setModalAllDay(false);
+    setModalColor(undefined);
+    setIsEventModalOpen(true);
   };
 
   // Google OAuth Handlers

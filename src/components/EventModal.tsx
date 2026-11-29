@@ -248,11 +248,15 @@ export const EventModal: React.FC<EventModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
-      <div className="bg-[#1e1e1e] text-gray-100 rounded-2xl shadow-2xl border border-gray-700/80 w-full max-w-4xl max-h-[94vh] flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
+      <div className="bg-[#1e1e1e] text-gray-100 rounded-t-3xl sm:rounded-2xl shadow-2xl border border-gray-700/80 w-full max-w-4xl max-h-[92dvh] sm:max-h-[94vh] flex flex-col overflow-hidden mobile-sheet-enter pb-[env(safe-area-inset-bottom)]">
+        {/* Mobile Sheet Handle */}
+        <div className="sm:hidden flex justify-center pt-2 pb-1 bg-[#1e1e1e] shrink-0">
+          <div className="w-10 h-1 rounded-full bg-white/20" />
+        </div>
         {/* Google Calendar Top App Bar */}
-        <div className="px-5 py-3 border-b border-gray-700/60 flex items-center justify-between bg-[#1e1e1e] shrink-0">
-          <div className="flex items-center gap-4 flex-1 mr-4">
+        <div className="px-4 sm:px-5 py-2.5 sm:py-3 border-b border-gray-700/60 flex items-center justify-between bg-[#1e1e1e] shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-4 flex-1 mr-2 sm:mr-4 min-w-0">
             <button
               type="button"
               onClick={onClose}
@@ -348,7 +352,7 @@ export const EventModal: React.FC<EventModalProps> = ({
         </div>
 
         {/* Date & Time Ribbon Row - Exactly matching Google Calendar */}
-        <div className="px-6 py-3.5 border-b border-gray-700/60 bg-[#1e1e1e] flex flex-wrap items-center gap-x-4 gap-y-2 text-xs shrink-0">
+        <div className="px-4 sm:px-6 py-3 border-b border-gray-700/60 bg-[#1e1e1e] flex flex-wrap items-center gap-x-3 sm:gap-x-4 gap-y-2 text-xs shrink-0">
           {/* Start Date & Time */}
           <div className="flex items-center gap-2">
             <input
@@ -441,9 +445,9 @@ export const EventModal: React.FC<EventModalProps> = ({
         )}
 
         {/* Modal Main Body: 2 Columns (Details left, Guests right) */}
-        <div className="flex-1 overflow-y-auto flex flex-col md:flex-row">
+        <div className="flex-1 overflow-y-auto overscroll-contain flex flex-col md:flex-row">
           {/* Left Column: Event Details Form */}
-          <div className="flex-1 p-6 space-y-5 border-r border-gray-700/60">
+          <div className="flex-1 p-4 sm:p-6 space-y-4 sm:space-y-5 md:border-r border-b md:border-b-0 border-gray-700/60">
             {/* Tabs: Chi tiết sự kiện / Tìm thời gian */}
             <div className="flex border-b border-gray-700/60 gap-6 text-xs font-semibold">
               <button
@@ -684,7 +688,7 @@ export const EventModal: React.FC<EventModalProps> = ({
           </div>
 
           {/* Right Column: Guests Section (Khách) */}
-          <div className="w-full md:w-80 p-6 space-y-4 bg-[#1e1e1e]">
+          <div className="w-full md:w-80 p-4 sm:p-6 space-y-4 bg-[#1e1e1e]">
             <h3 className="text-xs font-bold text-gray-300 uppercase tracking-wider">
               {lang === 'vi' ? 'Khách' : 'Guests'}
             </h3>
