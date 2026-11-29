@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { CalendarViewType, SyncState } from '../types/calendar';
 import { issueRecoveryCodeForActiveAccount } from '../services/zenoxAuth';
 import {
@@ -31,7 +31,6 @@ import {
   Copy,
   X,
   Info,
-  Radio,
 } from 'lucide-react';
 import {
   getStoredNotifications,
@@ -41,12 +40,6 @@ import {
   notifySuccess,
   SystemNotification,
 } from '../utils/notify';
-
-const LazySkeuomorphicToggle = lazy(async () => {
-  await import('@designcodeio/threeui/style.css');
-  const mod = await import('@designcodeio/threeui');
-  return { default: mod.SkeuomorphicToggleCollection };
-});
 
 export interface HeaderNutritionSummary {
   consumedKcal: number;
@@ -276,28 +269,6 @@ export const Header: React.FC<HeaderProps> = ({
     };
   }, [isLiveSyncEnabled, isSyncing, syncState, isLoggedInGoogle, lastSyncError, lang]);
 
-
-  const [isDesktopShaderEligible, setIsDesktopShaderEligible] = useState<boolean>(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
-    return (
-      window.matchMedia('(min-width: 768px)').matches &&
-      !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    );
-  });
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const mqWidth = window.matchMedia('(min-width: 768px)');
-    const mqMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const update = () => setIsDesktopShaderEligible(mqWidth.matches && !mqMotion.matches);
-    mqWidth.addEventListener('change', update);
-    mqMotion.addEventListener('change', update);
-    return () => {
-      mqWidth.removeEventListener('change', update);
-      mqMotion.removeEventListener('change', update);
-    };
-  }, []);
-
   useEffect(() => {
     const handler = () => {
       setStoredNotifs(getStoredNotifications());
@@ -383,59 +354,19 @@ export const Header: React.FC<HeaderProps> = ({
 
         
 
-        {/* Unified ThreeUI Live Sync Control Capsule with Diagnostic Popover */}
+        {/* Clean Sync Status Capsule with Diagnostic Popover (No noisy WebGL shader clutter) */}
         <div className="relative">
-          <div
+          <button
+            type="button"
             onClick={() => setShowSyncDetailsPopup(!showSyncDetailsPopup)}
             title={lang === 'vi' ? 'Bấm để xem chi tiết tình trạng đồng bộ & lưu trữ' : 'Click to view sync & storage status'}
-            className={`group flex items-center gap-1.5 sm:gap-2 p-1 sm:pl-1 sm:pr-3 sm:py-1 rounded-full border backdrop-blur-xl transition-all duration-300 cursor-pointer select-none header-threeui-sync-control ${syncStatus.badgeClass}`}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border transition-colors cursor-pointer select-none ${syncStatus.badgeClass}`}
           >
-            {/* Desktop WebGL Shader Toggle Switch (unmounted on mobile/reduced-motion to save battery & GPU) */}
-            {isDesktopShaderEligible && (
-              <div
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onToggleLiveSync?.(!isLiveSyncEnabled);
-                }}
-                className="hidden md:flex w-[58px] h-[28px] rounded-full overflow-hidden bg-transparent shrink-0 relative items-center justify-center transition-transform group-hover:scale-[1.02]"
-                title={lang === 'vi' ? 'Bật/tắt chế độ Live Sync' : 'Toggle Live Sync'}
-              >
-                <Suspense fallback={null}>
-                  <LazySkeuomorphicToggle
-                    variant="shader"
-                    mode="auto"
-                    speed={1.00}
-                    size={2.5}
-                    opacity={1.00}
-                    hue={syncStatus.hue}
-                    saturation={syncStatus.saturation}
-                    brightness={syncStatus.brightness}
-                    defaultOn={isLiveSyncEnabled}
-                    label={syncStatus.label}
-                    onChange={onToggleLiveSync}
-                  />
-                </Suspense>
-              </div>
-            )}
-
-            {/* Lightweight sync indicator on mobile/reduced-motion */}
-            <div className={`flex ${isDesktopShaderEligible ? 'md:hidden' : ''} items-center gap-1.5 px-1.5 py-0.5 whitespace-nowrap`}>
-              <span className={`w-2 h-2 rounded-full transition-all shrink-0 ${syncStatus.dotClass}`} />
-              <span className={`hidden sm:inline text-[11px] font-mono font-bold tracking-tight ${syncStatus.textClass}`}>
-                {syncStatus.label}
-              </span>
-            </div>
-
-            {/* Desktop Connected Dynamic Status Indicator & Label */}
-            {isDesktopShaderEligible && (
-              <div className="hidden md:flex items-center gap-1.5 whitespace-nowrap">
-                <span className={`w-1.5 h-1.5 rounded-full transition-all shrink-0 ${syncStatus.dotClass}`} />
-                <span className={`text-[11px] font-mono font-bold tracking-tight transition-colors ${syncStatus.textClass}`}>
-                  {syncStatus.label}
-                </span>
-              </div>
-            )}
-          </div>
+            <span className={`w-2 h-2 rounded-full shrink-0 ${syncStatus.dotClass}`} />
+            <span className={`hidden sm:inline text-[11px] font-medium whitespace-nowrap ${syncStatus.textClass}`}>
+              {syncStatus.label}
+            </span>
+          </button>
 
           {/* Sync Diagnostics & Status Popover */}
           {showSyncDetailsPopup && (
@@ -620,7 +551,7 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <Bell className="w-4 h-4" />
             {totalNotificationBadge > 0 && (
-              <span className="absolute top-0 right-0 min-w-4 h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center leading-none animate-pulse">
+              <span className="absolute top-0 right-0 min-w-4 h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center leading-none">
                 {totalNotificationBadge}
               </span>
             )}
@@ -876,7 +807,7 @@ export const Header: React.FC<HeaderProps> = ({
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-50 dark:bg-white/5 hover:bg-rose-100 dark:hover:bg-rose-950/40 text-rose-600 dark:text-rose-300 hover:text-rose-700 dark:hover:text-white border border-rose-200 dark:border-rose-500/30 hover:border-rose-300 dark:hover:border-rose-500/60 font-semibold text-xs shadow-xs cursor-pointer transition-all hover:scale-[1.02] active:scale-[0.98] backdrop-blur-md"
             title={lang === 'vi' ? 'Trợ Lý AI (⌘K / Ctrl + K)' : 'AI Copilot (⌘K / Ctrl + K)'}
           >
-            <Sparkles className="w-3.5 h-3.5 text-rose-500 dark:text-rose-400 animate-pulse" />
+            <Sparkles className="w-3.5 h-3.5 text-rose-500 dark:text-rose-400" />
             <span className="hidden sm:inline">{lang === 'vi' ? 'Trợ Lý AI' : 'AI Copilot'}</span>
           </button>
         )}

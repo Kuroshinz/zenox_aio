@@ -84,6 +84,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
   const [generatedBundleToken, setGeneratedBundleToken] = useState<string | null>(null);
   const [showFirebaseConfigPanel, setShowFirebaseConfigPanel] = useState(false);
   const [customFirebaseJsonInput, setCustomFirebaseJsonInput] = useState('');
+  const [activeTab, setActiveTab] = useState<'sync' | 'transfer'>('sync');
 
   const firebaseInfo = getActiveFirebaseProjectInfo();
 
@@ -91,6 +92,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
     if (isOpen) {
       setErrorMsg(null);
       setSuccessMsg(null);
+      setActiveTab('sync');
       const savedClientId = localStorage.getItem('gcal_custom_client_id') || '';
       setCustomClientId(savedClientId);
     }
@@ -361,15 +363,16 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
           {/* User state: Already logged in */}
           {user ? (
             <div className="space-y-4">
-              <div className="p-4 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-2xl flex items-center gap-4">
+              {/* Compact User Card */}
+              <div className="p-3.5 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-2xl flex items-center gap-3.5">
                 {user.photoURL ? (
                   <img
                     src={user.photoURL}
                     alt={user.displayName || 'Google'}
-                    className="w-12 h-12 rounded-full border border-slate-200 dark:border-slate-700 object-cover"
+                    className="w-11 h-11 rounded-full border border-slate-200 dark:border-slate-700 object-cover"
                   />
                 ) : (
-                  <div className="w-12 h-12 rounded-full bg-blue-600 text-white font-bold text-base flex items-center justify-center">
+                  <div className="w-11 h-11 rounded-full bg-blue-600 text-white font-bold text-sm flex items-center justify-center">
                     {(user.displayName || user.email || 'G')[0].toUpperCase()}
                   </div>
                 )}
@@ -380,7 +383,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                   <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
                     {user.email}
                   </p>
-                  <div className="mt-1 flex flex-wrap items-center gap-2">
+                  <div className="mt-1 flex items-center gap-1.5">
                     <span
                       className={`w-2 h-2 rounded-full ${
                         cloudSyncError ? 'bg-rose-500' : hasCloudSync ? 'bg-emerald-500' : 'bg-amber-400'
@@ -398,351 +401,387 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                       {cloudSyncError
                         ? (lang === 'vi' ? 'Cloud Firestore đang bị chặn' : 'Cloud Firestore Blocked')
                         : hasCloudSync
-                          ? (lang === 'vi' ? 'Đồng bộ tài khoản Web ↔ App đang bật' : 'Web ↔ App Cloud Sync Active')
-                          : (lang === 'vi' ? 'Chưa liên kết Cloud (đang lưu cục bộ)' : 'Local only (Link Cloud to sync)')}
+                          ? (lang === 'vi' ? 'Đồng bộ Web ↔ App đang bật' : 'Web ↔ App Cloud Sync Active')
+                          : (lang === 'vi' ? 'Chưa liên kết Cloud (cục bộ)' : 'Local only')}
                     </span>
                   </div>
                 </div>
               </div>
 
-              {cloudSyncError && (
-                <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/60 space-y-2 text-xs">
-                  <div className="flex items-start gap-2 text-amber-800 dark:text-amber-200 font-semibold">
-                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
-                    <span>{cloudSyncError}</span>
-                  </div>
-                  <p className="text-[11px] text-amber-700 dark:text-amber-300/90 leading-relaxed">
-                    {lang === 'vi'
-                      ? `Project hiện tại (${firebaseInfo.projectId}): Bạn có thể bật Cloud Firestore API trong Firebase Console, gắn Firebase Config riêng bên dưới, hoặc dùng ngay "Gói Đồng Bộ 1 Chạm Web ↔ iPhone" ở dưới đây.`
-                      : `Project ${firebaseInfo.projectId}: Enable Cloud Firestore API in Firebase Console, attach a custom Firebase config, or use the Instant Web ↔ iPhone Sync Bundle below.`}
-                  </p>
-                </div>
-              )}
-
-              {onSyncCloudNow && (
-                <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-emerald-900 dark:text-emerald-200">
-                      {lang === 'vi' ? 'Đồng bộ Cloud tự động Web ↔ App' : 'Web ↔ App Cloud Sync'}
-                    </p>
-                    <p className="text-[11px] text-emerald-700 dark:text-emerald-300/80">
-                      {hasCloudSync
-                        ? (lang === 'vi'
-                            ? 'Lịch, Việc làm, Tài chính & Thể hình tự động gộp 2 chiều.'
-                            : 'Calendar, Tasks, Finance & Fitness merge 2-way.')
-                        : (lang === 'vi'
-                            ? 'Đăng nhập Email Cloud hoặc Google để đồng bộ Web ↔ iPhone.'
-                            : 'Sign in with Cloud Email or Google to sync Web ↔ iPhone.')}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={isLoading || !hasCloudSync}
-                    onClick={async () => {
-                      setIsLoading(true);
-                      setErrorMsg(null);
-                      try {
-                        await onSyncCloudNow();
-                        playSuccessSound();
-                        setSuccessMsg(
-                          lang === 'vi'
-                            ? 'Đã đồng bộ xong toàn bộ dữ liệu tài khoản Web ↔ App!'
-                            : 'All Web ↔ App account data synced!'
-                        );
-                      } catch (err: any) {
-                        setErrorMsg(err?.message || 'Lỗi đồng bộ Cloud.');
-                      } finally {
-                        setIsLoading(false);
-                      }
-                    }}
-                    className="shrink-0 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-                    <span>{lang === 'vi' ? 'Đồng bộ ngay' : 'Sync Cloud'}</span>
-                  </button>
-                </div>
-              )}
-
-              {/* Instant Zero-Server Portable Web <-> iPhone Sync Bundle */}
-              {(onExportSyncBundle || onImportSyncBundle) && (
-                <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/70 space-y-3">
-                  <div className="flex items-start gap-2.5">
-                    <Smartphone className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
-                    <div className="space-y-0.5">
-                      <p className="text-xs font-bold text-slate-900 dark:text-white">
-                        {lang === 'vi'
-                          ? 'Chuyển / Gộp dữ liệu tức thì Web ↔ iPhone (100% thành công)'
-                          : 'Instant Web ↔ iPhone Sync Bundle'}
-                      </p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                        {lang === 'vi'
-                          ? 'Xuất mã hoặc file .json từ Web (Lịch, Việc làm, Tài chính, Chỉ số InBody, Lộ trình, Buổi tập) rồi dán/nhập vào iPhone (hoặc ngược lại).'
-                          : 'Export bundle code or .json file from Web (Calendar, Tasks, Finance, InBody, Roadmaps) and paste/import on iPhone.'}
-                      </p>
-                    </div>
-                  </div>
-
-                  {onExportSyncBundle && (
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          setErrorMsg(null);
-                          try {
-                            const { token } = await onExportSyncBundle();
-                            setGeneratedBundleToken(token);
-                            await navigator.clipboard?.writeText(token).catch(() => undefined);
-                            playSuccessSound();
-                            notifySuccess(
-                              lang === 'vi' ? 'Đã sao chép mã đồng bộ tài khoản' : 'Sync bundle copied',
-                              lang === 'vi' ? 'Dán mã này trên thiết bị kia' : 'Paste on target device'
-                            );
-                            setSuccessMsg(
-                              lang === 'vi'
-                                ? 'Đã tạo & sao chép mã đồng bộ toàn bộ tài khoản! Sang máy kia dán vào ô "Nhập từ thiết bị kia".'
-                                : 'Sync code copied! Paste on your other device.'
-                            );
-                          } catch (err: any) {
-                            setErrorMsg(err?.message || 'Không thể tạo mã đồng bộ.');
-                          }
-                        }}
-                        className="flex-1 min-w-[140px] py-2 px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>{lang === 'vi' ? 'Sao chép mã đồng bộ' : 'Copy Sync Code'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          setErrorMsg(null);
-                          try {
-                            const { bundle } = await onExportSyncBundle();
-                            const blob = new Blob([JSON.stringify(bundle, null, 2)], {
-                              type: 'application/json',
-                            });
-                            const url = URL.createObjectURL(blob);
-                            const a = document.createElement('a');
-                            a.href = url;
-                            a.download = `zenox-sync-${new Date().toISOString().slice(0, 10)}.json`;
-                            document.body.appendChild(a);
-                            a.click();
-                            a.remove();
-                            URL.revokeObjectURL(url);
-                            playSuccessSound();
-                            setSuccessMsg(
-                              lang === 'vi'
-                                ? 'Đã tải file đồng bộ .json! Gửi sang iPhone (AirDrop / Zalo / Files) rồi chọn Nhập file.'
-                                : 'Downloaded .json sync file!'
-                            );
-                          } catch (err: any) {
-                            setErrorMsg(err?.message || 'Không thể tải file đồng bộ.');
-                          }
-                        }}
-                        className="py-2 px-3 rounded-xl bg-slate-200 dark:bg-white/10 hover:bg-slate-300 dark:hover:bg-white/15 text-slate-800 dark:text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>{lang === 'vi' ? 'Tải file .json' : 'Export .json'}</span>
-                      </button>
-                    </div>
-                  )}
-
-                  {generatedBundleToken && (
-                    <textarea
-                      readOnly
-                      value={generatedBundleToken}
-                      onFocus={(e) => e.currentTarget.select()}
-                      rows={2}
-                      className="w-full px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 font-mono text-[10px] text-slate-700 dark:text-zinc-300"
-                    />
-                  )}
-
-                  {onImportSyncBundle && (
-                    <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-700/60">
-                      <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                        {lang === 'vi' ? 'Nhập dữ liệu từ máy kia (Dán mã ZNXSYNC1:... hoặc chọn file):' : 'Import from other device:'}
-                      </label>
-                      <div className="flex gap-2">
-                        <input
-                          type="text"
-                          value={bundleTokenInput}
-                          onChange={(e) => setBundleTokenInput(e.target.value)}
-                          placeholder="ZNXSYNC1:..."
-                          className="flex-1 px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-800 dark:text-white"
-                        />
-                        <button
-                          type="button"
-                          disabled={!bundleTokenInput.trim() || isLoading}
-                          onClick={async () => {
-                            setIsLoading(true);
-                            setErrorMsg(null);
-                            try {
-                              const res = await onImportSyncBundle(bundleTokenInput);
-                              setBundleTokenInput('');
-                              playSuccessSound();
-                              setSuccessMsg(
-                                lang === 'vi'
-                                  ? `Đã gộp đồng bộ thành công (${res.eventsCount} lịch, ${res.tasksCount} việc, ${res.workoutsCount} buổi tập)!`
-                                  : `Merged ${res.eventsCount} events, ${res.tasksCount} tasks, ${res.workoutsCount} workouts!`
-                              );
-                            } catch (err: any) {
-                              setErrorMsg(err?.message || 'Mã đồng bộ không hợp lệ.');
-                            } finally {
-                              setIsLoading(false);
-                            }
-                          }}
-                          className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold cursor-pointer shrink-0"
-                        >
-                          {lang === 'vi' ? 'Gộp ngay' : 'Merge'}
-                        </button>
-                      </div>
-                      <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer">
-                        <Upload className="w-3.5 h-3.5" />
-                        <span>{lang === 'vi' ? 'Hoặc chọn file zenox-sync.json' : 'Or choose zenox-sync.json file'}</span>
-                        <input
-                          type="file"
-                          accept=".json,application/json,text/plain"
-                          className="hidden"
-                          onChange={async (e) => {
-                            const file = e.target.files?.[0];
-                            if (!file) return;
-                            setIsLoading(true);
-                            setErrorMsg(null);
-                            try {
-                              const text = await file.text();
-                              const res = await onImportSyncBundle(text);
-                              playSuccessSound();
-                              setSuccessMsg(
-                                lang === 'vi'
-                                  ? `Đã nhập file đồng bộ (${res.eventsCount} lịch, ${res.tasksCount} việc, ${res.workoutsCount} buổi tập)!`
-                                  : `Imported ${res.eventsCount} events, ${res.tasksCount} tasks, ${res.workoutsCount} workouts!`
-                              );
-                            } catch (err: any) {
-                              setErrorMsg(err?.message || 'File đồng bộ không hợp lệ.');
-                            } finally {
-                              setIsLoading(false);
-                              e.target.value = '';
-                            }
-                          }}
-                        />
-                      </label>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Custom Firebase Project Config for Realtime Cloud Sync */}
-              <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700/60">
+              {/* Minimal 2-tab switcher */}
+              <div className="grid grid-cols-2 p-1 rounded-xl bg-slate-100 dark:bg-white/[0.04] border border-slate-200 dark:border-white/[0.07]">
                 <button
                   type="button"
-                  onClick={() => setShowFirebaseConfigPanel((v) => !v)}
-                  className="w-full flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer"
+                  onClick={() => setActiveTab('sync')}
+                  className={`py-2 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    activeTab === 'sync'
+                      ? 'bg-white dark:bg-white/[0.1] text-slate-900 dark:text-white shadow-sm'
+                      : 'text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200'
+                  }`}
                 >
-                  <span className="flex items-center gap-2">
-                    <Database className="w-3.5 h-3.5 text-sky-500" />
-                    <span>
-                      {lang === 'vi'
-                        ? `Cấu hình Firebase Cloud (${firebaseInfo.projectId})`
-                        : `Firebase Cloud Config (${firebaseInfo.projectId})`}
-                    </span>
-                  </span>
-                  {showFirebaseConfigPanel ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                  {lang === 'vi' ? 'Đồng bộ chính' : 'Primary Sync'}
                 </button>
-                {showFirebaseConfigPanel && (
-                  <div className="mt-2.5 pt-2.5 border-t border-slate-200 dark:border-slate-700/60 space-y-2">
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                      {lang === 'vi'
-                        ? 'Nếu project mặc định chưa bật Firestore, dán firebaseConfig JSON từ project Firebase miễn phí của bạn (cùng cấu hình trên Web & iPhone) để bật đồng bộ thời gian thực tự động.'
-                        : 'Paste your own free Firebase project config JSON on both Web & iPhone to enable automatic realtime Firestore sync.'}
-                    </p>
-                    <textarea
-                      value={customFirebaseJsonInput}
-                      onChange={(e) => setCustomFirebaseJsonInput(e.target.value)}
-                      placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}'
-                      rows={3}
-                      className="w-full px-2.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 font-mono text-[11px] text-slate-800 dark:text-white"
-                    />
-                    <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('transfer')}
+                  className={`py-2 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    activeTab === 'transfer'
+                      ? 'bg-white dark:bg-white/[0.1] text-slate-900 dark:text-white shadow-sm'
+                      : 'text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200'
+                  }`}
+                >
+                  {lang === 'vi' ? 'Chuyển máy / Nâng cao' : 'Transfer / Advanced'}
+                </button>
+              </div>
+
+              {activeTab === 'sync' ? (
+                <div className="space-y-3.5">
+                  {cloudSyncError && (
+                    <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/60 space-y-1.5 text-xs">
+                      <div className="flex items-start gap-2 text-amber-800 dark:text-amber-200 font-semibold">
+                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
+                        <span>{cloudSyncError}</span>
+                      </div>
                       <button
                         type="button"
-                        onClick={() => {
-                          const res = saveCustomFirebaseConfig(customFirebaseJsonInput);
-                          if (!res.ok) {
-                            setErrorMsg(res.error || 'JSON không hợp lệ');
-                            return;
-                          }
-                          setSuccessMsg(
-                            lang === 'vi'
-                              ? `Đã lưu Firebase project "${res.projectId}". Đang tải lại để kích hoạt...`
-                              : `Saved "${res.projectId}". Reloading...`
-                          );
-                          window.setTimeout(() => window.location.reload(), 800);
-                        }}
-                        disabled={!customFirebaseJsonInput.trim()}
-                        className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-[11px] font-bold cursor-pointer"
+                        onClick={() => setActiveTab('transfer')}
+                        className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 underline cursor-pointer"
                       >
-                        {lang === 'vi' ? 'Lưu & Áp dụng Firebase' : 'Save & Apply'}
+                        {lang === 'vi'
+                          ? 'Mở "Chuyển máy / Nâng cao" để chép gói dữ liệu hoặc đổi Firebase →'
+                          : 'Open "Transfer / Advanced" for instant bundle or custom Firebase →'}
                       </button>
-                      {firebaseInfo.isCustom && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            clearCustomFirebaseConfig();
-                            window.location.reload();
-                          }}
-                          className="px-3 py-1.5 rounded-lg bg-slate-200 dark:bg-white/10 text-slate-700 dark:text-slate-200 text-[11px] font-medium cursor-pointer"
-                        >
-                          {lang === 'vi' ? 'Khôi phục mặc định' : 'Reset Default'}
-                        </button>
+                    </div>
+                  )}
+
+                  {onSyncCloudNow && (
+                    <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-emerald-900 dark:text-emerald-200">
+                          {lang === 'vi' ? 'Đồng bộ Cloud 2 chiều Web ↔ App' : 'Web ↔ App Cloud Sync'}
+                        </p>
+                        <p className="text-[11px] text-emerald-700 dark:text-emerald-300/80 truncate">
+                          {hasCloudSync
+                            ? (lang === 'vi'
+                                ? 'Lịch, Việc làm, Tài chính & Thể hình tự gộp.'
+                                : 'Calendar, Tasks, Finance & Fitness merge.')
+                            : (lang === 'vi'
+                                ? 'Đăng nhập Google/Cloud để bật đồng bộ.'
+                                : 'Sign in to enable cloud sync.')}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isLoading || !hasCloudSync}
+                        onClick={async () => {
+                          setIsLoading(true);
+                          setErrorMsg(null);
+                          try {
+                            await onSyncCloudNow();
+                            playSuccessSound();
+                            setSuccessMsg(
+                              lang === 'vi'
+                                ? 'Đã đồng bộ xong toàn bộ dữ liệu tài khoản Web ↔ App!'
+                                : 'All Web ↔ App account data synced!'
+                            );
+                          } catch (err: any) {
+                            setErrorMsg(err?.message || 'Lỗi đồng bộ Cloud.');
+                          } finally {
+                            setIsLoading(false);
+                          }
+                        }}
+                        className="shrink-0 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+                        <span>{lang === 'vi' ? 'Đồng bộ' : 'Sync'}</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {lastSyncedTime && (
+                    <p className="text-center text-xs text-slate-500 dark:text-slate-400">
+                      {lang === 'vi' ? `Lần đồng bộ gần nhất: ${lastSyncedTime}` : `Last synced: ${lastSyncedTime}`}
+                    </p>
+                  )}
+
+                  <div className="space-y-2.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => handleDirectGoogleLogin()}
+                      disabled={isLoading}
+                      className="w-full flex items-center justify-center gap-2 py-2.5 px-4 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
+                      <span>
+                        {isLoading
+                          ? (lang === 'vi' ? 'Đang cấp lại quyền...' : 'Re-authorizing...')
+                          : (lang === 'vi' ? 'Cấp Lại Quyền Google' : 'Re-Authorize Google')}
+                      </span>
+                    </button>
+
+                    <div className="flex gap-2.5">
+                      <button
+                        type="button"
+                        onClick={handleSyncNow}
+                        disabled={isLoading}
+                        className="flex-1 flex items-center justify-center gap-2 py-2.5 px-3 bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-xl border border-slate-200 dark:border-white/10 transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+                        <span>{lang === 'vi' ? 'Làm mới lịch' : 'Sync Calendar'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await onGoogleSignOut();
+                          onClose();
+                        }}
+                        className="flex items-center justify-center gap-2 py-2.5 px-4 bg-rose-50 dark:bg-rose-950/30 hover:bg-rose-100 text-rose-600 dark:text-rose-400 text-xs font-semibold rounded-xl transition-colors cursor-pointer border border-rose-200 dark:border-rose-900/40"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        <span>{lang === 'vi' ? 'Đăng xuất' : 'Sign Out'}</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3.5">
+                  {/* Instant Zero-Server Portable Web <-> iPhone Sync Bundle */}
+                  {(onExportSyncBundle || onImportSyncBundle) && (
+                    <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/70 space-y-3">
+                      <div className="flex items-start gap-2.5">
+                        <Smartphone className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+                        <div className="space-y-0.5">
+                          <p className="text-xs font-bold text-slate-900 dark:text-white">
+                            {lang === 'vi'
+                              ? 'Chuyển / Gộp dữ liệu tức thì Web ↔ iPhone'
+                              : 'Instant Web ↔ iPhone Sync Bundle'}
+                          </p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                            {lang === 'vi'
+                              ? 'Xuất mã hoặc file .json từ máy đang có dữ liệu rồi dán vào máy kia.'
+                              : 'Export code or .json from source device and paste/import on target device.'}
+                          </p>
+                        </div>
+                      </div>
+
+                      {onExportSyncBundle && (
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setErrorMsg(null);
+                              try {
+                                const { token } = await onExportSyncBundle();
+                                setGeneratedBundleToken(token);
+                                await navigator.clipboard?.writeText(token).catch(() => undefined);
+                                playSuccessSound();
+                                notifySuccess(
+                                  lang === 'vi' ? 'Đã sao chép mã đồng bộ tài khoản' : 'Sync bundle copied',
+                                  lang === 'vi' ? 'Dán mã này trên thiết bị kia' : 'Paste on target device'
+                                );
+                                setSuccessMsg(
+                                  lang === 'vi'
+                                    ? 'Đã sao chép mã đồng bộ! Sang máy kia dán vào ô "Nhập từ máy kia".'
+                                    : 'Sync code copied! Paste on your other device.'
+                                );
+                              } catch (err: any) {
+                                setErrorMsg(err?.message || 'Không thể tạo mã đồng bộ.');
+                              }
+                            }}
+                            className="flex-1 min-w-[140px] py-2 px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>{lang === 'vi' ? 'Sao chép mã' : 'Copy Code'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setErrorMsg(null);
+                              try {
+                                const { bundle } = await onExportSyncBundle();
+                                const blob = new Blob([JSON.stringify(bundle, null, 2)], {
+                                  type: 'application/json',
+                                });
+                                const url = URL.createObjectURL(blob);
+                                const a = document.createElement('a');
+                                a.href = url;
+                                a.download = `zenox-sync-${new Date().toISOString().slice(0, 10)}.json`;
+                                document.body.appendChild(a);
+                                a.click();
+                                a.remove();
+                                URL.revokeObjectURL(url);
+                                playSuccessSound();
+                                setSuccessMsg(
+                                  lang === 'vi'
+                                    ? 'Đã tải file đồng bộ .json!'
+                                    : 'Downloaded .json sync file!'
+                                );
+                              } catch (err: any) {
+                                setErrorMsg(err?.message || 'Không thể tải file đồng bộ.');
+                              }
+                            }}
+                            className="py-2 px-3 rounded-xl bg-slate-200 dark:bg-white/10 hover:bg-slate-300 dark:hover:bg-white/15 text-slate-800 dark:text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>{lang === 'vi' ? 'Tải .json' : 'Export .json'}</span>
+                          </button>
+                        </div>
+                      )}
+
+                      {generatedBundleToken && (
+                        <textarea
+                          readOnly
+                          value={generatedBundleToken}
+                          onFocus={(e) => e.currentTarget.select()}
+                          rows={2}
+                          className="w-full px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 font-mono text-[10px] text-slate-700 dark:text-zinc-300"
+                        />
+                      )}
+
+                      {onImportSyncBundle && (
+                        <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-700/60">
+                          <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                            {lang === 'vi' ? 'Nhập từ máy kia (Dán ZNXSYNC1:... hoặc chọn file):' : 'Import from other device:'}
+                          </label>
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              value={bundleTokenInput}
+                              onChange={(e) => setBundleTokenInput(e.target.value)}
+                              placeholder="ZNXSYNC1:..."
+                              className="flex-1 px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-800 dark:text-white"
+                            />
+                            <button
+                              type="button"
+                              disabled={!bundleTokenInput.trim() || isLoading}
+                              onClick={async () => {
+                                setIsLoading(true);
+                                setErrorMsg(null);
+                                try {
+                                  const res = await onImportSyncBundle(bundleTokenInput);
+                                  setBundleTokenInput('');
+                                  playSuccessSound();
+                                  setSuccessMsg(
+                                    lang === 'vi'
+                                      ? `Đã gộp đồng bộ (${res.eventsCount} lịch, ${res.tasksCount} việc, ${res.workoutsCount} buổi tập)!`
+                                      : `Merged ${res.eventsCount} events, ${res.tasksCount} tasks, ${res.workoutsCount} workouts!`
+                                  );
+                                } catch (err: any) {
+                                  setErrorMsg(err?.message || 'Mã đồng bộ không hợp lệ.');
+                                } finally {
+                                  setIsLoading(false);
+                                }
+                              }}
+                              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold cursor-pointer shrink-0"
+                            >
+                              {lang === 'vi' ? 'Gộp' : 'Merge'}
+                            </button>
+                          </div>
+                          <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer">
+                            <Upload className="w-3.5 h-3.5" />
+                            <span>{lang === 'vi' ? 'Chọn file zenox-sync.json' : 'Choose zenox-sync.json'}</span>
+                            <input
+                              type="file"
+                              accept=".json,application/json,text/plain"
+                              className="hidden"
+                              onChange={async (e) => {
+                                const file = e.target.files?.[0];
+                                if (!file) return;
+                                setIsLoading(true);
+                                setErrorMsg(null);
+                                try {
+                                  const text = await file.text();
+                                  const res = await onImportSyncBundle(text);
+                                  playSuccessSound();
+                                  setSuccessMsg(
+                                    lang === 'vi'
+                                      ? `Đã nhập file đồng bộ (${res.eventsCount} lịch, ${res.tasksCount} việc, ${res.workoutsCount} buổi tập)!`
+                                      : `Imported ${res.eventsCount} events, ${res.tasksCount} tasks, ${res.workoutsCount} workouts!`
+                                  );
+                                } catch (err: any) {
+                                  setErrorMsg(err?.message || 'File đồng bộ không hợp lệ.');
+                                } finally {
+                                  setIsLoading(false);
+                                  e.target.value = '';
+                                }
+                              }}
+                            />
+                          </label>
+                        </div>
                       )}
                     </div>
+                  )}
+
+                  {/* Custom Firebase Project Config for Realtime Cloud Sync */}
+                  <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700/60">
+                    <button
+                      type="button"
+                      onClick={() => setShowFirebaseConfigPanel((v) => !v)}
+                      className="w-full flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Database className="w-3.5 h-3.5 text-sky-500" />
+                        <span>
+                          {lang === 'vi'
+                            ? `Firebase Cloud (${firebaseInfo.projectId})`
+                            : `Firebase Cloud (${firebaseInfo.projectId})`}
+                        </span>
+                      </span>
+                      {showFirebaseConfigPanel ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                    </button>
+                    {showFirebaseConfigPanel && (
+                      <div className="mt-2.5 pt-2.5 border-t border-slate-200 dark:border-slate-700/60 space-y-2">
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                          {lang === 'vi'
+                            ? 'Dán firebaseConfig JSON từ project Firebase của bạn (giống nhau trên Web & iPhone) để đồng bộ thời gian thực.'
+                            : 'Paste your Firebase project config JSON on Web & iPhone for realtime sync.'}
+                        </p>
+                        <textarea
+                          value={customFirebaseJsonInput}
+                          onChange={(e) => setCustomFirebaseJsonInput(e.target.value)}
+                          placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}'
+                          rows={3}
+                          className="w-full px-2.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 font-mono text-[11px] text-slate-800 dark:text-white"
+                        />
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const res = saveCustomFirebaseConfig(customFirebaseJsonInput);
+                              if (!res.ok) {
+                                setErrorMsg(res.error || 'JSON không hợp lệ');
+                                return;
+                              }
+                              setSuccessMsg(
+                                lang === 'vi'
+                                  ? `Đã lưu Firebase project "${res.projectId}". Đang tải lại...`
+                                  : `Saved "${res.projectId}". Reloading...`
+                              );
+                              window.setTimeout(() => window.location.reload(), 800);
+                            }}
+                            disabled={!customFirebaseJsonInput.trim()}
+                            className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-[11px] font-bold cursor-pointer"
+                          >
+                            {lang === 'vi' ? 'Lưu & Áp dụng' : 'Save & Apply'}
+                          </button>
+                          {firebaseInfo.isCustom && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                clearCustomFirebaseConfig();
+                                window.location.reload();
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-slate-200 dark:bg-white/10 text-slate-700 dark:text-slate-200 text-[11px] font-medium cursor-pointer"
+                            >
+                              {lang === 'vi' ? 'Khôi phục mặc định' : 'Reset Default'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
-
-              {lastSyncedTime && (
-                <p className="text-center text-xs text-slate-500 dark:text-slate-400">
-                  {lang === 'vi' ? `Lần đồng bộ gần nhất: ${lastSyncedTime}` : `Last synced: ${lastSyncedTime}`}
-                </p>
-              )}
-
-              <div className="space-y-2.5">
-                <button
-                  type="button"
-                  onClick={() => handleDirectGoogleLogin()}
-                  disabled={isLoading}
-                  className="w-full flex items-center justify-center gap-2 py-3 px-4 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-bold rounded-xl transition-all shadow-md cursor-pointer disabled:opacity-50"
-                >
-                  <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
-                  <span>
-                    {isLoading
-                      ? (lang === 'vi' ? 'Đang cấp lại quyền...' : 'Re-authorizing...')
-                      : (lang === 'vi' ? 'Cấp Lại Quyền / Đăng Nhập Lại Google' : 'Re-Authorize Google Account')}
-                  </span>
-                </button>
-
-                <div className="flex gap-3">
-                  <button
-                    type="button"
-                    onClick={handleSyncNow}
-                    disabled={isLoading}
-                    className="flex-1 flex items-center justify-center gap-2 py-2.5 px-4 bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 text-xs font-bold rounded-xl border border-slate-200 dark:border-white/10 transition-all cursor-pointer disabled:opacity-50"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-                    <span>{lang === 'vi' ? 'Làm mới lịch' : 'Sync Now'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await onGoogleSignOut();
-                      onClose();
-                    }}
-                    className="flex items-center justify-center gap-2 py-2.5 px-4 bg-rose-50 dark:bg-rose-950/30 hover:bg-rose-100 text-rose-600 dark:text-rose-400 text-xs font-bold rounded-xl transition-all cursor-pointer border border-rose-200 dark:border-rose-900/40"
-                  >
-                    <LogOut className="w-3.5 h-3.5" />
-                    <span>{lang === 'vi' ? 'Đăng xuất' : 'Sign Out'}</span>
-                  </button>
                 </div>
-              </div>
+              )}
             </div>
           ) : (
             /* User state: Not logged in */
