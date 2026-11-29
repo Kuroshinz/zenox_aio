@@ -151,22 +151,122 @@ export const googleSignIn = async (): Promise<{ user: AppUser; accessToken: stri
   provider.setCustomParameters({
     prompt: 'select_account',
   });
-  const result = await signInWithPopup(auth, provider);
-  const credential = GoogleAuthProvider.credentialFromResult(result);
-  const accessToken = credential?.accessToken || '';
-  const idToken = credential?.idToken || '';
 
-  if (accessToken) {
-    setAccessToken(accessToken, 3600);
+  const popupPromise = signInWithPopup(auth, provider).then((result) => {
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    const accessToken = credential?.accessToken || '';
+    const idToken = credential?.idToken || '';
+
+    if (accessToken) {
+      setAccessToken(accessToken, 3600);
+    }
+    const appUser: AppUser = {
+      uid: result.user.uid,
+      email: result.user.email,
+      displayName: result.user.displayName,
+      photoURL: result.user.photoURL,
+    };
+
+    return { user: appUser, accessToken, idToken };
+  });
+
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return popupPromise;
   }
-  const appUser: AppUser = {
-    uid: result.user.uid,
-    email: result.user.email,
-    displayName: result.user.displayName,
-    photoURL: result.user.photoURL,
-  };
 
-  return { user: appUser, accessToken, idToken };
+  return new Promise<{ user: AppUser; accessToken: string; idToken: string }>((resolve, reject) => {
+    let settled = false;
+    let wentBackground = false;
+    let returnTimer: number | null = null;
+    let hardTimer: number | null = null;
+
+    const cleanup = () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', handleVisibility);
+      if (returnTimer !== null) window.clearTimeout(returnTimer);
+      if (hardTimer !== null) window.clearTimeout(hardTimer);
+    };
+
+    const tryResolveFromAuth = async (): Promise<boolean> => {
+      try {
+        await auth.authStateReady();
+      } catch {}
+      const current = auth.currentUser;
+      if (current?.email) {
+        settled = true;
+        cleanup();
+        resolve({
+          user: {
+            uid: current.uid,
+            email: current.email,
+            displayName: current.displayName,
+            photoURL: current.photoURL,
+          },
+          accessToken: getStoredAccessTokenSync() || '',
+          idToken: '',
+        });
+        return true;
+      }
+      return false;
+    };
+
+    const handleVisibility = () => {
+      if (settled) return;
+      if (document.visibilityState === 'hidden') {
+        wentBackground = true;
+        if (returnTimer !== null) {
+          window.clearTimeout(returnTimer);
+          returnTimer = null;
+        }
+        return;
+      }
+      if (wentBackground && document.visibilityState === 'visible') {
+        if (returnTimer !== null) window.clearTimeout(returnTimer);
+        returnTimer = window.setTimeout(async () => {
+          if (settled) return;
+          const recovered = await tryResolveFromAuth();
+          if (recovered || settled) return;
+          settled = true;
+          cleanup();
+          const err: any = new Error(
+            'Không nhận được phản hồi từ cửa sổ đăng nhập Google trên iPhone. Đang chuyển sang phương thức dự phòng...'
+          );
+          err.code = 'auth/popup-blocked';
+          reject(err);
+        }, 3500);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', handleVisibility);
+
+    hardTimer = window.setTimeout(async () => {
+      if (settled) return;
+      const recovered = await tryResolveFromAuth();
+      if (recovered || settled) return;
+      settled = true;
+      cleanup();
+      const err: any = new Error(
+        'Cửa sổ đăng nhập Google quá thời gian phản hồi. Vui lòng thử lại hoặc dùng Email/Mật khẩu.'
+      );
+      err.code = 'auth/popup-closed-by-user';
+      reject(err);
+    }, 45000);
+
+    popupPromise
+      .then((res) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(res);
+      })
+      .catch((err) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(err);
+      });
+  });
 };
 
 export const googleSignInRedirect = async (): Promise<void> => {

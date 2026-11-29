@@ -142,17 +142,27 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     setRecoveredUser(null);
     clearHandshakeTimers();
 
+    let cancelled = false;
     if (isOpen) {
-      completeGoogleRedirectLogin().then((res) => {
-        if (res.success && res.user) {
-          proceedWithAuthenticatedUser(res.user);
-        } else if (res.error) {
-          setErrorMessage(res.error);
-        }
-      });
+      setIsSubmittingGoogle(true);
+      completeGoogleRedirectLogin()
+        .then((res) => {
+          if (cancelled) return;
+          if (res.success && res.user) {
+            void proceedWithAuthenticatedUser(res.user);
+          } else if (res.error) {
+            setErrorMessage(res.error);
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setIsSubmittingGoogle(false);
+        });
     }
 
-    return () => clearHandshakeTimers();
+    return () => {
+      cancelled = true;
+      clearHandshakeTimers();
+    };
   }, [isOpen, initialMode]);
 
   if (!isOpen) return null;
@@ -246,15 +256,18 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   const proceedWithAuthenticatedUser = async (user: ZenoxUser) => {
     ensureCleanEmptyCalendar(user.uid, user.email);
 
-    // Pre-hydrate cloud data from Firestore before checking biometrics gate so signing in
-    // on a second device (e.g. iPhone App after Web) immediately restores all Web data.
+    // Pre-hydrate cloud data from Firestore before checking biometrics gate (bounded by 3.5s
+    // timeout so mobile networks never freeze LoginModal in a loading state).
     const fbUid = user.firebaseUid || (user.uid && !user.uid.startsWith('zenox-usr-') ? user.uid.replace(/^google-/, '') : undefined);
     if (fbUid) {
       try {
         const { auth } = await import('../../services/auth');
         if (auth.currentUser?.uid === fbUid) {
           const { hydrateLocalAccountFromFirestore } = await import('../../services/firestoreSync');
-          await hydrateLocalAccountFromFirestore(fbUid, user.uid);
+          await Promise.race([
+            hydrateLocalAccountFromFirestore(fbUid, user.uid),
+            new Promise<void>((resolve) => window.setTimeout(resolve, 3500)),
+          ]);
         }
       } catch {
         // Offline / Firestore unavailable: continue with local vault cleanly

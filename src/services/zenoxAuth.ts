@@ -766,11 +766,47 @@ export async function completeGoogleRedirectLogin(): Promise<{
   error?: string;
 }> {
   try {
-    const { resolveGoogleRedirectResult } = await import('./auth');
+    const { auth, resolveGoogleRedirectResult, getStoredAccessTokenSync } = await import('./auth');
+    try {
+      await auth.authStateReady();
+    } catch {}
     const res = await resolveGoogleRedirectResult();
-    if (!res?.user?.email) return { success: false };
-    return finalizeGoogleVaultUser(res.user, res.accessToken, res.user.uid);
+    if (res?.user?.email) {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.removeItem('zenox_google_redirect_pending');
+      }
+      return finalizeGoogleVaultUser(res.user, res.accessToken, res.user.uid);
+    }
+
+    const pendingRedirect =
+      typeof sessionStorage !== 'undefined' &&
+      sessionStorage.getItem('zenox_google_redirect_pending') === '1';
+    if (pendingRedirect) {
+      sessionStorage.removeItem('zenox_google_redirect_pending');
+      if (auth.currentUser?.email) {
+        return finalizeGoogleVaultUser(
+          {
+            uid: auth.currentUser.uid,
+            email: auth.currentUser.email,
+            displayName: auth.currentUser.displayName,
+            photoURL: auth.currentUser.photoURL,
+          },
+          getStoredAccessTokenSync() || null,
+          auth.currentUser.uid
+        );
+      }
+      return {
+        success: false,
+        error:
+          'Trên iPhone mở từ Màn hình chính (PWA), Safari chưa chuyển được phiên Google về ứng dụng. Hãy mở bằng trình duyệt Safari thường, dùng file .ipa mới, hoặc đăng nhập bằng Email để đồng bộ Cloud.',
+      };
+    }
+
+    return { success: false };
   } catch (err: any) {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.removeItem('zenox_google_redirect_pending');
+    }
     return { success: false, error: err?.message || 'Không thể hoàn tất đăng nhập Google.' };
   }
 }
@@ -934,15 +970,36 @@ export async function loginWithGoogleAccount(
         fbErr?.code === 'auth/popup-blocked' ||
         fbErr?.code === 'auth/operation-not-supported-in-this-environment'
       ) {
-        try {
-          const { googleSignInRedirect } = await import('./auth');
-          await googleSignInRedirect();
-          return { success: false, redirecting: true };
-        } catch (redirErr: any) {
-          return {
-            success: false,
-            error: redirErr?.message || 'Trình duyệt đang chặn pop-up Google. Vui lòng thử lại hoặc dùng Email.',
-          };
+        const isStandalonePwa =
+          typeof window !== 'undefined' &&
+          Boolean(
+            (window.navigator as Navigator & { standalone?: boolean }).standalone === true ||
+              window.matchMedia?.('(display-mode: standalone)').matches
+          );
+        const isIosUa =
+          typeof navigator !== 'undefined' &&
+          /iPhone|iPad|iPod/i.test(navigator.userAgent);
+
+        if (isStandalonePwa && isIosUa) {
+          // On iOS Home-Screen PWA, redirect navigates in SFSafariViewController without returning to standalone webview;
+          // fall through cleanly to GIS or show explicit guidance instead of hanging.
+        } else {
+          try {
+            if (typeof sessionStorage !== 'undefined') {
+              sessionStorage.setItem('zenox_google_redirect_pending', '1');
+            }
+            const { googleSignInRedirect } = await import('./auth');
+            await googleSignInRedirect();
+            return { success: false, redirecting: true };
+          } catch (redirErr: any) {
+            if (typeof sessionStorage !== 'undefined') {
+              sessionStorage.removeItem('zenox_google_redirect_pending');
+            }
+            return {
+              success: false,
+              error: redirErr?.message || 'Trình duyệt đang chặn pop-up Google. Vui lòng thử lại hoặc dùng Email.',
+            };
+          }
         }
       }
 

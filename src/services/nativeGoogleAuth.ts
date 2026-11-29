@@ -229,10 +229,23 @@ export async function signInWithGoogleViaNativeAppRelay(options?: {
     }
 
     const { signInWithGoogleTokensInFirebase } = await import('./auth');
-    const fbUser = await signInWithGoogleTokensInFirebase(
-      parsed.payload.idToken || null,
-      parsed.payload.accessToken || null
-    );
+    const fbUser = await Promise.race([
+      signInWithGoogleTokensInFirebase(
+        parsed.payload.idToken || null,
+        parsed.payload.accessToken || null
+      ),
+      new Promise<never>((_, reject) =>
+        window.setTimeout(
+          () =>
+            reject(
+              new Error(
+                'Xác thực Firebase quá thời gian chờ sau khi quay lại từ Safari. Vui lòng thử lại hoặc kiểm tra mạng.'
+              )
+            ),
+          15000
+        )
+      ),
+    ]);
 
     return {
       success: true,
