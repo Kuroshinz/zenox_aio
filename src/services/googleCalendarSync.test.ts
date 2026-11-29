@@ -59,6 +59,13 @@ test('buildGoogleCalendarPayload shifts allDay end.date to Google exclusive +1 d
   const timedPayload = buildGoogleCalendarPayload(sampleEvent);
   assert.match((timedPayload.start as { dateTime: string }).dateTime, /^2026-11-29T14:00:00[+-]\d{2}:\d{2}$/);
   assert.match((timedPayload.end as { dateTime: string }).dateTime, /^2026-11-29T15:30:00[+-]\d{2}:\d{2}$/);
+
+  const recurringPayload = buildGoogleCalendarPayload({
+    ...sampleEvent,
+    recurrence: 'weekdays',
+  });
+  assert.deepEqual(recurringPayload.recurrence, ['RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR']);
+  assert.ok((recurringPayload.start as { timeZone?: string }).timeZone);
 });
 
 test('enqueueGoogleSyncOp delete supersedes pending upsert and blocks resurrection', () => {

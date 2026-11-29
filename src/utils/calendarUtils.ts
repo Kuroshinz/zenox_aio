@@ -159,6 +159,10 @@ export function doesEventOccurOnDate(event: CalendarEvent, targetDateStr: string
       return true;
     case 'weekly':
       return targetDate.getDay() === startDate.getDay();
+    case 'weekdays': {
+      const d = targetDate.getDay();
+      return d >= 1 && d <= 5;
+    }
     case 'monthly':
       return targetDate.getDate() === startDate.getDate();
     case 'yearly':
@@ -506,7 +510,7 @@ export function generateGoogleMeetUrl(): string {
 export function parseNaturalLanguageInput(
   text: string,
   referenceDate: Date = new Date()
-): { title: string; date: string; startTime: string; endTime: string } {
+): { title: string; date: string; startTime: string; endTime: string; recurrence: RecurrenceType } {
   let cleanText = text.trim();
   const ref = new Date(referenceDate);
 
@@ -514,6 +518,25 @@ export function parseNaturalLanguageInput(
   let startHour = 9;
   let startMinute = 0;
   let hasExplicitTime = false;
+  let recurrence: RecurrenceType = 'none';
+
+  // Check recurrence phrases first
+  if (/\b(hàng ngày|hằng ngày|mỗi ngày|daily|every day)\b/i.test(cleanText)) {
+    recurrence = 'daily';
+    cleanText = cleanText.replace(/\b(hàng ngày|hằng ngày|mỗi ngày|daily|every day)\b/i, '').trim();
+  } else if (/\b(ngày trong tuần|thứ 2 đến thứ 6|t2-t6|weekdays|every weekday)\b/i.test(cleanText)) {
+    recurrence = 'weekdays';
+    cleanText = cleanText.replace(/\b(ngày trong tuần|thứ 2 đến thứ 6|t2-t6|weekdays|every weekday)\b/i, '').trim();
+  } else if (/\b(hàng tuần|hằng tuần|mỗi tuần|weekly|every week)\b/i.test(cleanText)) {
+    recurrence = 'weekly';
+    cleanText = cleanText.replace(/\b(hàng tuần|hằng tuần|mỗi tuần|weekly|every week)\b/i, '').trim();
+  } else if (/\b(hàng tháng|hằng tháng|mỗi tháng|monthly|every month)\b/i.test(cleanText)) {
+    recurrence = 'monthly';
+    cleanText = cleanText.replace(/\b(hàng tháng|hằng tháng|mỗi tháng|monthly|every month)\b/i, '').trim();
+  } else if (/\b(hàng năm|hằng năm|mỗi năm|yearly|every year)\b/i.test(cleanText)) {
+    recurrence = 'yearly';
+    cleanText = cleanText.replace(/\b(hàng năm|hằng năm|mỗi năm|yearly|every year)\b/i, '').trim();
+  }
 
   // Check tomorrow / ngày mai
   if (/\b(ngày mai|mai|tomorrow)\b/i.test(cleanText)) {
@@ -598,6 +621,7 @@ export function parseNaturalLanguageInput(
     date: formatDateString(targetDate),
     startTime,
     endTime,
+    recurrence,
   };
 }
 
@@ -645,6 +669,7 @@ export function exportToIcs(events: CalendarEvent[]): string {
       const rruleMap: Record<string, string> = {
         daily: 'FREQ=DAILY',
         weekly: 'FREQ=WEEKLY',
+        weekdays: 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR',
         monthly: 'FREQ=MONTHLY',
         yearly: 'FREQ=YEARLY',
       };

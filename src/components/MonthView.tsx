@@ -11,7 +11,7 @@ import { CalendarEvent } from '../types/calendar';
 import { formatDateString, getMonthDays, doesEventOccurOnDate, findConflictingEvents } from '../utils/calendarUtils';
 import { getLunarDate } from '../utils/lunarUtils';
 import { playNotificationSound } from '../utils/sound';
-import { Check, Video, Plus, Calendar as CalIcon, Clock, AlertTriangle } from 'lucide-react';
+import { Check, Video, Plus, Calendar as CalIcon, Clock, AlertTriangle, Repeat } from 'lucide-react';
 
 interface MonthViewProps {
   currentDate: Date;
@@ -287,6 +287,9 @@ export const MonthView: React.FC<MonthViewProps> = ({
                         className="shrink-0 h-[18px] px-2 rounded text-[11px] font-medium text-white truncate flex items-center gap-1.5 shadow-2xs hover:brightness-110 cursor-grab active:cursor-grabbing transition-all"
                       >
                         {ev.meetUrl && <Video className="w-2.5 h-2.5 shrink-0 opacity-90" />}
+                        {((ev.recurrence && ev.recurrence !== 'none') || ev.recurringEventId) && (
+                          <Repeat className="w-2.5 h-2.5 shrink-0 opacity-90" />
+                        )}
                         {ev.type === 'task' && <Check className="w-2.5 h-2.5 shrink-0 stroke-[3]" />}
                         <span className={`truncate ${ev.isCompleted ? 'line-through opacity-75' : ''}`}>
                           {ev.title}

@@ -411,7 +411,8 @@ export const EventModal: React.FC<EventModalProps> = ({
             >
               <option value="none">{lang === 'vi' ? 'Không lặp lại' : 'Does not repeat'}</option>
               <option value="daily">{lang === 'vi' ? 'Hàng ngày' : 'Daily'}</option>
-              <option value="weekly">{lang === 'vi' ? 'Mọi ngày trong tuần (từ thứ Hai tới thứ Sáu)' : 'Every weekday (Mon to Fri)'}</option>
+              <option value="weekly">{lang === 'vi' ? 'Hàng tuần (vào thứ này)' : 'Weekly on this day'}</option>
+              <option value="weekdays">{lang === 'vi' ? 'Mọi ngày trong tuần (Thứ 2 – Thứ 6)' : 'Every weekday (Mon to Fri)'}</option>
               <option value="monthly">{lang === 'vi' ? 'Hàng tháng' : 'Monthly'}</option>
               <option value="yearly">{lang === 'vi' ? 'Hàng năm' : 'Yearly'}</option>
             </select>

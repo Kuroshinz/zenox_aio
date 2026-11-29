@@ -16,7 +16,7 @@ export type CalendarViewType =
 
 export type EventType = 'event' | 'task' | 'reminder';
 
-export type RecurrenceType = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly';
+export type RecurrenceType = 'none' | 'daily' | 'weekly' | 'weekdays' | 'monthly' | 'yearly';
 
 export type SyncState = 'synced' | 'syncing' | 'offline' | 'error';
 
@@ -41,6 +41,7 @@ export interface CalendarEvent {
   color: string; // Hex color code
   meetUrl?: string;
   recurrence?: RecurrenceType;
+  recurringEventId?: string;
   guests?: EventGuest[];
   reminders?: number[]; // minutes before event, e.g. [10, 30]
   type: EventType;

@@ -575,3 +575,27 @@ test('mergeSyncedGoogleEvents deletes events removed in Google Calendar (even wh
   );
   assert.equal(withPendingDelete.length, 0);
 });
+
+test('doesEventOccurOnDate supports weekdays Mon-Fri and parseNaturalLanguageInput parses Vietnamese recurrence', () => {
+  const weekdayEvent = {
+    id: 'ev-wd-1',
+    title: 'Standup',
+    startDate: '2026-11-30', // Monday
+    endDate: '2026-11-30',
+    startTime: '09:00',
+    endTime: '09:30',
+    allDay: false,
+    recurrence: 'weekdays' as const,
+    calendarId: 'work',
+    color: '#E11D48',
+    type: 'event' as const,
+    createdAt: 1000,
+  };
+  assert.equal(doesEventOccurOnDate(weekdayEvent, '2026-12-04'), true); // Friday
+  assert.equal(doesEventOccurOnDate(weekdayEvent, '2026-12-05'), false); // Saturday
+  assert.equal(doesEventOccurOnDate(weekdayEvent, '2026-12-06'), false); // Sunday
+
+  const parsedDaily = parseNaturalLanguageInput('Tập gym lúc 18h hàng ngày', new Date(2026, 10, 29));
+  assert.equal(parsedDaily.recurrence, 'daily');
+  assert.equal(parsedDaily.startTime, '18:00');
+});

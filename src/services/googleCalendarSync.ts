@@ -29,6 +29,7 @@ export interface GoogleCalendarApiItem {
   };
   hangoutLink?: string;
   recurrence?: string[];
+  recurringEventId?: string;
   updated?: string;
   status?: string;
   attendees?: Array<{ email: string; displayName?: string; responseStatus?: string }>;
@@ -127,12 +128,30 @@ export function buildGoogleCalendarPayload(event: CalendarEvent): Record<string,
     const [sy, sm, sd] = event.startDate.split('-').map(Number);
     const [sh, smin] = startTime.split(':').map(Number);
     const offset = formatLocalIsoOffset(new Date(sy || 2026, (sm || 1) - 1, sd || 1, sh || 9, smin || 0));
+    const timeZone =
+      (typeof Intl !== 'undefined' && Intl.DateTimeFormat().resolvedOptions().timeZone) ||
+      'Asia/Ho_Chi_Minh';
     payload.start = {
       dateTime: `${event.startDate}T${startTime}:00${offset}`,
+      timeZone,
     };
     payload.end = {
       dateTime: `${endDate}T${endTime}:00${offset}`,
+      timeZone,
     };
+  }
+
+  if (event.recurrence && event.recurrence !== 'none') {
+    const rruleMap: Record<string, string> = {
+      daily: 'RRULE:FREQ=DAILY',
+      weekly: 'RRULE:FREQ=WEEKLY',
+      weekdays: 'RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR',
+      monthly: 'RRULE:FREQ=MONTHLY',
+      yearly: 'RRULE:FREQ=YEARLY',
+    };
+    if (rruleMap[event.recurrence]) {
+      payload.recurrence = [rruleMap[event.recurrence]];
+    }
   }
 
   if (event.guests && event.guests.length > 0) {
@@ -246,6 +265,19 @@ export async function fetchGoogleCalendarEvents(accessToken: string): Promise<Ca
         }
       }
 
+      let parsedRecurrence: CalendarEvent['recurrence'];
+      if (Array.isArray(item.recurrence)) {
+        const rruleLine = item.recurrence.find((r) => r.toUpperCase().startsWith('RRULE:'));
+        if (rruleLine) {
+          const upper = rruleLine.toUpperCase();
+          if (upper.includes('FREQ=DAILY')) parsedRecurrence = 'daily';
+          else if (upper.includes('FREQ=WEEKLY') && upper.includes('BYDAY=MO,TU,WE,TH,FR')) parsedRecurrence = 'weekdays';
+          else if (upper.includes('FREQ=WEEKLY')) parsedRecurrence = 'weekly';
+          else if (upper.includes('FREQ=MONTHLY')) parsedRecurrence = 'monthly';
+          else if (upper.includes('FREQ=YEARLY')) parsedRecurrence = 'yearly';
+        }
+      }
+
       return {
         id: `gcal-${item.id}`,
         googleEventId: item.id,
@@ -260,6 +292,8 @@ export async function fetchGoogleCalendarEvents(accessToken: string): Promise<Ca
         calendarId: 'personal',
         color: '#039BE5',
         meetUrl: item.hangoutLink,
+        recurrence: parsedRecurrence,
+        recurringEventId: item.recurringEventId,
         type: 'event',
         guests: item.attendees?.map((a) => ({
           email: a.email,

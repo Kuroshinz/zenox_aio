@@ -1,12 +1,12 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { X, Sparkles, Clock, Calendar as CalIcon, ArrowRight, AlertTriangle } from 'lucide-react';
+import { X, Sparkles, Clock, Calendar as CalIcon, ArrowRight, AlertTriangle, Repeat } from 'lucide-react';
 import {
   parseNaturalLanguageInput,
   findConflictingEvents,
   resolveNonConflictingSlot,
   timeToMinutes,
 } from '../utils/calendarUtils';
-import { CalendarEvent } from '../types/calendar';
+import { CalendarEvent, RecurrenceType } from '../types/calendar';
 
 interface QuickAddModalProps {
   isOpen: boolean;
@@ -27,6 +27,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
 }) => {
   const [inputText, setInputText] = useState('');
   const [overrideSlot, setOverrideSlot] = useState<{ startTime: string; endTime: string } | null>(null);
+  const [overrideRecurrence, setOverrideRecurrence] = useState<RecurrenceType | null>(null);
 
   const parsed = useMemo(() => {
     if (!inputText.trim()) return null;
@@ -35,10 +36,12 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
 
   useEffect(() => {
     setOverrideSlot(null);
+    setOverrideRecurrence(null);
   }, [inputText, isOpen]);
 
   const effectiveStart = overrideSlot?.startTime ?? parsed?.startTime ?? '';
   const effectiveEnd = overrideSlot?.endTime ?? parsed?.endTime ?? '';
+  const effectiveRecurrence: RecurrenceType = overrideRecurrence ?? parsed?.recurrence ?? 'none';
 
   const conflictInfo = useMemo(() => {
     if (!parsed) return { conflicts: [] as CalendarEvent[], suggestion: null as { startTime: string; endTime: string } | null };
@@ -95,6 +98,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
       endDate: parsed.date,
       endTime: effectiveEnd,
       allDay: false,
+      recurrence: effectiveRecurrence,
       calendarId: 'personal',
       color: '#039BE5',
       type: 'event',
@@ -151,7 +155,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                 <div className="font-semibold text-gray-800 dark:text-gray-100 text-sm">
                   {parsed.title}
                 </div>
-                <div className="flex items-center gap-3 text-gray-600 dark:text-gray-300 font-mono">
+                <div className="flex flex-wrap items-center gap-3 text-gray-600 dark:text-gray-300 font-mono">
                   <span className="flex items-center gap-1">
                     <CalIcon className="w-3.5 h-3.5 text-blue-500" />
                     {parsed.date}
@@ -160,6 +164,21 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                     <Clock className="w-3.5 h-3.5 text-blue-500" />
                     {effectiveStart} – {effectiveEnd}
                   </span>
+                  <label className="inline-flex items-center gap-1 text-[11px] font-sans text-gray-700 dark:text-gray-200 ml-auto">
+                    <Repeat className="w-3 h-3 text-rose-500" />
+                    <select
+                      value={effectiveRecurrence}
+                      onChange={(e) => setOverrideRecurrence(e.target.value as RecurrenceType)}
+                      className="bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-600 rounded-md px-1.5 py-0.5 text-[11px] font-medium cursor-pointer"
+                    >
+                      <option value="none">{lang === 'vi' ? 'Không lặp' : 'No repeat'}</option>
+                      <option value="daily">{lang === 'vi' ? 'Hàng ngày' : 'Daily'}</option>
+                      <option value="weekly">{lang === 'vi' ? 'Hàng tuần' : 'Weekly'}</option>
+                      <option value="weekdays">{lang === 'vi' ? 'T2 – T6' : 'Weekdays'}</option>
+                      <option value="monthly">{lang === 'vi' ? 'Hàng tháng' : 'Monthly'}</option>
+                      <option value="yearly">{lang === 'vi' ? 'Hàng năm' : 'Yearly'}</option>
+                    </select>
+                  </label>
                   {overrideSlot && (
                     <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 font-sans font-semibold">
                       {lang === 'vi' ? 'Đã dời né trùng' : 'Shifted'}

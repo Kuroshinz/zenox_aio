@@ -914,27 +914,26 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
         </div>
 
-        {/* Right-Corner ZENOX Branded Account Menu Trigger */}
+        {/* User Profile Avatar with dropdown (ShipNexus style) */}
         <div className="relative ml-1">
           <button
             onClick={() => setShowProfileMenu(!showProfileMenu)}
-            title={displayName}
-            className="relative flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-slate-100/90 dark:bg-white/[0.06] hover:bg-slate-200/80 dark:hover:bg-white/[0.12] border border-slate-200/80 dark:border-white/[0.12] hover:border-rose-400/50 transition-all cursor-pointer group shadow-xs"
+            className="flex items-center gap-2 p-1 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 transition-all cursor-pointer group"
           >
-            <img
-              src="/zenox-logo.png"
-              alt="ZENOX"
-              className="h-4 sm:h-[18px] w-auto object-contain transition-transform group-hover:scale-105"
-            />
-            <span
-              className={`w-2 h-2 rounded-full ring-2 ring-white dark:ring-[#111726] shrink-0 ${
-                lastSyncError
-                  ? 'bg-rose-500'
-                  : isGoogleAccount || hasCloudSync
-                    ? 'bg-emerald-500'
-                    : 'bg-amber-400'
-              }`}
-            />
+            <div className="relative">
+              <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-rose-600 to-indigo-600 text-white font-bold text-xs flex items-center justify-center ring-2 ring-slate-200 dark:ring-slate-700 group-hover:ring-rose-400 transition-all shadow-xs">
+                {(displayName && displayName.length > 0 ? displayName[0] : 'A').toUpperCase()}
+              </div>
+              <span
+                className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full ring-2 ring-white dark:ring-[#111726] ${
+                  lastSyncError
+                    ? 'bg-rose-500'
+                    : isGoogleAccount || hasCloudSync
+                      ? 'bg-emerald-500'
+                      : 'bg-amber-400'
+                }`}
+              />
+            </div>
           </button>
 
           {showProfileMenu && (
