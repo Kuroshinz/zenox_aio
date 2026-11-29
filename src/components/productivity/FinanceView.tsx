@@ -33,12 +33,14 @@ import {
 import { BarChart, ProgressBar, StackedBar } from '../charts/SimpleCharts';
 import {
   computeBudgetStatus,
+  computeMonthOverMonthDelta,
   dailyCashFlow,
   expenseByCategory,
   filterTransactions,
   formatMoney,
   formatMoneyCompact,
   monthPrefixOf,
+  parseQuickFinanceText,
   summarizeFinance,
 } from '../../utils/productivityUtils';
 import { formatDateString } from '../../utils/calendarUtils';
@@ -100,6 +102,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
   const [quickPresetTab, setQuickPresetTab] = useState<'expense' | 'income'>('expense');
   const [typeFilter, setTypeFilter] = useState<'all' | 'expense' | 'income'>('all');
   const [sortOption, setSortOption] = useState<'newest' | 'oldest' | 'amount_desc' | 'amount_asc'>('newest');
+  const [naturalFinanceInput, setNaturalFinanceInput] = useState('');
 
   const hasGhostSeedTx = useMemo(
     () => transactions.some((t) => /^tx-([1-9]|10)$/.test(t.id)),
@@ -162,6 +165,18 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
   const [limitDraft, setLimitDraft] = useState(String(budget.monthlyLimit));
 
   const monthSummary = useMemo(() => summarizeFinance(transactions, monthPrefix), [transactions, monthPrefix]);
+  const prevMonthSummary = useMemo(
+    () => summarizeFinance(transactions, shiftMonth(monthPrefix, -1)),
+    [transactions, monthPrefix]
+  );
+  const expenseDeltaPct = useMemo(
+    () => computeMonthOverMonthDelta(monthSummary.expense, prevMonthSummary.expense),
+    [monthSummary.expense, prevMonthSummary.expense]
+  );
+  const incomeDeltaPct = useMemo(
+    () => computeMonthOverMonthDelta(monthSummary.income, prevMonthSummary.income),
+    [monthSummary.income, prevMonthSummary.income]
+  );
   const allTime = useMemo(() => summarizeFinance(transactions), [transactions]);
   const budgetStatus = useMemo(
     () => computeBudgetStatus(monthSummary.expense, budget.monthlyLimit),
@@ -461,14 +476,20 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
     {
       label: lang === 'vi' ? 'Thu nhập tháng' : 'Monthly income',
       value: formatMoney(monthSummary.income, budget.currency),
-      hint: `${monthSummary.transactionCount} ${lang === 'vi' ? 'giao dịch' : 'transactions'}`,
+      hint:
+        incomeDeltaPct !== null
+          ? `${incomeDeltaPct >= 0 ? '↑' : '↓'} ${Math.abs(incomeDeltaPct)}% ${lang === 'vi' ? 'so với tháng trước' : 'vs last mo'}`
+          : `${monthSummary.transactionCount} ${lang === 'vi' ? 'giao dịch' : 'transactions'}`,
       icon: TrendingUp,
       cls: 'text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40',
     },
     {
       label: lang === 'vi' ? 'Chi tiêu tháng' : 'Monthly expense',
       value: formatMoney(monthSummary.expense, budget.currency),
-      hint: `${budgetStatus.percent}% ${lang === 'vi' ? 'hạn mức' : 'of budget'}`,
+      hint:
+        expenseDeltaPct !== null
+          ? `${budgetStatus.percent}% ${lang === 'vi' ? 'hạn mức' : 'budget'} · ${expenseDeltaPct >= 0 ? '↑' : '↓'}${Math.abs(expenseDeltaPct)}% ${lang === 'vi' ? 'tháng trước' : 'MoM'}`
+          : `${budgetStatus.percent}% ${lang === 'vi' ? 'hạn mức' : 'of budget'}`,
       icon: TrendingDown,
       cls: 'text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40',
     },
@@ -885,9 +906,58 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
             </div>
           </div>
           <span className="text-[10px] text-gray-400">
-            {lang === 'vi' ? 'Bấm để ghi nhận tức thì vào ngày hôm nay' : 'Tap to log instantly for today'}
+            {lang === 'vi' ? 'Gõ 1 dòng hoặc chạm mẫu để ghi nhận tức thì' : 'Type 1 line or tap a preset'}
           </span>
         </div>
+
+        {/* Smart 1-line Natural Finance Input */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const parsed = parseQuickFinanceText(naturalFinanceInput);
+            if (!parsed) return;
+            onAddTransaction({
+              title: parsed.title,
+              amount: parsed.amount,
+              type: parsed.type,
+              category: parsed.category,
+              date: today,
+              note: lang === 'vi' ? 'Nhập nhanh tự động' : 'Smart quick entry',
+            });
+            triggerHaptic('light');
+            setNaturalFinanceInput('');
+            setQuickBanner(
+              `${parsed.type === 'income' ? '+' : '-'}${formatMoney(parsed.amount, budget.currency)} · ${parsed.title}`
+            );
+            setTimeout(() => setQuickBanner(null), 3500);
+            notifySuccess(
+              parsed.type === 'income'
+                ? lang === 'vi' ? 'Đã ghi thu nhập!' : 'Income logged!'
+                : lang === 'vi' ? 'Đã ghi chi tiêu!' : 'Expense logged!',
+              `${parsed.title}: ${parsed.type === 'income' ? '+' : '-'}${formatMoney(parsed.amount, budget.currency)}`
+            );
+          }}
+          className="flex gap-2 mb-3"
+        >
+          <input
+            type="text"
+            value={naturalFinanceInput}
+            onChange={(e) => setNaturalFinanceInput(e.target.value)}
+            placeholder={
+              lang === 'vi'
+                ? 'Nhập nhanh: VD "Cà phê 35k", "Đổ xăng 70000", "Lương +15tr"...'
+                : 'Quick type: e.g. "Coffee 35k", "Salary +15tr"...'
+            }
+            className="flex-1 px-3 py-2 rounded-xl text-xs bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-white focus:outline-none focus:border-rose-500"
+          />
+          <button
+            type="submit"
+            disabled={!parseQuickFinanceText(naturalFinanceInput)}
+            className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white text-xs font-bold cursor-pointer shrink-0 transition-colors"
+          >
+            {lang === 'vi' ? 'Ghi ngay' : 'Log'}
+          </button>
+        </form>
 
         {quickPresetTab === 'expense' ? (
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">

@@ -2096,6 +2096,138 @@ export default function App() {
     }
   };
 
+  const handleAutoRepairAndSync = useCallback(async (): Promise<{
+    ok: boolean;
+    authLinked: boolean;
+    firestoreStatus: 'ok' | 'service_disabled' | 'permission_denied' | 'offline' | 'unlinked';
+    googleCalendarConnected: boolean;
+    recoveredCount: number;
+    message: string;
+    activationUrl?: string;
+  }> => {
+    let recoveredCount = 0;
+    if (user?.uid) {
+      const sibling = findSiblingUidWithData(
+        user.uid,
+        user.email,
+        'firebaseUid' in user ? user.firebaseUid : undefined
+      );
+      if (sibling) {
+        const res = mergeBucketNonDestructively(sibling.sourceUid, user.uid);
+        recoveredCount += res.addedOrUpdatedEvents;
+        if (res.mergedEvents.length > 0) {
+          setEvents(res.mergedEvents);
+        }
+      }
+      if (user.email) {
+        const cleanEmail = user.email.trim().toLowerCase();
+        const extraBuckets = scanRecoverableAccountBuckets(user.uid).filter(
+          (b) => b.email && b.email.trim().toLowerCase() === cleanEmail
+        );
+        for (const bucket of extraBuckets) {
+          const res = mergeBucketNonDestructively(bucket.sourceUid, user.uid);
+          recoveredCount += res.addedOrUpdatedEvents;
+          if (res.mergedEvents.length > 0) {
+            setEvents(res.mergedEvents);
+          }
+        }
+      }
+    }
+
+    const {
+      auth: fbAuth,
+      getActiveFirebaseProjectInfo,
+      getStoredAccessTokenSync,
+      signInWithGoogleTokensInFirebase,
+    } = await import('./services/auth');
+    const fbInfo = getActiveFirebaseProjectInfo();
+
+    if (!fbAuth.currentUser && user) {
+      let repairedCred = false;
+      if (typeof sessionStorage !== 'undefined') {
+        const pendingRaw = sessionStorage.getItem('zenox_pending_fb_google_cred');
+        if (pendingRaw) {
+          try {
+            const parsed = JSON.parse(pendingRaw) as {
+              idToken?: string | null;
+              accessToken?: string | null;
+            };
+            if (parsed.idToken || parsed.accessToken) {
+              await signInWithGoogleTokensInFirebase(parsed.idToken, parsed.accessToken);
+              sessionStorage.removeItem('zenox_pending_fb_google_cred');
+              repairedCred = true;
+            }
+          } catch {}
+        }
+      }
+      if (!repairedCred) {
+        const tok = getStoredAccessTokenSync();
+        if (tok) {
+          try {
+            await signInWithGoogleTokensInFirebase(null, tok);
+          } catch {}
+        }
+      }
+    }
+
+    const resolvedFbUid = fbAuth.currentUser?.uid || getFirestoreSyncUid(user);
+    const authLinked = Boolean(resolvedFbUid);
+    const hasCalToken = Boolean(await getAccessToken());
+
+    let firestoreStatus: 'ok' | 'service_disabled' | 'permission_denied' | 'offline' | 'unlinked' =
+      authLinked ? 'ok' : 'unlinked';
+    let message =
+      lang === 'vi'
+        ? 'Kết nối Web ↔ App đã thông suốt và đồng bộ xong!'
+        : 'Web ↔ App Cloud connection verified & synced!';
+    let activationUrl: string | undefined;
+
+    if (authLinked) {
+      try {
+        await handleSyncCloudNow();
+      } catch (err: any) {
+        const msg = String(err?.message || err || '');
+        const lower = msg.toLowerCase();
+        if (
+          lower.includes('403') ||
+          lower.includes('permission_denied') ||
+          lower.includes('has not been used') ||
+          lower.includes('chưa được bật')
+        ) {
+          firestoreStatus = lower.includes('has not been used') || lower.includes('service_disabled') || lower.includes('chưa được bật')
+            ? 'service_disabled'
+            : 'permission_denied';
+          activationUrl = `https://console.developers.google.com/apis/api/firestore.googleapis.com/overview?project=${fbInfo.projectId}`;
+          message = msg;
+        } else {
+          firestoreStatus = 'offline';
+          message = msg;
+        }
+      }
+    } else {
+      message =
+        lang === 'vi'
+          ? 'Tài khoản chưa liên kết phiên Firebase Auth trên thiết bị này. Bấm "Sửa lỗi & Đồng bộ lại" để đăng nhập Google/Email nối lại Cloud.'
+          : 'Firebase Auth is not linked on this device yet. Tap "Repair & Re-sync" to reconnect.';
+    }
+
+    if (hasCalToken) {
+      try {
+        await handleSyncGoogleCalendar();
+      } catch {}
+    }
+
+    return {
+      ok: authLinked && firestoreStatus === 'ok',
+      authLinked,
+      firestoreStatus,
+      googleCalendarConnected: Boolean(await getAccessToken()),
+      recoveredCount,
+      message,
+      activationUrl,
+    };
+  }, [user, getFirestoreSyncUid, handleSyncCloudNow, lang]);
+
   const nutritionSummary = useMemo(() => {
     const todayStr = formatDateString(new Date());
     const todayLog = productivity.healthLogs.find((l) => l.date === todayStr);
@@ -3114,8 +3246,7 @@ export default function App() {
             hasCloudSync={Boolean(getFirestoreSyncUid(user))}
             cloudSyncError={lastSyncError}
             onSyncCloudNow={handleSyncCloudNow}
-            onExportSyncBundle={handleExportSyncBundle}
-            onImportSyncBundle={handleImportSyncBundle}
+            onAutoRepairSync={handleAutoRepairAndSync}
           />
         )}
 

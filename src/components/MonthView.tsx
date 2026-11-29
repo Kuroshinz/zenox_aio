@@ -6,12 +6,12 @@ function normalizeEventColor(color?: string): string {
   }
   return color;
 }
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { CalendarEvent } from '../types/calendar';
-import { formatDateString, getMonthDays, doesEventOccurOnDate } from '../utils/calendarUtils';
+import { formatDateString, getMonthDays, doesEventOccurOnDate, findConflictingEvents } from '../utils/calendarUtils';
 import { getLunarDate } from '../utils/lunarUtils';
 import { playNotificationSound } from '../utils/sound';
-import { Check, Video, Plus, Calendar as CalIcon, Clock } from 'lucide-react';
+import { Check, Video, Plus, Calendar as CalIcon, Clock, AlertTriangle } from 'lucide-react';
 
 interface MonthViewProps {
   currentDate: Date;
@@ -56,6 +56,24 @@ export const MonthView: React.FC<MonthViewProps> = ({
   // Filter events by visible categories
   const activeEvents = events.filter((e) => visibleCategoryIds.has(e.calendarId));
 
+  const todayStr = formatDateString(new Date());
+  const monthPrefix = `${year}-${String(month + 1).padStart(2, '0')}`;
+  const monthOverview = useMemo(() => {
+    let monthTotal = 0;
+    let todayCount = 0;
+    let conflictDays = 0;
+    for (const dayItem of days) {
+      if (!dayItem.isCurrentMonth) continue;
+      const dayList = activeEvents.filter((ev) => doesEventOccurOnDate(ev, dayItem.dateString));
+      monthTotal += dayList.length;
+      if (dayItem.dateString === todayStr) todayCount = dayList.length;
+      if (dayList.some((ev) => !ev.allDay && findConflictingEvents(ev, dayList).length > 0)) {
+        conflictDays++;
+      }
+    }
+    return { monthTotal, todayCount, conflictDays, monthPrefix };
+  }, [days, activeEvents, todayStr, monthPrefix]);
+
   const handleOverflowClick = (e: React.MouseEvent, dateStr: string) => {
     e.stopPropagation();
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -68,6 +86,46 @@ export const MonthView: React.FC<MonthViewProps> = ({
 
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden bg-white dark:bg-[#070103]/90 select-none">
+      {/* Slim Month Insight Strip */}
+      <div className="px-3 py-1.5 border-b border-gray-200 dark:border-gray-800 bg-gray-50/90 dark:bg-[#11080d]/85 flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
+        <div className="flex items-center gap-3 text-gray-600 dark:text-zinc-300 font-medium">
+          <span className="inline-flex items-center gap-1">
+            <CalIcon className="w-3.5 h-3.5 text-rose-500" />
+            <span>
+              {lang === 'vi'
+                ? `Tháng ${month + 1}: ${monthOverview.monthTotal} lịch`
+                : `Month: ${monthOverview.monthTotal} events`}
+            </span>
+          </span>
+          <span className="text-gray-300 dark:text-white/15">•</span>
+          <span>
+            {lang === 'vi' ? `Hôm nay: ${monthOverview.todayCount}` : `Today: ${monthOverview.todayCount}`}
+          </span>
+          {monthOverview.conflictDays > 0 && (
+            <>
+              <span className="text-gray-300 dark:text-white/15">•</span>
+              <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-semibold">
+                <AlertTriangle className="w-3 h-3" />
+                <span>
+                  {lang === 'vi'
+                    ? `${monthOverview.conflictDays} ngày trùng giờ`
+                    : `${monthOverview.conflictDays} conflict day(s)`}
+                </span>
+              </span>
+            </>
+          )}
+        </div>
+        {onOpenDayPlanner && (
+          <button
+            type="button"
+            onClick={() => onOpenDayPlanner(todayStr)}
+            className="px-2.5 py-0.5 rounded-full bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-600 dark:text-rose-300 font-semibold cursor-pointer transition-colors"
+          >
+            {lang === 'vi' ? 'Lịch trình hôm nay' : 'Today Planner'}
+          </button>
+        )}
+      </div>
+
       {/* Weekday headers */}
       <div className="grid grid-cols-7 border-b border-gray-200 dark:border-gray-800 text-center py-1.5 sm:py-2 bg-gray-50/70 dark:bg-[#1a1e24]/70 shrink-0">
         {weekdays.map((day, idx) => (
@@ -104,6 +162,9 @@ export const MonthView: React.FC<MonthViewProps> = ({
           const hiddenCount = dayEvents.length - visibleCount;
           const lunar = getLunarDate(dateStr);
           const isDragTarget = draggedOverDate === dateStr;
+          const hasDayConflict = dayEvents.some(
+            (ev) => !ev.allDay && findConflictingEvents(ev, dayEvents).length > 0
+          );
 
           return (
             <div
@@ -140,20 +201,33 @@ export const MonthView: React.FC<MonthViewProps> = ({
                   : 'bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 hover:bg-rose-50/20 dark:hover:bg-blue-900/10'
               }`}
             >
-              {/* Day Header with Solar Number, Lunar Date, and Day Planner trigger */}
+              {/* Day Header with Solar Number, Conflict Dot, Lunar Date, and Day Planner trigger */}
               <div className="flex items-center justify-between px-1 mb-1.5">
-                <div className="flex items-center gap-1.5">
-                  <span
-                    className={`text-xs font-semibold w-6 h-6 flex items-center justify-center rounded-full transition-transform group-hover:scale-110 ${
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenDayPlanner?.(dateStr);
+                    }}
+                    title={lang === 'vi' ? 'Chạm để mở lịch chi tiết ngày' : 'Tap to open day planner'}
+                    className={`text-xs font-semibold w-6 h-6 flex items-center justify-center rounded-full transition-transform hover:scale-110 cursor-pointer ${
                       dayItem.isToday
                         ? 'bg-rose-600 text-white font-bold shadow-xs'
                         : dayItem.isCurrentMonth
-                        ? 'text-gray-700 dark:text-gray-200'
+                        ? 'text-gray-700 dark:text-gray-200 hover:bg-gray-200/70 dark:hover:bg-white/10'
                         : 'text-gray-400 dark:text-gray-600'
                     }`}
                   >
                     {dayItem.dayNumber}
-                  </span>
+                  </button>
+
+                  {hasDayConflict && (
+                    <span
+                      title={lang === 'vi' ? 'Có sự kiện trùng giờ trong ngày' : 'Schedule overlap in this day'}
+                      className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0"
+                    />
+                  )}
 
                   {/* Day Planner Quick Icon Button */}
                   <button

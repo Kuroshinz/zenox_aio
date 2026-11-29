@@ -882,6 +882,36 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
             </div>
           ) : null}
 
+          {/* Overdue Triage Strip */}
+          {counts.overdue > 0 && (
+            <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs text-amber-800 dark:text-amber-200 font-semibold">
+                <AlertCircle className="w-4 h-4 text-amber-500 shrink-0" />
+                <span>
+                  {lang === 'vi'
+                    ? `Có ${counts.overdue} công việc đang quá hạn.`
+                    : `${counts.overdue} overdue task(s) need attention.`}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const overdueItems = tasks.filter((t) => isTaskOverdue(t, today));
+                  overdueItems.forEach((t) => onUpdateTask(t.id, { dueDate: today }));
+                  notifySuccess(
+                    lang === 'vi' ? 'Đã dời lịch về hôm nay!' : 'Rescheduled to today!',
+                    lang === 'vi'
+                      ? `${overdueItems.length} công việc quá hạn đã chuyển sang hôm nay.`
+                      : `Moved ${overdueItems.length} overdue tasks to today.`
+                  );
+                }}
+                className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold cursor-pointer transition-colors"
+              >
+                {lang === 'vi' ? 'Dời tất cả về hôm nay' : 'Move all to today'}
+              </button>
+            </div>
+          )}
+
           {/* Task list (only in list view) */}
           {viewMode === 'list' && (
             <>
@@ -1029,6 +1059,45 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                             >
                               <Timer className="w-2.5 h-2.5" />
                               <span>{lang === 'vi' ? 'Tập trung' : 'Focus'}</span>
+                            </button>
+                          )}
+                          {task.status !== 'completed' && (!task.startTime || !task.dueDate) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onUpdateTask(task.id, {
+                                  dueDate: task.dueDate || today,
+                                  startTime: task.startTime || '09:00',
+                                  endTime: task.endTime || '10:00',
+                                });
+                                notifySuccess(
+                                  lang === 'vi' ? 'Đã đưa lên Lịch!' : 'Scheduled on Calendar!',
+                                  `${task.title} (${task.dueDate || today} · ${task.startTime || '09:00'})`
+                                );
+                              }}
+                              className="text-[10px] px-2 py-0.5 rounded text-sky-600 dark:text-sky-400 bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-900/50 font-medium cursor-pointer flex items-center gap-1 transition-colors"
+                            >
+                              <CalIcon className="w-2.5 h-2.5" />
+                              <span>{lang === 'vi' ? 'Lên lịch' : 'Schedule'}</span>
+                            </button>
+                          )}
+                          {task.status !== 'completed' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const baseDate = task.dueDate && task.dueDate >= today ? new Date(task.dueDate) : new Date();
+                                baseDate.setDate(baseDate.getDate() + 1);
+                                const nextDate = formatDateString(baseDate);
+                                onUpdateTask(task.id, { dueDate: nextDate });
+                                notifyInfo(
+                                  lang === 'vi' ? 'Đã dời sang ngày hôm sau' : 'Snoozed +1 day',
+                                  `${task.title} → ${nextDate}`
+                                );
+                              }}
+                              className="text-[10px] px-1.5 py-0.5 rounded text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-white/[0.06] hover:bg-slate-200 dark:hover:bg-white/[0.12] font-medium cursor-pointer transition-colors"
+                              title={lang === 'vi' ? 'Dời hạn +1 ngày' : 'Snooze +1 day'}
+                            >
+                              +1d
                             </button>
                           )}
                         </div>

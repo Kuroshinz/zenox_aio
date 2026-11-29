@@ -595,11 +595,12 @@ export function formatCloudSyncErrorMessage(err: unknown, lang: 'vi' | 'en' = 'v
   if (
     code.includes('permission-denied') ||
     lower.includes('permission denied on the service') ||
+    lower.includes('service_disabled') ||
     lower.includes('missing or insufficient permissions')
   ) {
     return lang === 'vi'
-      ? 'Cloud Firestore trên Firebase Project hiện chưa được bật API hoặc chưa mở Rules quyền ghi/đọc (HTTP 403 PERMISSION_DENIED). Hãy bật Cloud Firestore, gắn Firebase Config riêng, hoặc dùng Gói Đồng Bộ 1 Chạm Web ↔ iPhone bên dưới.'
-      : 'Cloud Firestore API or Security Rules blocked access (PERMISSION_DENIED). Enable Firestore, attach your Firebase config, or use Instant Web ↔ iPhone Sync Bundle below.';
+      ? 'Cloud Firestore trên Firebase Project hiện chưa được bật API hoặc chưa mở Rules quyền đọc/ghi (HTTP 403 PERMISSION_DENIED). Hãy bật Cloud Firestore API trong Firebase Console rồi bấm "Sửa lỗi & Đồng bộ lại".'
+      : 'Cloud Firestore API or Security Rules blocked access (403 PERMISSION_DENIED). Enable Cloud Firestore API in Firebase Console, then tap "Repair & Re-sync".';
   }
   if (code.includes('not-found') || lower.includes('database') && lower.includes('not found')) {
     return lang === 'vi'

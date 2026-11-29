@@ -9,6 +9,7 @@ import {
   HeartPulse,
   Wallet,
   BarChart3,
+  Sparkles,
   Settings,
   LogOut,
   LogIn,
@@ -316,12 +317,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           </div>
 
-          {/* Primary Navigation List (Calm uniform hairline rows) */}
-          <nav className="space-y-1">
+          {/* Primary Navigation List */}
+          <nav className="space-y-1.5">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive =
                 item.id === 'month' ? isCalendarActive : currentView === item.id;
+              const { theme } = item;
 
               return (
                 <button
@@ -334,20 +336,53 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       onCloseMobile();
                     }
                   }}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm transition-colors cursor-pointer ${
+                  className={`relative w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm transition-all duration-300 ease-out cursor-pointer group active:scale-[0.98] ${
                     isActive
-                      ? 'bg-rose-500/12 border border-rose-500/25 text-white font-semibold'
-                      : 'text-zinc-400 hover:text-white hover:bg-white/[0.04] border border-transparent font-medium'
+                      ? `${theme.activeBg} ${theme.activeBorder} ${theme.activeGlow} text-white font-semibold translate-x-1 border`
+                      : 'text-slate-400 hover:text-white hover:bg-white/[0.04] border border-transparent hover:border-white/[0.07] hover:translate-x-1 font-medium'
                   }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-rose-400' : 'text-zinc-400'}`} />
-                    <span className="truncate">
+                    {/* Icon Pod Container with individual theme aura */}
+                    <div
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-all duration-300 ease-out border ${
+                        isActive
+                          ? `${theme.iconActiveBg} ${theme.iconActiveBorder} ${theme.iconActiveText} ${theme.iconActiveShadow} scale-105`
+                          : `bg-white/[0.03] border-white/[0.05] text-slate-400 ${theme.iconHoverBg} ${theme.iconHoverBorder} ${theme.iconHoverText} group-hover:scale-105 group-hover:shadow-[0_0_12px_rgba(255,255,255,0.06)]`
+                      }`}
+                    >
+                      <Icon className="w-4 h-4 transition-transform duration-300 group-hover:scale-110" />
+                    </div>
+
+                    <span className="truncate tracking-tight">
                       {lang === 'vi' ? item.labelVi : item.labelEn}
                     </span>
                   </div>
 
-                  {isActive && <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0" />}
+                  {/* Right side: Badge or Indicator */}
+                  <div className="flex items-center gap-2 shrink-0">
+                    {item.badge && item.badgeType === 'ai' ? (
+                      <span className="relative inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wide overflow-hidden bg-gradient-to-r from-emerald-500/20 via-teal-500/20 to-emerald-500/20 border border-emerald-400/40 text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.3)] group-hover:border-emerald-300/60 group-hover:shadow-[0_0_16px_rgba(16,185,129,0.5)] transition-all">
+                        <span className="absolute inset-0 bg-gradient-to-r from-transparent via-white/25 to-transparent animate-cyber-sheen pointer-events-none" />
+                        <Sparkles className="w-2.5 h-2.5 text-emerald-300 animate-pulse" />
+                        <span>{item.badge}</span>
+                      </span>
+                    ) : item.badge ? (
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-white/[0.06] text-slate-300 border border-white/10 shrink-0">
+                        {item.badge}
+                      </span>
+                    ) : null}
+
+                    {/* Active Beacon Pulse or Inactive Hover Chevron */}
+                    {isActive ? (
+                      <div className="relative flex items-center justify-center w-2.5 h-2.5 mr-0.5 shrink-0">
+                        <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${theme.beaconPing}`} />
+                        <span className={`relative inline-flex rounded-full h-1.5 w-1.5 ${theme.beaconDot}`} />
+                      </div>
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5 text-slate-500 opacity-0 -translate-x-2 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-300 ease-out shrink-0" />
+                    )}
+                  </div>
                 </button>
               );
             })}
@@ -451,8 +486,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           {/* Dev Attribution */}
           <div className="pt-2 px-1 text-center select-none">
-            <div className="text-[10px] font-mono text-zinc-400">
-              Dev By Zenox Development
+            <div className="text-[10px] font-mono font-semibold text-rose-400/90 tracking-wider flex items-center justify-center gap-1.5">
+              <span className="w-1 h-1 rounded-full bg-rose-500 animate-pulse shadow-[0_0_6px_#f43f5e]" />
+              <span>Dev By Zenox Development</span>
+            </div>
+            <div className="text-[9px] font-mono text-zinc-500 mt-0.5">
+              ZENOX OS Core · Vault Encrypted
             </div>
           </div>
         </div>

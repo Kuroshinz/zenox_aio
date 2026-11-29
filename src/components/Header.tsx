@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useMemo } from 'react';
 import { CalendarViewType, SyncState } from '../types/calendar';
 import { issueRecoveryCodeForActiveAccount } from '../services/zenoxAuth';
 import {
@@ -31,6 +31,7 @@ import {
   Copy,
   X,
   Info,
+  Radio,
 } from 'lucide-react';
 import {
   getStoredNotifications,
@@ -40,6 +41,12 @@ import {
   notifySuccess,
   SystemNotification,
 } from '../utils/notify';
+
+const LazySkeuomorphicToggle = lazy(async () => {
+  await import('@designcodeio/threeui/style.css');
+  const mod = await import('@designcodeio/threeui');
+  return { default: mod.SkeuomorphicToggleCollection };
+});
 
 export interface HeaderNutritionSummary {
   consumedKcal: number;
@@ -269,6 +276,28 @@ export const Header: React.FC<HeaderProps> = ({
     };
   }, [isLiveSyncEnabled, isSyncing, syncState, isLoggedInGoogle, lastSyncError, lang]);
 
+
+  const [isDesktopShaderEligible, setIsDesktopShaderEligible] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+    return (
+      window.matchMedia('(min-width: 768px)').matches &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    );
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mqWidth = window.matchMedia('(min-width: 768px)');
+    const mqMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setIsDesktopShaderEligible(mqWidth.matches && !mqMotion.matches);
+    mqWidth.addEventListener('change', update);
+    mqMotion.addEventListener('change', update);
+    return () => {
+      mqWidth.removeEventListener('change', update);
+      mqMotion.removeEventListener('change', update);
+    };
+  }, []);
+
   useEffect(() => {
     const handler = () => {
       setStoredNotifs(getStoredNotifications());
@@ -311,9 +340,16 @@ export const Header: React.FC<HeaderProps> = ({
         </button>
 
         <div className="flex flex-col min-w-0">
-          <h1 className="text-xs sm:text-base font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-1 leading-none truncate">
+          <div className="sm:hidden flex items-center">
+            <img
+              src="/zenox-logo.png"
+              alt="ZENOX"
+              className="h-5 w-auto object-contain drop-shadow-[0_0_8px_rgba(244,63,94,0.28)]"
+            />
+          </div>
+          <h1 className="hidden sm:flex text-base font-bold tracking-tight text-slate-900 dark:text-white items-center gap-1 leading-none truncate">
             <span className="truncate">
-              <span className="hidden sm:inline">{lang === 'vi' ? `${timeGreetingVi}, ` : `${timeGreetingEn}, `}</span>
+              <span>{lang === 'vi' ? `${timeGreetingVi}, ` : `${timeGreetingEn}, `}</span>
               <span className="text-rose-500 font-extrabold capitalize">{displayName}</span>
             </span>
           </h1>
@@ -354,19 +390,59 @@ export const Header: React.FC<HeaderProps> = ({
 
         
 
-        {/* Clean Sync Status Capsule with Diagnostic Popover (No noisy WebGL shader clutter) */}
+        {/* Unified ThreeUI Live Sync Control Capsule with Diagnostic Popover */}
         <div className="relative">
-          <button
-            type="button"
+          <div
             onClick={() => setShowSyncDetailsPopup(!showSyncDetailsPopup)}
             title={lang === 'vi' ? 'Bấm để xem chi tiết tình trạng đồng bộ & lưu trữ' : 'Click to view sync & storage status'}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border transition-colors cursor-pointer select-none ${syncStatus.badgeClass}`}
+            className={`group flex items-center gap-1.5 sm:gap-2 p-1 sm:pl-1 sm:pr-3 sm:py-1 rounded-full border backdrop-blur-xl transition-all duration-300 cursor-pointer select-none header-threeui-sync-control ${syncStatus.badgeClass}`}
           >
-            <span className={`w-2 h-2 rounded-full shrink-0 ${syncStatus.dotClass}`} />
-            <span className={`hidden sm:inline text-[11px] font-medium whitespace-nowrap ${syncStatus.textClass}`}>
-              {syncStatus.label}
-            </span>
-          </button>
+            {/* Desktop WebGL Shader Toggle Switch (unmounted on mobile/reduced-motion to save battery & GPU) */}
+            {isDesktopShaderEligible && (
+              <div
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleLiveSync?.(!isLiveSyncEnabled);
+                }}
+                className="hidden md:flex w-[58px] h-[28px] rounded-full overflow-hidden bg-transparent shrink-0 relative items-center justify-center transition-transform group-hover:scale-[1.02]"
+                title={lang === 'vi' ? 'Bật/tắt chế độ Live Sync' : 'Toggle Live Sync'}
+              >
+                <Suspense fallback={null}>
+                  <LazySkeuomorphicToggle
+                    variant="shader"
+                    mode="auto"
+                    speed={1.00}
+                    size={2.5}
+                    opacity={1.00}
+                    hue={syncStatus.hue}
+                    saturation={syncStatus.saturation}
+                    brightness={syncStatus.brightness}
+                    defaultOn={isLiveSyncEnabled}
+                    label={syncStatus.label}
+                    onChange={onToggleLiveSync}
+                  />
+                </Suspense>
+              </div>
+            )}
+
+            {/* Lightweight sync indicator on mobile/reduced-motion */}
+            <div className={`flex ${isDesktopShaderEligible ? 'md:hidden' : ''} items-center gap-1.5 px-1.5 py-0.5 whitespace-nowrap`}>
+              <span className={`w-2 h-2 rounded-full transition-all shrink-0 ${syncStatus.dotClass}`} />
+              <span className={`hidden sm:inline text-[11px] font-mono font-bold tracking-tight ${syncStatus.textClass}`}>
+                {syncStatus.label}
+              </span>
+            </div>
+
+            {/* Desktop Connected Dynamic Status Indicator & Label */}
+            {isDesktopShaderEligible && (
+              <div className="hidden md:flex items-center gap-1.5 whitespace-nowrap">
+                <span className={`w-1.5 h-1.5 rounded-full transition-all shrink-0 ${syncStatus.dotClass}`} />
+                <span className={`text-[11px] font-mono font-bold tracking-tight transition-colors ${syncStatus.textClass}`}>
+                  {syncStatus.label}
+                </span>
+              </div>
+            )}
+          </div>
 
           {/* Sync Diagnostics & Status Popover */}
           {showSyncDetailsPopup && (
@@ -551,7 +627,7 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <Bell className="w-4 h-4" />
             {totalNotificationBadge > 0 && (
-              <span className="absolute top-0 right-0 min-w-4 h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center leading-none">
+              <span className="absolute top-0 right-0 min-w-4 h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center leading-none animate-pulse">
                 {totalNotificationBadge}
               </span>
             )}
@@ -807,7 +883,7 @@ export const Header: React.FC<HeaderProps> = ({
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-50 dark:bg-white/5 hover:bg-rose-100 dark:hover:bg-rose-950/40 text-rose-600 dark:text-rose-300 hover:text-rose-700 dark:hover:text-white border border-rose-200 dark:border-rose-500/30 hover:border-rose-300 dark:hover:border-rose-500/60 font-semibold text-xs shadow-xs cursor-pointer transition-all hover:scale-[1.02] active:scale-[0.98] backdrop-blur-md"
             title={lang === 'vi' ? 'Trợ Lý AI (⌘K / Ctrl + K)' : 'AI Copilot (⌘K / Ctrl + K)'}
           >
-            <Sparkles className="w-3.5 h-3.5 text-rose-500 dark:text-rose-400" />
+            <Sparkles className="w-3.5 h-3.5 text-rose-500 dark:text-rose-400 animate-pulse" />
             <span className="hidden sm:inline">{lang === 'vi' ? 'Trợ Lý AI' : 'AI Copilot'}</span>
           </button>
         )}
@@ -838,18 +914,27 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
         </div>
 
-        {/* User Profile Avatar with dropdown (ShipNexus style) */}
+        {/* Right-Corner ZENOX Branded Account Menu Trigger */}
         <div className="relative ml-1">
           <button
             onClick={() => setShowProfileMenu(!showProfileMenu)}
-            className="flex items-center gap-2 p-1 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 transition-all cursor-pointer group"
+            title={displayName}
+            className="relative flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-slate-100/90 dark:bg-white/[0.06] hover:bg-slate-200/80 dark:hover:bg-white/[0.12] border border-slate-200/80 dark:border-white/[0.12] hover:border-rose-400/50 transition-all cursor-pointer group shadow-xs"
           >
-            <div className="relative">
-              <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-rose-600 to-indigo-600 text-white font-bold text-xs flex items-center justify-center ring-2 ring-slate-200 dark:ring-slate-700 group-hover:ring-rose-400 transition-all shadow-xs">
-                {(displayName && displayName.length > 0 ? displayName[0] : 'A').toUpperCase()}
-              </div>
-              <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#111726]" />
-            </div>
+            <img
+              src="/zenox-logo.png"
+              alt="ZENOX"
+              className="h-4 sm:h-[18px] w-auto object-contain transition-transform group-hover:scale-105"
+            />
+            <span
+              className={`w-2 h-2 rounded-full ring-2 ring-white dark:ring-[#111726] shrink-0 ${
+                lastSyncError
+                  ? 'bg-rose-500'
+                  : isGoogleAccount || hasCloudSync
+                    ? 'bg-emerald-500'
+                    : 'bg-amber-400'
+              }`}
+            />
           </button>
 
           {showProfileMenu && (

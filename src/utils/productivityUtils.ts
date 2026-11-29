@@ -503,7 +503,7 @@ export function findFreeTimeSlots(
     currentStart = Math.max(currentStart, iv.end);
   }
 
-  if (currentStart < dayEnd) {
+    if (currentStart < dayEnd) {
     const dur = dayEnd - currentStart;
     if (dur >= 30) {
       freeSlots.push({
@@ -519,5 +519,83 @@ export function findFreeTimeSlots(
   }
 
   return freeSlots;
+}
+
+export interface ParsedQuickFinance {
+  title: string;
+  amount: number;
+  type: 'income' | 'expense';
+  category: FinanceCategoryId;
+}
+
+/**
+ * Parse natural 1-line Vietnamese/English finance input such as:
+ * "Cà phê 35k", "Lương +15tr", "Đổ xăng 70000", "Tiền điện 1.2tr".
+ */
+export function parseQuickFinanceText(raw: string): ParsedQuickFinance | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  const amountMatch = trimmed.match(/([+-])?\s*(\d+(?:[.,]\d+)?)\s*(tr|triệu|trieu|m|k)?(?:\s*đ|\s*d|\s*vnd)?\b/i);
+  if (!amountMatch) return null;
+
+  const sign = amountMatch[1];
+  const numericRaw = amountMatch[2].replace(',', '.');
+  const baseVal = Number(numericRaw);
+  if (!Number.isFinite(baseVal) || baseVal <= 0) return null;
+
+  const unit = (amountMatch[3] || '').toLowerCase();
+  let multiplier = 1;
+  if (unit === 'k') multiplier = 1_000;
+  else if (unit === 'tr' || unit === 'triệu' || unit === 'trieu' || unit === 'm') multiplier = 1_000_000;
+
+  const amount = Math.round(baseVal * multiplier);
+  if (amount <= 0) return null;
+
+  const title = trimmed
+    .replace(amountMatch[0], ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const lower = trimmed.toLowerCase();
+
+  const incomeHint =
+    sign === '+' ||
+    /(lương|luong|thưởng|thuong|thu nhập|thu nhap|nhận|hoàn tiền|hoan tien|cổ tức|co tuc|salary|bonus|income)/i.test(
+      lower
+    );
+  const type: 'income' | 'expense' = incomeHint && sign !== '-' ? 'income' : 'expense';
+
+  let category: FinanceCategoryId = type === 'income' ? 'other' : 'other';
+  if (type === 'income') {
+    if (/(lương|luong|salary)/i.test(lower)) category = 'salary';
+    else if (/(thưởng|thuong|dự án|du an|freelance|bonus|work)/i.test(lower)) category = 'work';
+    else if (/(cổ tức|co tuc|lãi|lai|invest)/i.test(lower)) category = 'other';
+  } else {
+    if (/(cà phê|ca phe|coffee|trà sữa|tra sua|cơm|com|bún|bun|phở|pho|ăn|an|nhậu|nhau|uống|uong|food|lunch|dinner)/i.test(lower)) {
+      category = 'food';
+    } else if (/(xăng|xang|grab|be|xe|vé|ve|taxi|bus|transport|parking|gửi xe)/i.test(lower)) {
+      category = 'transport';
+    } else if (/(siêu thị|sieu thi|mua|áo|quần|giày|shopee|lazada|tiki|shopping)/i.test(lower)) {
+      category = 'shopping';
+    } else if (/(điện|dien|nước|nuoc|nhà|nha|wifi|mạng|mang|internet|bill|thuê)/i.test(lower)) {
+      category = 'bills';
+    } else if (/(thuốc|thuoc|khám|kham|gym|whey|health|sức khỏe)/i.test(lower)) {
+      category = 'health';
+    } else if (/(sách|sach|học|hoc|khóa học|study)/i.test(lower)) {
+      category = 'study';
+    }
+  }
+
+  return {
+    title: title || (type === 'income' ? 'Thu nhập nhanh' : 'Chi tiêu nhanh'),
+    amount,
+    type,
+    category,
+  };
+}
+
+export function computeMonthOverMonthDelta(current: number, previous: number): number | null {
+  if (previous <= 0) return null;
+  return Math.round(((current - previous) / previous) * 100);
 }
 

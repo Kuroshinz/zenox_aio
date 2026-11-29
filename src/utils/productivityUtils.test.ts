@@ -19,6 +19,8 @@ import {
   macroCalories,
   macroPercentages,
   monthPrefixOf,
+  parseQuickFinanceText,
+  computeMonthOverMonthDelta,
   sortTasks,
   summarizeFinance,
   taskToCalendarEvent,
@@ -307,6 +309,16 @@ const userCreatedTask: TaskItem = {
 const builtUserEvents = buildTaskEvents([userCreatedTask], new Map([['study', '#8E24AA']]));
 assert(builtUserEvents.length === 1, 'user task with dueDate and startTime maps to calendar event');
 assert(builtUserEvents[0].id === 'task-task-1730000000000-ab12c', 'derived event keeps task- prefix');
+
+// Quick natural finance parser + MoM delta
+const coffee = parseQuickFinanceText('Cà phê sáng 35k');
+assert(coffee?.amount === 35000 && coffee.type === 'expense' && coffee.category === 'food', 'parses coffee expense');
+const salary = parseQuickFinanceText('Lương +15tr');
+assert(salary?.amount === 15000000 && salary.type === 'income' && salary.category === 'salary', 'parses salary income');
+const rent = parseQuickFinanceText('Tiền nhà 4.5tr');
+assert(rent?.amount === 4500000 && rent.category === 'bills', 'parses decimal millions');
+assert(computeMonthOverMonthDelta(800, 1000) === -20, 'MoM delta computes percentage drop');
+assert(computeMonthOverMonthDelta(800, 0) === null, 'MoM delta handles zero previous');
 
 console.log('All productivityUtils tests passed successfully!');
 
