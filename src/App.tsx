@@ -30,7 +30,6 @@ import {
 
 const Scene = lazy(() => import('./Scene').then((m) => ({ default: m.Scene })));
 const LandingPage = lazy(() => import('./components/LandingPage').then((m) => ({ default: m.LandingPage })));
-const MobileAppIntro = lazy(() => import('./components/MobileAppIntro').then((m) => ({ default: m.MobileAppIntro })));
 const TimeAnalyticsView = lazy(() =>
   import('./components/analytics/TimeAnalyticsView').then((m) => ({ default: m.TimeAnalyticsView }))
 );
@@ -160,10 +159,6 @@ export default function App() {
 
   // 2b. Platform split: App Shell (.ipa / Home-Screen PWA) vs Desktop/Mobile Web Browser
   const isAppShell = useMemo(() => isAppShellEnvironment(), []);
-  const [hasSeenAppIntro, setHasSeenAppIntro] = useState<boolean>(() => {
-    if (typeof localStorage === 'undefined') return false;
-    return localStorage.getItem('zenox_mobile_intro_seen') === 'true';
-  });
 
   // 2c. Authenticated User State (Crypto-verified session) + live Firebase Auth hydration state
   const [user, setUser] = useState<ZenoxUser | AppUser | User | null>(() => {
@@ -182,7 +177,7 @@ export default function App() {
     }
   }, [isAppShell]);
 
-  // 3. Current active date & view (Web shows LandingPage first; App Shell opens compact Intro/Workspace)
+  // 3. Current active date & view (Web shows LandingPage first; App Shell opens standalone Login/Workspace)
   const [currentDate, setCurrentDate] = useState<Date>(() => new Date());
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
   const [loginModalMode, setLoginModalMode] = useState<'login' | 'register'>('login');
@@ -2192,26 +2187,8 @@ export default function App() {
     );
   }
 
-  // App Shell (.ipa / standalone PWA): compact utility intro on first launch, then direct standalone auth
+  // App Shell (.ipa / standalone PWA): go straight to standalone auth without intro splash
   if (isAppShell && !user) {
-    if (!hasSeenAppIntro) {
-      return (
-        <>
-          <Suspense fallback={<ChunkFallback />}>
-            <MobileAppIntro
-              lang={lang}
-              onContinue={(authMode) => {
-                localStorage.setItem('zenox_mobile_intro_seen', 'true');
-                setHasSeenAppIntro(true);
-                setLoginModalMode(authMode);
-              }}
-            />
-          </Suspense>
-          <ToastContainer />
-        </>
-      );
-    }
-
     return (
       <>
         <LoginModal
