@@ -27,6 +27,21 @@ export function usePersistentState<T>(
   const isFirstRun = useRef(true);
   const prevKeyRef = useRef(key);
 
+  // Re-read immediately when external hydration (cloud / non-destructive recovery) populates this key
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleHydrated = () => {
+      try {
+        const raw = localStorage.getItem(key);
+        if (raw !== null) {
+          setValue(JSON.parse(raw) as T);
+        }
+      } catch {}
+    };
+    window.addEventListener('zenox-storage-hydrated', handleHydrated);
+    return () => window.removeEventListener('zenox-storage-hydrated', handleHydrated);
+  }, [key]);
+
   // If user switches account (key changes), reload state immediately
   useEffect(() => {
     if (prevKeyRef.current !== key) {

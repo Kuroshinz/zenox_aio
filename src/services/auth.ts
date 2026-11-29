@@ -126,6 +126,9 @@ export const auth = (() => {
 // Keep initial sign-in strictly to standard identity scopes (openid/email/profile) so Google
 // does not block login with unverified-app warnings. Calendar scopes are requested on Calendar Sync.
 const provider = new GoogleAuthProvider();
+const calendarProvider = new GoogleAuthProvider();
+calendarProvider.addScope('https://www.googleapis.com/auth/calendar.events');
+calendarProvider.addScope('https://www.googleapis.com/auth/calendar.readonly');
 
 const REAL_TOKEN_KEY = 'gcal_real_access_token';
 const TOKEN_EXPIRY_KEY = 'gcal_real_token_expires_at';
@@ -242,12 +245,15 @@ export const initAuth = (
 /**
  * Firebase Google popup sign-in.
  */
-export const googleSignIn = async (): Promise<{ user: AppUser; accessToken: string; idToken: string }> => {
-  provider.setCustomParameters({
-    prompt: 'select_account',
+export const googleSignIn = async (
+  withCalendarScopes: boolean = false
+): Promise<{ user: AppUser; accessToken: string; idToken: string }> => {
+  const activeProvider = withCalendarScopes ? calendarProvider : provider;
+  activeProvider.setCustomParameters({
+    prompt: withCalendarScopes ? 'consent select_account' : 'select_account',
   });
 
-  const popupPromise = signInWithPopup(auth, provider).then((result) => {
+  const popupPromise = signInWithPopup(auth, activeProvider).then((result) => {
     const credential = GoogleAuthProvider.credentialFromResult(result);
     const accessToken = credential?.accessToken || '';
     const idToken = credential?.idToken || '';

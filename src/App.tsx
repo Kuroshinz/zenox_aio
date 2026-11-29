@@ -1,5 +1,11 @@
 
-import { accountStorage } from './services/accountStorage';
+import {
+  accountStorage,
+  findSiblingUidWithData,
+  mergeBucketNonDestructively,
+  RecoverableAccountBucket,
+  scanRecoverableAccountBuckets,
+} from './services/accountStorage';
 import { LoginModal } from './components/auth/LoginModal';
 import { IosGoogleAuthRelay } from './components/auth/IosGoogleAuthRelay';
 import { setWebAuthOrigin } from './services/nativeGoogleAuth';
@@ -93,6 +99,7 @@ import {
   verifyZenoxSession,
   logoutZenoxSession,
   establishZenoxSession,
+  finalizeGoogleVaultUser,
   ZenoxUser,
 } from './services/zenoxAuth';
 import { getCurrentRoute, navigateToRoute } from './services/router';
@@ -293,28 +300,55 @@ export default function App() {
     return missing.length > 0 ? [...saved, ...missing] : saved;
   });
 
-  useEffect(() => {
-    accountStorage.setItem('gcal_events', JSON.stringify(events));
-  }, [events]);
+  const hydratedEventsUidRef = useRef<string | undefined>(user?.uid);
+  const hydratedCategoriesUidRef = useRef<string | undefined>(user?.uid);
 
   useEffect(() => {
-    accountStorage.setItem('gcal_categories', JSON.stringify(categories));
-  }, [categories]);
+    if (hydratedEventsUidRef.current !== user?.uid) return;
+    accountStorage.setItem('gcal_events', JSON.stringify(events), user?.uid);
+  }, [events, user?.uid]);
+
+  useEffect(() => {
+    if (hydratedCategoriesUidRef.current !== user?.uid) return;
+    accountStorage.setItem('gcal_categories', JSON.stringify(categories), user?.uid);
+  }, [categories, user?.uid]);
 
   // Synchronize events and categories whenever the logged-in user changes (Google vs Web accounts)
   useEffect(() => {
     const activeUid = user?.uid;
+    let nextEvents: CalendarEvent[] = [];
     try {
       const savedEvents = accountStorage.getItem('gcal_events', activeUid);
       if (savedEvents) {
-        setEvents(JSON.parse(savedEvents));
+        const parsed = JSON.parse(savedEvents);
+        nextEvents = Array.isArray(parsed) ? parsed : getInitialEventsForCurrentUser();
       } else {
         const consent = activeUid ? localStorage.getItem(`zenox_sync_consent_${activeUid}`) : null;
-        setEvents(consent === 'declined' ? [] : getInitialEventsForCurrentUser());
+        nextEvents = consent === 'declined' ? [] : getInitialEventsForCurrentUser();
       }
     } catch {
-      setEvents(getInitialEventsForCurrentUser());
+      nextEvents = getInitialEventsForCurrentUser();
     }
+
+    // Non-destructively check if an exact same-owner sibling namespace (e.g. fbUid vs google-fbUid)
+    // still holds real events while the active namespace is empty (NEVER deletes source bucket).
+    const hasRealInNext = nextEvents.some((e) => !isDemoEventId(e.id));
+    if (activeUid && !hasRealInNext) {
+      const sibling = findSiblingUidWithData(
+        activeUid,
+        user?.email,
+        user && 'firebaseUid' in user ? user.firebaseUid : undefined
+      );
+      if (sibling) {
+        const recovery = mergeBucketNonDestructively(sibling.sourceUid, activeUid);
+        if (recovery.mergedEvents.length > 0) {
+          nextEvents = recovery.mergedEvents;
+        }
+      }
+    }
+
+    hydratedEventsUidRef.current = activeUid;
+    setEvents(nextEvents);
 
     try {
       const savedCats = accountStorage.getItem('gcal_categories', activeUid);
@@ -322,11 +356,14 @@ export default function App() {
         const parsed = JSON.parse(savedCats);
         const knownIds = new Set(parsed.map((c: any) => c.id));
         const missing = DEFAULT_CALENDARS.filter((c) => !knownIds.has(c.id));
+        hydratedCategoriesUidRef.current = activeUid;
         setCategories(missing.length > 0 ? [...parsed, ...missing] : parsed);
       } else {
+        hydratedCategoriesUidRef.current = activeUid;
         setCategories(DEFAULT_CALENDARS);
       }
     } catch {
+      hydratedCategoriesUidRef.current = activeUid;
       setCategories(DEFAULT_CALENDARS);
     }
   }, [user?.uid]);
@@ -869,6 +906,8 @@ export default function App() {
             } catch {}
             const pendingDeletedIds = getGoogleSyncPendingDeletes(user.uid);
             let uploadQueue: CalendarEvent[] = [];
+            let confirmedOnlyIds: string[] = [];
+            let fullCloudIds: string[] = [];
 
             setEvents((prev) => {
               const reconciled = mergeCloudAndLocalEvents({
@@ -878,10 +917,14 @@ export default function App() {
                 pendingDeletedIds,
               });
               uploadQueue = reconciled.eventsToUpload;
+              confirmedOnlyIds = reconciled.confirmedCloudIds;
+              fullCloudIds = reconciled.nextKnownCloudIds;
               try {
+                // Only record IDs already confirmed present in Firestore; unconfirmed uploads
+                // stay off `gcal_cloud_event_ids` so failed uploads can never wipe local events.
                 accountStorage.setItem(
                   'gcal_cloud_event_ids',
-                  JSON.stringify(reconciled.nextKnownCloudIds),
+                  JSON.stringify(confirmedOnlyIds),
                   user.uid
                 );
               } catch {}
@@ -889,10 +932,20 @@ export default function App() {
             });
 
             if (uploadQueue.length > 0) {
-              batchUploadEvents(firestoreUid, uploadQueue).catch((err) => {
-                setLastSyncError(formatCloudSyncErrorMessage(err, lang));
-                setSyncState('error');
-              });
+              batchUploadEvents(firestoreUid, uploadQueue)
+                .then(() => {
+                  try {
+                    accountStorage.setItem(
+                      'gcal_cloud_event_ids',
+                      JSON.stringify(fullCloudIds),
+                      user.uid
+                    );
+                  } catch {}
+                })
+                .catch((err) => {
+                  setLastSyncError(formatCloudSyncErrorMessage(err, lang));
+                  setSyncState('error');
+                });
             }
             setLastSyncError(null);
             setSyncState('synced');
@@ -998,18 +1051,18 @@ export default function App() {
             }
             if (remote.updatedAt > prodCloudTsRef.current) {
               const localSnap = productivitySnapshotRef.current();
-              const isFirstSyncForDevice = prodCloudTsRef.current === 0 && hasMeaningfulProductivityData(localSnap);
-              const targetSnap = isFirstSyncForDevice
+              const localHasData = hasMeaningfulProductivityData(localSnap);
+              const targetSnap = localHasData
                 ? mergeProductivitySnapshots(localSnap, remote.data as any)
                 : (remote.data as any);
 
               isApplyingRemoteProdRef.current = true;
-              const nextTs = isFirstSyncForDevice ? Math.max(Date.now(), remote.updatedAt + 1) : remote.updatedAt;
+              const nextTs = localHasData ? Math.max(Date.now(), remote.updatedAt + 1) : remote.updatedAt;
               prodCloudTsRef.current = nextTs;
               lastSavedProdHashRef.current = JSON.stringify(targetSnap);
               accountStorage.setItem('gcal_prod_cloud_ts', String(nextTs), user.uid);
               productivity.restore(targetSnap);
-              if (isFirstSyncForDevice) {
+              if (localHasData) {
                 saveProductivitySnapshot(firestoreUid, targetSnap, nextTs).catch(() => undefined);
               }
               window.setTimeout(() => {
@@ -1031,6 +1084,7 @@ export default function App() {
 
     return () => {
       cancelled = true;
+      prodHydratedUidRef.current = null;
       if (unsubProd) unsubProd();
     };
   }, [user, getFirestoreSyncUid, lang]);
@@ -1389,7 +1443,12 @@ export default function App() {
       // Attempt official real Google OAuth login via Google Identity Services
       const realRes = await executeRealGoogleSync();
       if (realRes?.user) {
-        const sessionUser = establishZenoxSession(realRes.user, 'google');
+        const finalized = finalizeGoogleVaultUser(
+          realRes.user,
+          realRes.accessToken || null,
+          auth.currentUser?.uid
+        );
+        const sessionUser = finalized.user || establishZenoxSession(realRes.user, 'google');
         setUser(sessionUser);
         setSyncState('synced');
         playSuccessSound();
@@ -1398,8 +1457,11 @@ export default function App() {
           realRes.user.email || 'Google'
         );
         if (realRes.events && realRes.events.length > 0) {
-          accountStorage.setItem('gcal_events', JSON.stringify(realRes.events), sessionUser.uid);
-          setEvents(realRes.events);
+          setEvents((prev) => {
+            const merged = mergeSyncedGoogleEvents(realRes.events, prev);
+            accountStorage.setItem('gcal_events', JSON.stringify(merged), sessionUser.uid);
+            return merged;
+          });
         }
         setActiveAlert({
           title: lang === 'vi' ? 'Đã kết nối Google Calendar thành công!' : 'Google Calendar Connected!',
@@ -1470,7 +1532,6 @@ export default function App() {
       } catch {}
 
       if (!hasExistingEvents) {
-        accountStorage.setItem('gcal_events', JSON.stringify([]), authedUser.uid);
         setEvents([]);
       }
 
@@ -1581,14 +1642,19 @@ export default function App() {
         knownCloudIds,
         pendingDeletedIds: getGoogleSyncPendingDeletes(user.uid),
       });
-      if (reconciled.eventsToUpload.length > 0) {
-        await batchUploadEvents(firestoreUid, reconciled.eventsToUpload);
-      }
       accountStorage.setItem(
         'gcal_cloud_event_ids',
-        JSON.stringify(reconciled.nextKnownCloudIds),
+        JSON.stringify(reconciled.confirmedCloudIds),
         user.uid
       );
+      if (reconciled.eventsToUpload.length > 0) {
+        await batchUploadEvents(firestoreUid, reconciled.eventsToUpload);
+        accountStorage.setItem(
+          'gcal_cloud_event_ids',
+          JSON.stringify(reconciled.nextKnownCloudIds),
+          user.uid
+        );
+      }
       setEvents(reconciled.mergedEvents);
 
       const localProdTs = Number(accountStorage.getItem('gcal_prod_cloud_ts', user.uid) || '0');
@@ -3013,19 +3079,32 @@ export default function App() {
             categories={categories}
             onImportEvents={(imported) => {
               setEvents((prev) => {
-                const cleaned = prev.filter((e) => !e.id.startsWith('ev-'));
+                const cleaned = prev.filter((e) => !isDemoEventId(e.id));
                 const map = new Map(cleaned.map((e) => [e.id, e]));
                 for (const item of imported) {
                   map.set(item.id, item);
                 }
                 const deduped = deduplicateEvents(Array.from(map.values()));
                 try {
-                  accountStorage.setItem('gcal_events', JSON.stringify(deduped));
+                  accountStorage.setItem('gcal_events', JSON.stringify(deduped), user?.uid);
                 } catch {}
                 return deduped;
               });
               setLastSyncedTime(new Date().toLocaleTimeString(lang === 'vi' ? 'vi-VN' : 'en-US'));
               setSyncState('synced');
+            }}
+            onRefreshUserFromSession={() => {
+              const verified = verifyZenoxSession();
+              if (verified) setUser(verified);
+            }}
+            onScanRecoverableBuckets={() => scanRecoverableAccountBuckets(user?.uid)}
+            onRecoverAccountBucket={(sourceUid: string) => {
+              const targetUid = user?.uid || 'zenox_guest';
+              const res = mergeBucketNonDestructively(sourceUid, targetUid);
+              setEvents(res.mergedEvents);
+              setSyncState('synced');
+              setLastSyncedTime(new Date().toLocaleTimeString(lang === 'vi' ? 'vi-VN' : 'en-US'));
+              return res;
             }}
             syncState={syncState}
             lastSyncedTime={lastSyncedTime}

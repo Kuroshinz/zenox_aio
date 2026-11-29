@@ -834,7 +834,7 @@ export async function completeGoogleRedirectLogin(): Promise<{
   }
 }
 
-function finalizeGoogleVaultUser(
+export function finalizeGoogleVaultUser(
   appUser: { uid: string; email: string | null; displayName: string | null; photoURL: string | null },
   accessToken: string | null,
   firebaseUid?: string

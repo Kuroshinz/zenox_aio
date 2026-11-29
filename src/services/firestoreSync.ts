@@ -69,6 +69,7 @@ export function mergeCloudAndLocalEvents(params: {
   mergedEvents: CalendarEvent[];
   eventsToUpload: CalendarEvent[];
   nextKnownCloudIds: string[];
+  confirmedCloudIds: string[];
 } {
   const knownSet = new Set(params.knownCloudIds || []);
   const pendingDeletedSet = new Set(params.pendingDeletedIds || []);
@@ -115,12 +116,13 @@ export function mergeCloudAndLocalEvents(params: {
     }
   }
 
-  const nextKnownCloudIds = params.remoteEvents.map((e) => e.id).filter(Boolean);
+  const confirmedCloudIds = params.remoteEvents.map((e) => e.id).filter(Boolean);
+  const nextKnownCloudIds = [...confirmedCloudIds];
   for (const up of eventsToUpload) {
     if (!nextKnownCloudIds.includes(up.id)) nextKnownCloudIds.push(up.id);
   }
 
-  return { mergedEvents, eventsToUpload, nextKnownCloudIds };
+  return { mergedEvents, eventsToUpload, nextKnownCloudIds, confirmedCloudIds };
 }
 
 /**
@@ -443,6 +445,10 @@ export async function hydrateLocalAccountFromFirestore(
       targetUid
     );
     hydratedEvents = remote.events.length;
+  }
+
+  if ((hydratedProductivity || hydratedEvents > 0) && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('zenox-storage-hydrated', { detail: { uid: targetUid } }));
   }
 
   return { hydratedProductivity, hydratedEvents, hasBiometrics };

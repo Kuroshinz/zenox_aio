@@ -21,6 +21,7 @@ import {
   registerZenoxAccount,
   loginWithGoogleAccount,
   completeGoogleRedirectLogin,
+  getAccountSyncConsent,
   setAccountSyncConsent,
   requestPasswordReset,
   resetLocalAccountPassword,
@@ -252,9 +253,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   };
 
   const ensureCleanEmptyCalendar = (uid: string, email?: string | null) => {
-    setAccountSyncConsent(uid, email, 'declined');
-    if (accountStorage.getItem('gcal_events', uid) === null) {
-      accountStorage.setItem('gcal_events', JSON.stringify([]), uid);
+    if (getAccountSyncConsent(uid, email) === null) {
+      setAccountSyncConsent(uid, email, 'declined');
     }
   };
 

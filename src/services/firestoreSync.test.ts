@@ -187,3 +187,23 @@ test('encodeSyncBundleToken and decodeSyncBundleToken roundtrip Unicode Vietname
   assert.equal(decoded?.productivity.tasks[0].title, 'Tập ngực + Vai');
   assert.ok(formatCloudSyncErrorMessage(new Error('Permission denied on the service.')).includes('403'));
 });
+
+test('mergeCloudAndLocalEvents keeps unconfirmed uploads out of confirmedCloudIds so failed uploads never wipe locals', () => {
+  const localEv = makeEvent({ id: 'usr-local-1', title: 'Local Important Event', updatedAt: 5000 });
+  const firstSync = mergeCloudAndLocalEvents({
+    remoteEvents: [],
+    localEvents: [localEv],
+    knownCloudIds: [],
+  });
+  assert.deepEqual(firstSync.confirmedCloudIds, []);
+  assert.deepEqual(firstSync.eventsToUpload.map((e) => e.id), ['usr-local-1']);
+
+  // Simulate upload failure: caller only persists `confirmedCloudIds` ([]), so next empty remote
+  // snapshot must still preserve `localEv`.
+  const secondSync = mergeCloudAndLocalEvents({
+    remoteEvents: [],
+    localEvents: [localEv],
+    knownCloudIds: firstSync.confirmedCloudIds,
+  });
+  assert.deepEqual(secondSync.mergedEvents.map((e) => e.id), ['usr-local-1']);
+});

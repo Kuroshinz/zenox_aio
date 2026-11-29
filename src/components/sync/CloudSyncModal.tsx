@@ -5,10 +5,16 @@ import {
   AppUser,
   clearCustomFirebaseConfig,
   getActiveFirebaseProjectInfo,
+  getStoredAccessTokenSync,
   saveCustomFirebaseConfig,
 } from '../../services/auth';
+import type { RecoverableAccountBucket } from '../../services/accountStorage';
 import { executeRealGoogleSync } from '../../services/realGoogleAuth';
-import { establishZenoxSession, loginWithGoogleAccount } from '../../services/zenoxAuth';
+import {
+  establishZenoxSession,
+  finalizeGoogleVaultUser,
+  loginWithGoogleAccount,
+} from '../../services/zenoxAuth';
 import { playSuccessSound } from '../../utils/sound';
 import { notifySuccess } from '../../utils/notify';
 import {
@@ -53,6 +59,14 @@ interface CloudSyncModalProps {
     tasksCount: number;
     workoutsCount: number;
   }>;
+  onRefreshUserFromSession?: () => void;
+  onScanRecoverableBuckets?: () => RecoverableAccountBucket[];
+  onRecoverAccountBucket?: (sourceUid: string) => {
+    addedOrUpdatedEvents: number;
+    tasksCount: number;
+    bodyPointsCount: number;
+    workoutsCount: number;
+  };
 }
 
 export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
@@ -73,6 +87,9 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
   onSyncCloudNow,
   onExportSyncBundle,
   onImportSyncBundle,
+  onRefreshUserFromSession,
+  onScanRecoverableBuckets,
+  onRecoverAccountBucket,
 }) => {
   const [customClientId, setCustomClientId] = useState('');
   const [manualToken, setManualToken] = useState('');
@@ -85,6 +102,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
   const [showFirebaseConfigPanel, setShowFirebaseConfigPanel] = useState(false);
   const [customFirebaseJsonInput, setCustomFirebaseJsonInput] = useState('');
   const [activeTab, setActiveTab] = useState<'sync' | 'transfer'>('sync');
+  const [recoverableBuckets, setRecoverableBuckets] = useState<RecoverableAccountBucket[]>([]);
 
   const firebaseInfo = getActiveFirebaseProjectInfo();
 
@@ -95,8 +113,9 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
       setActiveTab('sync');
       const savedClientId = localStorage.getItem('gcal_custom_client_id') || '';
       setCustomClientId(savedClientId);
+      setRecoverableBuckets(onScanRecoverableBuckets ? onScanRecoverableBuckets() : []);
     }
-  }, [isOpen]);
+  }, [isOpen, onScanRecoverableBuckets]);
 
   if (!isOpen) return null;
 
@@ -148,12 +167,12 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
       let resUser: AppUser | null = null;
       let resEvents: CalendarEvent[] = [];
 
-      // 1. If user didn't enter a custom client ID, attempt Firebase OAuth popup first (which routes via authDomain)
+      // 1. If user didn't enter a custom client ID, attempt Firebase OAuth popup WITH Calendar scopes
       let handled = false;
       if (!activeClientId) {
         try {
           const { googleSignIn } = await import('../../services/auth');
-          const fbRes = await googleSignIn();
+          const fbRes = await googleSignIn(true);
           if (fbRes?.user?.email && fbRes.accessToken) {
             resUser = fbRes.user;
             const { fetchGoogleCalendarEvents } = await import('../../services/googleCalendarSync');
@@ -180,11 +199,11 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
           resUser.uid && !resUser.uid.startsWith('google-') ? resUser.uid : undefined;
         let resolvedFbUid = fbUid;
         try {
-          const { auth, getStoredAccessTokenSync, signInWithGoogleTokensInFirebase } = await import(
+          const { auth, getStoredAccessTokenSync: getTok, signInWithGoogleTokensInFirebase } = await import(
             '../../services/auth'
           );
           if (!auth.currentUser) {
-            const token = getStoredAccessTokenSync();
+            const token = getTok();
             if (token) {
               const fbRes = await signInWithGoogleTokensInFirebase(null, token);
               resolvedFbUid = fbRes.uid;
@@ -194,13 +213,21 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
           }
         } catch {}
 
-        establishZenoxSession(
-          {
-            ...resUser,
-            firebaseUid: resolvedFbUid,
-          },
-          'google'
+        const finalized = finalizeGoogleVaultUser(
+          resUser,
+          getStoredAccessTokenSync() || null,
+          resolvedFbUid
         );
+        if (!finalized.success) {
+          establishZenoxSession(
+            {
+              ...resUser,
+              firebaseUid: resolvedFbUid,
+            },
+            'google'
+          );
+        }
+        onRefreshUserFromSession?.();
         playSuccessSound();
         notifySuccess(
           lang === 'vi' ? 'Đã kết nối Google Calendar!' : 'Google Calendar Connected!',
@@ -498,6 +525,23 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                     </div>
                   )}
 
+                  {recoverableBuckets.length > 0 && (
+                    <div className="p-3 rounded-2xl bg-sky-50 dark:bg-sky-950/35 border border-sky-200 dark:border-sky-800/60 flex items-center justify-between gap-3">
+                      <p className="text-[11px] text-sky-900 dark:text-sky-200 font-medium">
+                        {lang === 'vi'
+                          ? `Tìm thấy ${recoverableBuckets.length} kho dữ liệu khác trên máy này (không tự xóa).`
+                          : `Found ${recoverableBuckets.length} other local data namespace(s) on this device.`}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('transfer')}
+                        className="shrink-0 px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold cursor-pointer"
+                      >
+                        {lang === 'vi' ? 'Kiểm tra / Khôi phục' : 'Inspect & Recover'}
+                      </button>
+                    </div>
+                  )}
+
                   {lastSyncedTime && (
                     <p className="text-center text-xs text-slate-500 dark:text-slate-400">
                       {lang === 'vi' ? `Lần đồng bộ gần nhất: ${lastSyncedTime}` : `Last synced: ${lastSyncedTime}`}
@@ -707,6 +751,74 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                               }}
                             />
                           </label>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Non-destructive local storage recovery across UID prefixes */}
+                  {onRecoverAccountBucket && (
+                    <div className="p-3.5 rounded-2xl bg-sky-50/70 dark:bg-sky-950/25 border border-sky-200 dark:border-sky-800/50 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-bold text-slate-900 dark:text-white">
+                          {lang === 'vi'
+                            ? 'Kiểm tra & Khôi phục dữ liệu cũ trên máy (Không xóa bản gốc)'
+                            : 'Inspect & Recover Local Data (Non-Destructive)'}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRecoverableBuckets(onScanRecoverableBuckets ? onScanRecoverableBuckets() : [])
+                          }
+                          className="text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
+                        >
+                          {lang === 'vi' ? 'Quét lại' : 'Rescan'}
+                        </button>
+                      </div>
+                      {recoverableBuckets.length === 0 ? (
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {lang === 'vi'
+                            ? 'Không có kho dữ liệu ẩn hoặc UID khác nằm ngoài tài khoản hiện tại trên trình duyệt/máy này.'
+                            : 'No stranded local namespaces found on this device.'}
+                        </p>
+                      ) : (
+                        <div className="space-y-2 max-h-48 overflow-y-auto">
+                          {recoverableBuckets.map((b) => (
+                            <div
+                              key={b.sourceUid}
+                              className="p-2.5 rounded-xl bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2"
+                            >
+                              <div className="min-w-0">
+                                <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                                  {b.label}
+                                </p>
+                                <p className="text-[10px] font-mono text-slate-500 dark:text-slate-400 truncate">
+                                  {b.email ? `${b.email} · ` : ''}
+                                  {b.sourceUid}
+                                </p>
+                                <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
+                                  {lang === 'vi'
+                                    ? `${b.eventsCount} lịch · ${b.tasksCount} việc · ${b.transactionsCount} giao dịch · ${b.bodyPointsCount} InBody · ${b.workoutsCount} buổi tập`
+                                    : `${b.eventsCount} events · ${b.tasksCount} tasks · ${b.transactionsCount} tx · ${b.bodyPointsCount} InBody`}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const res = onRecoverAccountBucket(b.sourceUid);
+                                  playSuccessSound();
+                                  setSuccessMsg(
+                                    lang === 'vi'
+                                      ? `Đã gộp an toàn từ "${b.label}" (${res.addedOrUpdatedEvents} lịch, ${res.tasksCount} việc, ${res.bodyPointsCount} InBody) mà không xóa bản gốc!`
+                                      : `Safely merged from "${b.label}" without deleting original!`
+                                  );
+                                }}
+                                className="shrink-0 px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold cursor-pointer"
+                              >
+                                {lang === 'vi' ? 'Gộp vào' : 'Recover'}
+                              </button>
+                            </div>
+                          ))}
                         </div>
                       )}
                     </div>

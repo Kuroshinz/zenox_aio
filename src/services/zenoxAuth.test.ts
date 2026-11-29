@@ -44,7 +44,12 @@ import {
   issueRecoveryCodeForActiveAccount,
   sha256HexFallback,
 } from './zenoxAuth';
-import { accountStorage } from './accountStorage';
+import {
+  accountStorage,
+  findSiblingUidWithData,
+  mergeBucketNonDestructively,
+  scanRecoverableAccountBuckets,
+} from './accountStorage';
 
 beforeEach(() => {
   memLocal.clear();
@@ -344,4 +349,49 @@ test('legacy local account without recoveryCodeHash recovers via registered name
   const issued = await issueRecoveryCodeForActiveAccount('legacy@zenox.local');
   assert.equal(issued.success, true);
   assert.ok(issued.recoveryCode?.startsWith('ZNX-'));
+});
+
+test('non-destructive recovery merges sibling fbUid namespace without deleting any source keys', () => {
+  const legacyEvents = [
+    {
+      id: 'ev-1732800000000-real',
+      title: 'Họp Google Calendar thật',
+      startDate: '2026-11-29',
+      endDate: '2026-11-29',
+      startTime: '09:00',
+      endTime: '10:00',
+      allDay: false,
+      calendarId: 'work',
+      color: '#e11d48',
+      type: 'event',
+    },
+  ];
+  const fbUid = 'fb-uid-12345';
+  const googleUid = `google-${fbUid}`;
+
+  accountStorage.setItem('gcal_events', JSON.stringify(legacyEvents), fbUid);
+  accountStorage.setItem(
+    'gcal_prod_tasks',
+    JSON.stringify([{ id: 't-1', title: 'Việc cũ', status: 'todo', createdAt: 1000 }]),
+    fbUid
+  );
+
+  const buckets = scanRecoverableAccountBuckets(googleUid);
+  assert.equal(buckets.length, 1);
+  assert.equal(buckets[0].sourceUid, fbUid);
+  assert.equal(buckets[0].eventsCount, 1);
+  assert.equal(buckets[0].tasksCount, 1);
+
+  const sibling = findSiblingUidWithData(googleUid, 'nghuyenthiennhannghuyen@gmail.com', fbUid);
+  assert.ok(sibling);
+  assert.equal(sibling?.sourceUid, fbUid);
+
+  const merged = mergeBucketNonDestructively(fbUid, googleUid);
+  assert.equal(merged.mergedEvents.length, 1);
+  assert.equal(merged.tasksCount, 1);
+
+  // Original source bucket MUST remain completely untouched (zero deletion)
+  assert.ok(accountStorage.getItem('gcal_events', fbUid)?.includes('Họp Google Calendar thật'));
+  assert.ok(accountStorage.getItem('gcal_prod_tasks', fbUid)?.includes('Việc cũ'));
+  assert.ok(accountStorage.getItem('gcal_events', googleUid)?.includes('Họp Google Calendar thật'));
 });
