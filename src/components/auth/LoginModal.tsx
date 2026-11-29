@@ -395,7 +395,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
           ? 'Cửa sổ Google không phản hồi trên thiết bị này. Hãy bấm thử lại, mở trên Safari thường, hoặc dùng Email & Mật khẩu bên dưới.'
           : 'Google sign-in did not respond on this device. Please retry, use Safari, or sign in with Email & Password below.'
       );
-    }, 30000);
+    }, isNativeIosApp ? 120000 : 30000);
 
     try {
       const normalizedOrigin = isNativeIosApp ? setWebAuthOrigin(webRelayOriginInput) || undefined : undefined;

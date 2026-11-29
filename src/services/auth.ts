@@ -1,6 +1,8 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import {
   getAuth,
+  initializeAuth,
+  browserLocalPersistence,
   signInWithPopup,
   signInWithRedirect,
   getRedirectResult,
@@ -25,8 +27,27 @@ const envConfig = {
   appId: (import.meta.env?.VITE_FIREBASE_APP_ID as string | undefined) || firebaseConfigJson.appId,
 };
 
+function isCapacitorNativeRuntime(): boolean {
+  if (typeof window === 'undefined') return false;
+  const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  return Boolean(cap?.isNativePlatform?.() || window.location.protocol === 'capacitor:');
+}
+
 const app = getApps().length > 0 ? getApp() : initializeApp(envConfig);
-export const auth = getAuth(app);
+// On Capacitor iOS WKWebView, indexedDBLocalPersistence frequently deadlocks after
+// returning from ASWebAuthenticationSession; browserLocalPersistence avoids the hang cleanly.
+export const auth = (() => {
+  if (isCapacitorNativeRuntime()) {
+    try {
+      return initializeAuth(app, {
+        persistence: browserLocalPersistence,
+      });
+    } catch {
+      return getAuth(app);
+    }
+  }
+  return getAuth(app);
+})();
 
 // Keep initial sign-in strictly to standard identity scopes (openid/email/profile) so Google
 // does not block login with unverified-app warnings. Calendar scopes are requested on Calendar Sync.

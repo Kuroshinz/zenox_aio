@@ -243,24 +243,68 @@ export async function signInWithGoogleViaNativeAppRelay(options?: {
       return { success: false, error: parsed.error || 'Đăng nhập Google thất bại.' };
     }
 
+    // Give iOS WKWebView a brief beat to thaw network sockets after ASWebAuthenticationSession closes.
+    await new Promise((resolve) => window.setTimeout(resolve, 250));
+
     const { signInWithGoogleTokensInFirebase } = await import('./auth');
-    const fbUser = await Promise.race([
-      signInWithGoogleTokensInFirebase(
-        parsed.payload.idToken || null,
-        parsed.payload.accessToken || null
-      ),
-      new Promise<never>((_, reject) =>
-        window.setTimeout(
-          () =>
-            reject(
-              new Error(
-                'Xác thực Firebase quá thời gian chờ sau khi quay lại từ Safari. Vui lòng thử lại hoặc kiểm tra mạng.'
-              )
-            ),
-          15000
-        )
-      ),
-    ]);
+    const attemptFirebaseSignIn = () =>
+      Promise.race([
+        signInWithGoogleTokensInFirebase(
+          parsed.payload!.idToken || null,
+          parsed.payload!.accessToken || null
+        ),
+        new Promise<never>((_, reject) =>
+          window.setTimeout(() => reject(new Error('FIREBASE_TOKEN_TIMEOUT')), 10000)
+        ),
+      ]);
+
+    let fbUser: {
+      uid: string;
+      email: string | null;
+      displayName: string | null;
+      photoURL: string | null;
+    } | null = null;
+
+    try {
+      fbUser = await attemptFirebaseSignIn();
+    } catch {
+      await new Promise((resolve) => window.setTimeout(resolve, 450));
+      try {
+        fbUser = await attemptFirebaseSignIn();
+      } catch (retryErr: any) {
+        // If Firebase network stalled temporarily right after Safari resume but Google + Relay
+        // already verified email & UID, allow immediate entry and finish Firebase link in background.
+        if (parsed.payload.email && parsed.payload.uid) {
+          if (typeof sessionStorage !== 'undefined') {
+            try {
+              sessionStorage.setItem(
+                'zenox_pending_fb_google_cred',
+                JSON.stringify({
+                  idToken: parsed.payload.idToken || null,
+                  accessToken: parsed.payload.accessToken || null,
+                })
+              );
+            } catch {}
+          }
+          return {
+            success: true,
+            user: {
+              uid: parsed.payload.uid,
+              email: parsed.payload.email,
+              displayName: parsed.payload.displayName || null,
+              photoURL: parsed.payload.photoURL,
+            },
+            accessToken: parsed.payload.accessToken || '',
+            firebaseUid: parsed.payload.uid,
+          };
+        }
+        throw new Error(
+          retryErr?.message && retryErr.message !== 'FIREBASE_TOKEN_TIMEOUT'
+            ? retryErr.message
+            : 'Xác thực Firebase quá thời gian chờ sau khi quay lại từ Safari. Vui lòng thử lại hoặc kiểm tra mạng.'
+        );
+      }
+    }
 
     return {
       success: true,

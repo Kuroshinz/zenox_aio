@@ -778,6 +778,27 @@ export default function App() {
       setFirebaseAuthUser(fbUser);
     });
 
+    // If native iOS Google relay handed off credentials while socket was waking up, complete Firebase link quietly.
+    if (typeof sessionStorage !== 'undefined') {
+      const pendingCredRaw = sessionStorage.getItem('zenox_pending_fb_google_cred');
+      if (pendingCredRaw && !auth.currentUser) {
+        sessionStorage.removeItem('zenox_pending_fb_google_cred');
+        try {
+          const parsedCred = JSON.parse(pendingCredRaw) as {
+            idToken?: string | null;
+            accessToken?: string | null;
+          };
+          if (parsedCred.idToken || parsedCred.accessToken) {
+            import('./services/auth')
+              .then(({ signInWithGoogleTokensInFirebase }) =>
+                signInWithGoogleTokensInFirebase(parsedCred.idToken, parsedCred.accessToken)
+              )
+              .catch(() => undefined);
+          }
+        } catch {}
+      }
+    }
+
     const verified = verifyZenoxSession();
     if (verified) {
       setUser(verified);

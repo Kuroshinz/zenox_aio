@@ -1,5 +1,6 @@
 import {
   getFirestore,
+  initializeFirestore,
   collection,
   doc,
   getDoc,
@@ -17,7 +18,23 @@ import { isDemoEventId } from '../utils/calendarUtils';
 let cachedDb: ReturnType<typeof getFirestore> | null = null;
 function getDb() {
   if (!cachedDb) {
-    cachedDb = getFirestore(auth.app);
+    const isNative =
+      typeof window !== 'undefined' &&
+      Boolean(
+        (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.() ||
+          window.location.protocol === 'capacitor:'
+      );
+    if (isNative) {
+      try {
+        cachedDb = initializeFirestore(auth.app, {
+          experimentalAutoDetectLongPolling: true,
+        });
+      } catch {
+        cachedDb = getFirestore(auth.app);
+      }
+    } else {
+      cachedDb = getFirestore(auth.app);
+    }
   }
   return cachedDb;
 }
