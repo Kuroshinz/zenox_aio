@@ -143,7 +143,12 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     clearHandshakeTimers();
 
     let cancelled = false;
-    if (isOpen) {
+    const hasPendingRedirect =
+      !isNativeIosApp &&
+      typeof sessionStorage !== 'undefined' &&
+      sessionStorage.getItem('zenox_google_redirect_pending') === '1';
+
+    if (isOpen && hasPendingRedirect) {
       setIsSubmittingGoogle(true);
       completeGoogleRedirectLogin()
         .then((res) => {
@@ -163,7 +168,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
       cancelled = true;
       clearHandshakeTimers();
     };
-  }, [isOpen, initialMode]);
+  }, [isOpen, initialMode, isNativeIosApp]);
 
   if (!isOpen) return null;
 
@@ -363,14 +368,39 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     startCinematicAuthHandshake(pendingUser, false);
   };
 
+  const googleAttemptRef = useRef(0);
+
+  const handleCancelGoogleSignIn = () => {
+    googleAttemptRef.current += 1;
+    setIsSubmittingGoogle(false);
+    setErrorMessage(
+      lang === 'vi'
+        ? 'Đã hủy thao tác đăng nhập Google. Bạn có thể thử lại hoặc đăng nhập bằng Email & Mật khẩu bên dưới.'
+        : 'Google sign-in cancelled. You can retry or sign in with Email & Password below.'
+    );
+  };
+
   const handleGoogleSignInClick = async (explicitClientId?: string) => {
     if (isAnySubmitting) return;
     setErrorMessage(null);
     setIsSubmittingGoogle(true);
+    const attemptId = ++googleAttemptRef.current;
+
+    const failsafeTimer = window.setTimeout(() => {
+      if (googleAttemptRef.current !== attemptId) return;
+      googleAttemptRef.current += 1;
+      setIsSubmittingGoogle(false);
+      setErrorMessage(
+        lang === 'vi'
+          ? 'Cửa sổ Google không phản hồi trên thiết bị này. Hãy bấm thử lại, mở trên Safari thường, hoặc dùng Email & Mật khẩu bên dưới.'
+          : 'Google sign-in did not respond on this device. Please retry, use Safari, or sign in with Email & Password below.'
+      );
+    }, 30000);
 
     try {
       const normalizedOrigin = isNativeIosApp ? setWebAuthOrigin(webRelayOriginInput) || undefined : undefined;
       const res = await loginWithGoogleAccount(explicitClientId, normalizedOrigin);
+      if (googleAttemptRef.current !== attemptId) return;
       if (res.redirecting) {
         return;
       }
@@ -380,9 +410,13 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         setErrorMessage(res.error || (lang === 'vi' ? 'Đăng nhập Google thất bại.' : 'Google login failed.'));
       }
     } catch (err: any) {
+      if (googleAttemptRef.current !== attemptId) return;
       setErrorMessage(err?.message || (lang === 'vi' ? 'Lỗi kết nối xác thực Google.' : 'Google authentication error.'));
     } finally {
-      setIsSubmittingGoogle(false);
+      window.clearTimeout(failsafeTimer);
+      if (googleAttemptRef.current === attemptId) {
+        setIsSubmittingGoogle(false);
+      }
     }
   };
 
@@ -948,6 +982,17 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                             : 'Sign In with Google Account'}
                       </span>
                     </button>
+                    {isSubmittingGoogle && (
+                      <div className="mt-2 flex items-center justify-center">
+                        <button
+                          type="button"
+                          onClick={handleCancelGoogleSignIn}
+                          className="text-[11px] font-medium text-rose-400 hover:text-rose-300 underline underline-offset-2 cursor-pointer"
+                        >
+                          {lang === 'vi' ? 'Hủy / Đặt lại nút Google' : 'Cancel Google sign-in'}
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   <div className="relative py-1">

@@ -206,6 +206,21 @@ export async function signInWithGoogleViaNativeAppRelay(options?: {
   firebaseUid?: string;
 }> {
   try {
+    const bridgeReady = await Promise.race([
+      ZenoxNativeAuth.isAvailable()
+        .then((r) => Boolean(r?.available))
+        .catch(() => false),
+      new Promise<boolean>((resolve) => window.setTimeout(() => resolve(false), 2500)),
+    ]);
+
+    if (!bridgeReady) {
+      return {
+        success: false,
+        error:
+          'Plugin Google Safari trên bản App iOS này chưa sẵn sàng hoặc đang là bản .ipa cũ. Hãy cài file .ipa mới nhất hoặc đăng nhập bằng Email & Mật khẩu (vẫn đồng bộ Cloud với Web).',
+      };
+    }
+
     const activeOrigin = options?.webOrigin
       ? setWebAuthOrigin(options.webOrigin) || getWebAuthOrigin()
       : getWebAuthOrigin();

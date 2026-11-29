@@ -12,6 +12,17 @@ import {
   getDefaultGoogleSyncWindow,
   getGoogleSyncPendingDeletes,
 } from './googleCalendarSync';
+import {
+  auth,
+  getStoredAccessTokenSync,
+  googleSignIn,
+  googleSignInRedirect,
+  loginWithFirebaseEmail,
+  registerWithFirebaseEmail,
+  resolveGoogleRedirectResult,
+  sendFirebasePasswordReset,
+  signInWithGoogleTokensInFirebase,
+} from './auth';
 
 export interface ZenoxAccount {
   id: string;
@@ -277,7 +288,6 @@ export async function registerZenoxAccount(
   let firebaseUid: string | undefined;
   if (typeof window !== 'undefined') {
     try {
-      const { registerWithFirebaseEmail } = await import('./auth');
       const fbUser = await registerWithFirebaseEmail(cleanName, cleanEmail, password);
       firebaseUid = fbUser.uid;
     } catch (fbErr: any) {
@@ -358,7 +368,6 @@ export async function loginZenoxAccount(
 
   if (typeof window !== 'undefined') {
     try {
-      const { loginWithFirebaseEmail } = await import('./auth');
       const fbUser = await loginWithFirebaseEmail(cleanEmail, password);
       firebaseUid = fbUser.uid;
       const freshSalt = generateRandomSalt();
@@ -493,7 +502,6 @@ export async function requestPasswordReset(email: string): Promise<PasswordReset
 
   if (typeof window !== 'undefined') {
     try {
-      const { sendFirebasePasswordReset } = await import('./auth');
       await sendFirebasePasswordReset(cleanEmail);
       return {
         success: true,
@@ -765,44 +773,59 @@ export async function completeGoogleRedirectLogin(): Promise<{
   user?: ZenoxUser;
   error?: string;
 }> {
+  if (typeof window === 'undefined') return { success: false };
+
+  const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  const isNative = Boolean(cap?.isNativePlatform?.() || window.location.protocol === 'capacitor:');
+  if (isNative) {
+    return { success: false };
+  }
+
+  const pendingRedirect =
+    typeof sessionStorage !== 'undefined' &&
+    sessionStorage.getItem('zenox_google_redirect_pending') === '1';
+
+  if (!pendingRedirect) {
+    return { success: false };
+  }
+
   try {
-    const { auth, resolveGoogleRedirectResult, getStoredAccessTokenSync } = await import('./auth');
-    try {
-      await auth.authStateReady();
-    } catch {}
-    const res = await resolveGoogleRedirectResult();
+    await Promise.race([
+      auth.authStateReady().catch(() => undefined),
+      new Promise<void>((resolve) => window.setTimeout(resolve, 2500)),
+    ]);
+
+    const res = await Promise.race([
+      resolveGoogleRedirectResult(),
+      new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 2500)),
+    ]);
+
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.removeItem('zenox_google_redirect_pending');
+    }
+
     if (res?.user?.email) {
-      if (typeof sessionStorage !== 'undefined') {
-        sessionStorage.removeItem('zenox_google_redirect_pending');
-      }
       return finalizeGoogleVaultUser(res.user, res.accessToken, res.user.uid);
     }
 
-    const pendingRedirect =
-      typeof sessionStorage !== 'undefined' &&
-      sessionStorage.getItem('zenox_google_redirect_pending') === '1';
-    if (pendingRedirect) {
-      sessionStorage.removeItem('zenox_google_redirect_pending');
-      if (auth.currentUser?.email) {
-        return finalizeGoogleVaultUser(
-          {
-            uid: auth.currentUser.uid,
-            email: auth.currentUser.email,
-            displayName: auth.currentUser.displayName,
-            photoURL: auth.currentUser.photoURL,
-          },
-          getStoredAccessTokenSync() || null,
-          auth.currentUser.uid
-        );
-      }
-      return {
-        success: false,
-        error:
-          'Trên iPhone mở từ Màn hình chính (PWA), Safari chưa chuyển được phiên Google về ứng dụng. Hãy mở bằng trình duyệt Safari thường, dùng file .ipa mới, hoặc đăng nhập bằng Email để đồng bộ Cloud.',
-      };
+    if (auth.currentUser?.email) {
+      return finalizeGoogleVaultUser(
+        {
+          uid: auth.currentUser.uid,
+          email: auth.currentUser.email,
+          displayName: auth.currentUser.displayName,
+          photoURL: auth.currentUser.photoURL,
+        },
+        getStoredAccessTokenSync() || null,
+        auth.currentUser.uid
+      );
     }
 
-    return { success: false };
+    return {
+      success: false,
+      error:
+        'Không nhận được phiên đăng nhập Google sau khi chuyển hướng. Hãy thử lại bằng Safari thường hoặc dùng Email/Mật khẩu để đồng bộ Cloud.',
+    };
   } catch (err: any) {
     if (typeof sessionStorage !== 'undefined') {
       sessionStorage.removeItem('zenox_google_redirect_pending');
@@ -913,6 +936,18 @@ export async function loginWithGoogleAccount(
           error: `Google OAuth không hỗ trợ địa chỉ IP mạng LAN (${host}). Hãy đăng nhập/đăng ký bằng Email bên dưới hoặc truy cập qua HTTPS.`,
         };
       }
+
+      const isStandalonePwa =
+        (window.navigator as Navigator & { standalone?: boolean }).standalone === true ||
+        window.matchMedia?.('(display-mode: standalone)').matches;
+      const isIosUa = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+      if (isStandalonePwa && isIosUa) {
+        return {
+          success: false,
+          error:
+            'Chế độ "Thêm vào Màn hình chính" (PWA) trên iPhone bị Apple chặn popup & chuyển hướng Google OAuth. Vui lòng mở https://zenoxyz.vercel.app bằng trình duyệt Safari, cài file .ipa mới, hoặc đăng nhập bằng Email & Mật khẩu bên dưới (tự đồng bộ Cloud 2 chiều).',
+        };
+      }
     }
 
     let appUser: { uid: string; email: string | null; displayName: string | null; photoURL: string | null } | null = null;
@@ -932,7 +967,6 @@ export async function loginWithGoogleAccount(
       if (gisRes?.user?.email) {
         let linkedFbUid: string | undefined;
         try {
-          const { signInWithGoogleTokensInFirebase } = await import('./auth');
           const fbRes = await signInWithGoogleTokensInFirebase(null, gisRes.accessToken);
           linkedFbUid = fbRes.uid;
         } catch {}
@@ -940,9 +974,8 @@ export async function loginWithGoogleAccount(
       }
     }
 
-    // 1. Launch real official Google OAuth popup via Firebase Auth
+    // 1. Launch real official Google OAuth popup synchronously from the user gesture (no dynamic import await!)
     try {
-      const { googleSignIn } = await import('./auth');
       const res = await googleSignIn();
       if (res?.user?.email) {
         appUser = res.user;
@@ -970,36 +1003,20 @@ export async function loginWithGoogleAccount(
         fbErr?.code === 'auth/popup-blocked' ||
         fbErr?.code === 'auth/operation-not-supported-in-this-environment'
       ) {
-        const isStandalonePwa =
-          typeof window !== 'undefined' &&
-          Boolean(
-            (window.navigator as Navigator & { standalone?: boolean }).standalone === true ||
-              window.matchMedia?.('(display-mode: standalone)').matches
-          );
-        const isIosUa =
-          typeof navigator !== 'undefined' &&
-          /iPhone|iPad|iPod/i.test(navigator.userAgent);
-
-        if (isStandalonePwa && isIosUa) {
-          // On iOS Home-Screen PWA, redirect navigates in SFSafariViewController without returning to standalone webview;
-          // fall through cleanly to GIS or show explicit guidance instead of hanging.
-        } else {
-          try {
-            if (typeof sessionStorage !== 'undefined') {
-              sessionStorage.setItem('zenox_google_redirect_pending', '1');
-            }
-            const { googleSignInRedirect } = await import('./auth');
-            await googleSignInRedirect();
-            return { success: false, redirecting: true };
-          } catch (redirErr: any) {
-            if (typeof sessionStorage !== 'undefined') {
-              sessionStorage.removeItem('zenox_google_redirect_pending');
-            }
-            return {
-              success: false,
-              error: redirErr?.message || 'Trình duyệt đang chặn pop-up Google. Vui lòng thử lại hoặc dùng Email.',
-            };
+        try {
+          if (typeof sessionStorage !== 'undefined') {
+            sessionStorage.setItem('zenox_google_redirect_pending', '1');
           }
+          await googleSignInRedirect();
+          return { success: false, redirecting: true };
+        } catch (redirErr: any) {
+          if (typeof sessionStorage !== 'undefined') {
+            sessionStorage.removeItem('zenox_google_redirect_pending');
+          }
+          return {
+            success: false,
+            error: redirErr?.message || 'Trình duyệt đang chặn pop-up Google. Vui lòng thử lại hoặc dùng Email.',
+          };
         }
       }
 
@@ -1011,7 +1028,6 @@ export async function loginWithGoogleAccount(
           appUser = gisRes.user;
           accessToken = gisRes.accessToken;
           try {
-            const { signInWithGoogleTokensInFirebase } = await import('./auth');
             const fbRes = await signInWithGoogleTokensInFirebase(null, gisRes.accessToken);
             firebaseUid = fbRes.uid;
           } catch {}
