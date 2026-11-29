@@ -749,6 +749,32 @@ export default function App() {
     );
   }, [selectedEventForDetail, user, getFirestoreSyncUid, productivity.deleteTask, events, isLiveSyncEnabled, lang]);
 
+  const handleResetCalendarFromScratch = useCallback(() => {
+    const previousEvents = events;
+    setEvents([]);
+    setSelectedEventForDetail(null);
+    try {
+      accountStorage.setItem('gcal_events', '[]');
+    } catch {}
+
+    const firestoreUid = getFirestoreSyncUid(user);
+    if (firestoreUid && previousEvents.length > 0) {
+      import('./services/firestoreSync')
+        .then(({ deleteEventFromFirestore }) =>
+          Promise.allSettled(
+            previousEvents.map((ev) => deleteEventFromFirestore(firestoreUid, ev.id))
+          )
+        )
+        .catch(console.warn);
+    }
+
+    notifySuccess(
+      lang === 'vi'
+        ? 'Đã reset toàn bộ lịch về trống để bạn đặt lại từ đầu!'
+        : 'Calendar reset from scratch!'
+    );
+  }, [events, user, getFirestoreSyncUid, lang]);
+
   const handleToggleCompleteTask = (eventId: string) => {
     if (eventId.startsWith('task-')) {
       const taskId = eventId.slice('task-'.length);
@@ -2613,6 +2639,7 @@ export default function App() {
                 onRedo={redo}
                 onOpenCreateModal={(type) => openCreateModal(type)}
                 onCleanData={handleCleanCalendar}
+                onResetCalendar={handleResetCalendarFromScratch}
                 weekStartsOnMonday={weekStartsOnMonday}
                 onToggleWeekStart={() => setWeekStartsOnMonday((prev) => !prev)}
                 eventTypeFilter={eventTypeFilter}

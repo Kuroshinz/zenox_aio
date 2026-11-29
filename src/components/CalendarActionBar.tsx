@@ -9,6 +9,7 @@ import {
   Redo,
   Calendar as CalIcon,
   Sparkles,
+  RotateCcw,
 } from 'lucide-react';
 import { CalendarCategory, CalendarViewType, EventType } from '../types/calendar';
 
@@ -29,6 +30,7 @@ interface CalendarActionBarProps {
   onRedo?: () => void;
   onOpenCreateModal: (type?: EventType) => void;
   onCleanData?: () => void;
+  onResetCalendar?: () => void;
   weekStartsOnMonday?: boolean;
   onToggleWeekStart?: () => void;
   eventTypeFilter?: EventType | 'all';
@@ -52,12 +54,14 @@ export const CalendarActionBar: React.FC<CalendarActionBarProps> = ({
   onRedo,
   onOpenCreateModal,
   onCleanData,
+  onResetCalendar,
   weekStartsOnMonday = false,
   onToggleWeekStart,
   eventTypeFilter = 'all',
   onChangeEventTypeFilter,
 }) => {
   const [showFilterDropdown, setShowFilterDropdown] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
   const [showNewCategory, setShowNewCategory] = useState(false);
   const [newCatName, setNewCatName] = useState('');
   const [newCatColor, setNewCatColor] = useState('#2563EB');
@@ -320,6 +324,44 @@ export const CalendarActionBar: React.FC<CalendarActionBarProps> = ({
             <Sparkles className="w-3.5 h-3.5 text-amber-500" />
             <span className="hidden sm:inline">{lang === 'vi' ? 'Lọc sạch lịch' : 'Clean Calendar'}</span>
           </button>
+        )}
+
+        {/* Nút Reset lịch lại từ đầu (2 bước xác nhận an toàn trên mobile & desktop) */}
+        {onResetCalendar && (
+          confirmReset ? (
+            <div className="flex items-center gap-1 px-2 py-1 rounded-xl bg-rose-500/15 border border-rose-500/40">
+              <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-300 px-1">
+                {lang === 'vi' ? 'Reset lịch?' : 'Reset all?'}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  onResetCalendar();
+                  setConfirmReset(false);
+                }}
+                className="px-2 py-0.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold cursor-pointer"
+              >
+                {lang === 'vi' ? 'Xác nhận' : 'Confirm'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmReset(false)}
+                className="px-2 py-0.5 rounded-lg bg-slate-200 dark:bg-white/10 text-slate-700 dark:text-slate-200 text-[11px] font-semibold cursor-pointer"
+              >
+                {lang === 'vi' ? 'Hủy' : 'Cancel'}
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmReset(true)}
+              title={lang === 'vi' ? 'Xóa toàn bộ sự kiện để đặt lịch lại từ đầu' : 'Reset calendar from scratch'}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-500/10 text-rose-600 dark:text-rose-300 hover:bg-rose-500/20 rounded-xl text-xs font-semibold border border-rose-500/30 transition-all cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{lang === 'vi' ? 'Reset lịch' : 'Reset'}</span>
+            </button>
+          )
         )}
 
         {/* + Thêm sự kiện */}
