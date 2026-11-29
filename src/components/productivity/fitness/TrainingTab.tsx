@@ -32,6 +32,10 @@ import {
   Upload,
   TrendingUp,
   RefreshCw,
+  Pencil,
+  Copy,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
 import {
   AwayBreakPeriod,
@@ -71,7 +75,7 @@ import {
 import { notifySuccess, notifyInfo } from '../../../utils/notify';
 import { formatDateString, resolveNonConflictingSlot } from '../../../utils/calendarUtils';
 import { BarChart, ProgressBar } from '../../charts/SimpleCharts';
-import { TrackedScheduleMatrix } from './TrackedScheduleMatrix';
+import { TrackedScheduleMatrix, dayOfWeekToIndex } from './TrackedScheduleMatrix';
 import { CtgDeloadAdvisor } from './CtgDeloadAdvisor';
 import { LiveWorkoutSessionView } from './LiveWorkoutSessionView';
 import { CtgCalendarSyncModal } from './CtgCalendarSyncModal';
@@ -105,6 +109,7 @@ interface TrainingTabProps {
   onAddPlannedSession?: (session: PlannedSession) => void;
   onUpdatePlannedSession?: (session: PlannedSession) => void;
   onDeletePlannedSession?: (id: string) => void;
+  onClearAllPlannedSessions?: () => void;
   onScheduleSessionToCalendar?: (title: string, date: string, color: string) => void;
   onUpsertHealthLog?: (log: HealthDayLog) => void;
   healthLogs?: HealthDayLog[];
@@ -144,6 +149,7 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
   onAddPlannedSession,
   onUpdatePlannedSession,
   onDeletePlannedSession,
+  onClearAllPlannedSessions,
   onScheduleSessionToCalendar,
   onUpsertHealthLog,
   healthLogs,
@@ -372,8 +378,11 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
   // Workout History details state
   const [expandedWorkoutId, setExpandedWorkoutId] = useState<string | null>(null);
 
-  // Custom Plan Creation Modal state
+  // Custom Plan Creation / Edit Modal state
   const [showAddPlanModal, setShowAddPlanModal] = useState(false);
+  const [editingPlanSessionId, setEditingPlanSessionId] = useState<string | null>(null);
+  const [confirmDeletePlanId, setConfirmDeletePlanId] = useState<string | null>(null);
+  const [confirmClearAllPlans, setConfirmClearAllPlans] = useState(false);
   const [planTitle, setPlanTitle] = useState('');
   const [planDayOfWeek, setPlanDayOfWeek] = useState('Thứ 2');
   const [planPrescriptions, setPlanPrescriptions] = useState<
@@ -382,6 +391,56 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
     { exerciseId: 'bench-press', sets: 4, reps: '8-10', rpe: 8, restSeconds: 90 },
     { exerciseId: 'incline-dumbbell-press', sets: 3, reps: '10-12', rpe: 8, restSeconds: 75 },
   ]);
+
+  const openCreatePlanModal = useCallback((dayOfWeek = 'Thứ 2') => {
+    setEditingPlanSessionId(null);
+    setPlanTitle('');
+    setPlanDayOfWeek(dayOfWeek);
+    setPlanPrescriptions([
+      { exerciseId: 'bench-press', sets: 4, reps: '8-10', rpe: 8, restSeconds: 90 },
+      { exerciseId: 'incline-dumbbell-press', sets: 3, reps: '10-12', rpe: 8, restSeconds: 75 },
+    ]);
+    setShowAddPlanModal(true);
+  }, []);
+
+  const openEditPlanModal = useCallback((session: PlannedSession) => {
+    setEditingPlanSessionId(session.id);
+    setPlanTitle(session.title);
+    setPlanDayOfWeek(session.dayOfWeek || 'Thứ 2');
+    setPlanPrescriptions(
+      session.prescriptions.length > 0
+        ? session.prescriptions.map((p) => ({ ...p }))
+        : [{ exerciseId: 'bench-press', sets: 3, reps: '8-12', rpe: 8, restSeconds: 90 }]
+    );
+    setShowAddPlanModal(true);
+  }, []);
+
+  const handleDuplicatePlanSession = useCallback(
+    (session: PlannedSession) => {
+      const cloned: PlannedSession = {
+        ...session,
+        id: `plan-${Date.now()}`,
+        title: `${session.title} (Bản sao)`,
+        prescriptions: session.prescriptions.map((p) => ({ ...p })),
+      };
+      onAddPlannedSession?.(cloned);
+      setScheduledBanner(`Đã nhân bản buổi tập "${session.title}".`);
+      setTimeout(() => setScheduledBanner(null), 3000);
+    },
+    [onAddPlannedSession]
+  );
+
+  const handleClearAllPlans = useCallback(() => {
+    if (onClearAllPlannedSessions) {
+      onClearAllPlannedSessions();
+    } else if (onDeletePlannedSession) {
+      plannedSessions.forEach((s) => onDeletePlannedSession(s.id));
+    }
+    setCurrentSplit('custom');
+    setConfirmClearAllPlans(false);
+    setScheduledBanner('Đã xóa toàn bộ lịch tập. Bạn có thể tự tạo lịch mới theo ý mình!');
+    setTimeout(() => setScheduledBanner(null), 4000);
+  }, [onClearAllPlannedSessions, onDeletePlannedSession, plannedSessions]);
 
   const prs = personalRecords(workoutSessions);
 
@@ -1554,7 +1613,7 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
         onApplyReadinessAdjustment={handleApplyReadinessAdjustment}
       />
 
-      {/* ZENOX 7-Day Split Matrix & Muscle Recovery Radar */}
+      {/* Tracked.gg 7-Day Split Matrix & Muscle Recovery Radar */}
       <TrackedScheduleMatrix
         plannedSessions={plannedSessions}
         workoutSessions={workoutSessions}
@@ -1563,6 +1622,14 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
         onScheduleToCalendar={handleSchedule}
         onQuickLog={handleQuickLog}
         onOpenSyncStudio={() => setShowCalendarSyncModal(true)}
+        onAddSessionForDay={(dayOfWeek) => openCreatePlanModal(dayOfWeek)}
+        onEditSession={openEditPlanModal}
+        onDeleteSession={(id) => {
+          onDeletePlannedSession?.(id);
+          setScheduledBanner('Đã xóa buổi tập khỏi lịch.');
+          setTimeout(() => setScheduledBanner(null), 3000);
+        }}
+        onClearAllSessions={handleClearAllPlans}
         onSelectSplit={(s) => {
           setCurrentSplit(s);
           onApplySplitTemplate?.(s);
@@ -1662,67 +1729,144 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
 
       {/* Mesocycle Planned Sessions Grid */}
       <div>
-        <div className="flex items-center justify-between mb-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
           <h3 className="text-xs font-bold text-gray-900 dark:text-gray-100 uppercase tracking-wider flex items-center gap-2">
-            <Dumbbell className="w-4 h-4 text-orange-500" />
-            Giáo Án Kháng Lực Đang Áp Dụng (Mesocycle)
+            <Dumbbell className="w-4 h-4 text-emerald-500" />
+            Chi Tiết Các Buổi Tập Trong Tuần ({plannedSessions.length})
           </h3>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            {plannedSessions.length > 0 && (
+              confirmClearAllPlans ? (
+                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-rose-500/15 border border-rose-500/40">
+                  <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-300">
+                    Xóa toàn bộ {plannedSessions.length} buổi?
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleClearAllPlans}
+                    className="px-2 py-0.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold cursor-pointer"
+                  >
+                    Xác nhận
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearAllPlans(false)}
+                    className="px-2 py-0.5 rounded-lg bg-gray-200 dark:bg-white/10 text-gray-700 dark:text-gray-200 text-[11px] font-semibold cursor-pointer"
+                  >
+                    Hủy
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearAllPlans(true)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-500/10 hover:bg-rose-100 dark:hover:bg-rose-500/20 text-rose-600 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 text-xs font-semibold cursor-pointer transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Xóa hết lịch</span>
+                </button>
+              )
+            )}
             <button
               type="button"
-              onClick={() => {
-                setPlanTitle('');
-                setPlanDayOfWeek('Thứ 2');
-                setPlanPrescriptions([
-                  { exerciseId: 'bench-press', sets: 4, reps: '8-10', rpe: 8, restSeconds: 90 },
-                  { exerciseId: 'incline-dumbbell-press', sets: 3, reps: '10-12', rpe: 8, restSeconds: 75 },
-                ]);
-                setShowAddPlanModal(true);
-              }}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold shadow-xs cursor-pointer transition-colors"
+              onClick={() => openCreatePlanModal('Thứ 2')}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-xs cursor-pointer transition-colors"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Tạo Giáo Án Mới</span>
+              <span>Tạo Buổi Tập Mới</span>
             </button>
           </div>
         </div>
 
+        {plannedSessions.length === 0 ? (
+          <div className="p-6 rounded-2xl border border-dashed border-slate-300 dark:border-white/15 bg-white/50 dark:bg-white/[0.02] text-center space-y-3">
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              Bạn chưa có buổi tập nào. Nhấn nút bên dưới để tự thiết kế lịch tập riêng hoặc chọn giáo án mẫu ở trên.
+            </p>
+            <button
+              type="button"
+              onClick={() => openCreatePlanModal('Thứ 2')}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Tự tạo buổi tập đầu tiên</span>
+            </button>
+          </div>
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {plannedSessions.map((session) => (
+          {plannedSessions.map((session) => {
+            const isConfirmingDelete = confirmDeletePlanId === session.id;
+            return (
             <div
               key={session.id}
               className="bg-white dark:bg-white/[0.03] backdrop-blur-xl rounded-2xl border border-slate-200 dark:border-white/[0.08] shadow-xs p-4 flex flex-col justify-between"
             >
               <div>
-                <div className="flex items-center justify-between mb-2">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-orange-500" />
-                    <h4 className="text-sm font-bold text-gray-900 dark:text-gray-100">
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
+                    <h4 className="text-sm font-bold text-gray-900 dark:text-gray-100 truncate">
                       {session.title}
                     </h4>
                   </div>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1 shrink-0">
                     {session.dayOfWeek && (
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-50 text-orange-700 dark:bg-orange-950/40 dark:text-orange-300">
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
                         {session.dayOfWeek}
                       </span>
                     )}
                     <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400">
-                      {session.prescriptions.length} bài tập
+                      {session.prescriptions.length} bài
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => openEditPlanModal(session)}
+                      className="p-1 rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-white/10 cursor-pointer transition-colors"
+                      title="Chỉnh sửa buổi tập"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDuplicatePlanSession(session)}
+                      className="p-1 rounded-lg text-gray-400 hover:text-sky-600 dark:hover:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/40 cursor-pointer transition-colors"
+                      title="Nhân bản buổi tập"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </button>
                     {onDeletePlannedSession && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (confirm(`Bạn có chắc muốn xóa giáo án "${session.title}"?`)) {
-                            onDeletePlannedSession(session.id);
-                          }
-                        }}
-                        className="p-1 rounded-lg text-gray-300 hover:text-rose-500 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer ml-0.5 transition-colors"
-                        title="Xóa giáo án này"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      isConfirmingDelete ? (
+                        <div className="flex items-center gap-1 ml-0.5 px-1.5 py-0.5 rounded-lg bg-rose-500/15 border border-rose-500/40">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onDeletePlannedSession(session.id);
+                              setConfirmDeletePlanId(null);
+                              setScheduledBanner(`Đã xóa buổi tập "${session.title}".`);
+                              setTimeout(() => setScheduledBanner(null), 3000);
+                            }}
+                            className="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold cursor-pointer"
+                          >
+                            Xóa
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeletePlanId(null)}
+                            className="px-1.5 py-0.5 rounded bg-gray-200 dark:bg-white/10 text-gray-700 dark:text-gray-200 text-[10px] font-semibold cursor-pointer"
+                          >
+                            Hủy
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeletePlanId(session.id)}
+                          className="p-1 rounded-lg text-gray-400 hover:text-rose-500 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer ml-0.5 transition-colors"
+                          title="Xóa buổi tập này"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )
                     )}
                   </div>
                 </div>
@@ -1821,8 +1965,10 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
                 </button>
               </div>
             </div>
-          ))}
+          );
+          })}
         </div>
+        )}
       </div>
 
       {/* Weekly Training Volume (Progressive Overload) & Muscle Sets Distribution */}
@@ -2536,18 +2682,21 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
         </div>
       )}
 
-      {/* Create Custom Planned Session Modal */}
+      {/* Create / Edit Custom Planned Session Modal */}
       {showAddPlanModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-white dark:bg-white/[0.03] backdrop-blur-xl rounded-3xl border border-slate-200 dark:border-white/[0.08] max-w-xl w-full p-5 space-y-4 shadow-2xl max-h-[90vh] flex flex-col animate-fadeIn">
+        <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white dark:bg-[#11151d] rounded-3xl border border-slate-200 dark:border-white/[0.1] max-w-xl w-full p-5 space-y-4 shadow-2xl max-h-[90vh] flex flex-col animate-fadeIn">
             <div className="flex items-center justify-between border-b border-gray-100 dark:border-white/[0.08] pb-3">
               <h3 className="text-sm font-bold text-gray-900 dark:text-gray-100 flex items-center gap-2">
-                <Dumbbell className="w-4 h-4 text-orange-500" />
-                Tạo Giáo Án Kháng Lực Mới (Mesocycle Plan)
+                <Dumbbell className="w-4 h-4 text-emerald-500" />
+                {editingPlanSessionId ? 'Chỉnh Sửa Buổi Tập' : 'Tạo Buổi Tập Mới (Tracked Routine)'}
               </h3>
               <button
                 type="button"
-                onClick={() => setShowAddPlanModal(false)}
+                onClick={() => {
+                  setShowAddPlanModal(false);
+                  setEditingPlanSessionId(null);
+                }}
                 className="text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -2558,17 +2707,33 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!planTitle.trim()) return;
-                const newPlan: PlannedSession = {
-                  id: `plan-${Date.now()}`,
-                  weekIndex: 0,
-                  dayIndex: 0,
-                  title: planTitle.trim(),
-                  dayOfWeek: planDayOfWeek,
-                  prescriptions: planPrescriptions,
-                };
-                onAddPlannedSession?.(newPlan);
+                const mappedDayIndex = dayOfWeekToIndex(planDayOfWeek);
+                if (editingPlanSessionId) {
+                  const updatedPlan: PlannedSession = {
+                    id: editingPlanSessionId,
+                    weekIndex: 0,
+                    dayIndex: mappedDayIndex,
+                    title: planTitle.trim(),
+                    dayOfWeek: planDayOfWeek,
+                    prescriptions: planPrescriptions,
+                  };
+                  onUpdatePlannedSession?.(updatedPlan);
+                  setScheduledBanner(`Đã cập nhật buổi tập "${updatedPlan.title}"!`);
+                } else {
+                  const newPlan: PlannedSession = {
+                    id: `plan-${Date.now()}`,
+                    weekIndex: 0,
+                    dayIndex: mappedDayIndex,
+                    title: planTitle.trim(),
+                    dayOfWeek: planDayOfWeek,
+                    prescriptions: planPrescriptions,
+                  };
+                  onAddPlannedSession?.(newPlan);
+                  setCurrentSplit('custom');
+                  setScheduledBanner(`Đã thêm buổi tập "${newPlan.title}" vào ${planDayOfWeek}!`);
+                }
                 setShowAddPlanModal(false);
-                setScheduledBanner(`Đã thêm giáo án mới "${newPlan.title}" vào mesocycle!`);
+                setEditingPlanSessionId(null);
                 setTimeout(() => setScheduledBanner(null), 4000);
               }}
               className="space-y-4 flex-1 overflow-y-auto pr-1"
@@ -2644,18 +2809,48 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
                         ))}
                       </select>
 
-                      {planPrescriptions.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPlanPrescriptions(planPrescriptions.filter((_, i) => i !== idx));
-                          }}
-                          className="p-1.5 rounded-lg text-gray-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
-                          title="Xóa bài tập này"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
+                      <div className="flex items-center gap-1 shrink-0">
+                        {idx > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = [...planPrescriptions];
+                              [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                              setPlanPrescriptions(next);
+                            }}
+                            className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-white hover:bg-gray-200/60 dark:hover:bg-white/10 cursor-pointer"
+                            title="Di chuyển lên"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {idx < planPrescriptions.length - 1 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = [...planPrescriptions];
+                              [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
+                              setPlanPrescriptions(next);
+                            }}
+                            className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-white hover:bg-gray-200/60 dark:hover:bg-white/10 cursor-pointer"
+                            title="Di chuyển xuống"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {planPrescriptions.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPlanPrescriptions(planPrescriptions.filter((_, i) => i !== idx));
+                            }}
+                            className="p-1.5 rounded-lg text-gray-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                            title="Xóa bài tập này"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-4 gap-2 text-xs">

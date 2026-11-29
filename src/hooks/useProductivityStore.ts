@@ -171,6 +171,7 @@ export interface ProductivityStore {
   addPlannedSession: (session: PlannedSession) => void;
   updatePlannedSession: (session: PlannedSession) => void;
   deletePlannedSession: (id: string) => void;
+  clearAllPlannedSessions: () => void;
   workoutSessions: WorkoutSession[];
   logWorkoutSession: (session: Omit<WorkoutSession, 'id'>) => WorkoutSession;
   updateWorkoutSession: (session: WorkoutSession) => void;
@@ -918,6 +919,10 @@ export function useProductivityStore(): ProductivityStore {
     [setPlannedSessions]
   );
 
+  const clearAllPlannedSessions = useCallback(() => {
+    setPlannedSessions([]);
+  }, [setPlannedSessions]);
+
   const logWorkoutSession = useCallback(
     (input: Omit<WorkoutSession, 'id'>) => {
       const session: WorkoutSession = {
@@ -1284,6 +1289,7 @@ export function useProductivityStore(): ProductivityStore {
     addPlannedSession,
     updatePlannedSession,
     deletePlannedSession,
+    clearAllPlannedSessions,
     workoutSessions,
     logWorkoutSession,
     updateWorkoutSession,

@@ -138,6 +138,7 @@ export interface HealthViewProps {
   onAddPlannedSession?: (session: PlannedSession) => void;
   onUpdatePlannedSession?: (session: PlannedSession) => void;
   onDeletePlannedSession?: (id: string) => void;
+  onClearAllPlannedSessions?: () => void;
   workoutSessions?: WorkoutSession[];
   onLogWorkoutSession?: (w: Omit<WorkoutSession, 'id'>) => WorkoutSession;
   onUpdateWorkoutSession?: (session: WorkoutSession) => void;
@@ -210,6 +211,7 @@ export const HealthView: React.FC<HealthViewProps> = ({
   onAddPlannedSession = () => {},
   onUpdatePlannedSession = () => {},
   onDeletePlannedSession = () => {},
+  onClearAllPlannedSessions = () => {},
   workoutSessions = SEED_WORKOUT_SESSIONS,
   onLogWorkoutSession = (w) => ({ ...w, id: 'tmp' }),
   onUpdateWorkoutSession = () => {},
@@ -1013,6 +1015,7 @@ export const HealthView: React.FC<HealthViewProps> = ({
           onAddPlannedSession={onAddPlannedSession}
           onUpdatePlannedSession={onUpdatePlannedSession}
           onDeletePlannedSession={onDeletePlannedSession}
+          onClearAllPlannedSessions={onClearAllPlannedSessions}
           onScheduleSessionToCalendar={onScheduleSessionToCalendar}
           onUpsertHealthLog={onUpsertHealthLog}
           healthLogs={healthLogs}

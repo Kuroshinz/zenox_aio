@@ -2911,6 +2911,7 @@ export default function App() {
                   onAddPlannedSession={productivity.addPlannedSession}
                   onUpdatePlannedSession={productivity.updatePlannedSession}
                   onDeletePlannedSession={productivity.deletePlannedSession}
+                  onClearAllPlannedSessions={productivity.clearAllPlannedSessions}
                   workoutSessions={productivity.workoutSessions}
                   onLogWorkoutSession={productivity.logWorkoutSession}
                   onUpdateWorkoutSession={productivity.updateWorkoutSession}
