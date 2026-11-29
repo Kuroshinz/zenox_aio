@@ -270,8 +270,8 @@ export const DEFAULT_BUDGET: BudgetSettings = {
 };
 
 export const DEFAULT_HEALTH_PROFILE: HealthProfile = {
-  heightCm: 172,
-  targetWeightKg: 65,
+  heightCm: 0,
+  targetWeightKg: undefined,
   dailyWaterMl: 2500,
   dailySteps: 8000,
   dailySleepHours: 8,
@@ -333,6 +333,8 @@ export interface CtgProfile {
   trainerName?: string;
   trainingStartDate?: string; // YYYY-MM-DD user-configurable first training day
   awayMode?: AwayBreakPeriod;
+  /** True only after the user enters or confirms their own real body biometrics. */
+  biometricsCompleted?: boolean;
 }
 
 export type PhotoPose = 'front' | 'side' | 'back' | 'other';

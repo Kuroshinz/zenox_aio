@@ -13,6 +13,9 @@ import {
   Check,
   X,
   TrendingUp,
+  Smartphone,
+  Bell,
+  ShieldCheck,
 } from 'lucide-react';
 
 interface LandingPageProps {
@@ -347,6 +350,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   onToggleDarkMode,
 }) => {
   const [activeTab, setActiveTab] = useState<PreviewTab>('ntn');
+  const [landingMode, setLandingMode] = useState<'overview' | 'ios_app'>('overview');
+  const [iosScreenFocus, setIosScreenFocus] = useState<'workout' | 'nutrition' | 'schedule'>('workout');
   const [activeNav, setActiveNav] = useState<string>('hero');
   const [highlightedSection, setHighlightedSection] = useState<string | null>(null);
   const [splitId, setSplitId] = useState<SplitId>('upper_lower');
@@ -367,6 +372,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   }, []);
 
   const navigateToSection = (sectionId: string, previewTabId?: PreviewTab) => {
+    setLandingMode('overview');
     setActiveNav(previewTabId || sectionId);
     if (previewTabId) {
       setActiveTab(previewTabId);
@@ -380,11 +386,19 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       setHighlightedSection(null);
     }, 1800);
 
-    const el = document.getElementById(sectionId);
-    if (el) {
-      const topOffset = sectionId === 'hero' ? 0 : el.getBoundingClientRect().top + window.pageYOffset - 35;
-      window.scrollTo({ top: topOffset, behavior: 'smooth' });
-    }
+    window.setTimeout(() => {
+      const el = document.getElementById(sectionId);
+      if (el) {
+        const topOffset = sectionId === 'hero' ? 0 : el.getBoundingClientRect().top + window.pageYOffset - 35;
+        window.scrollTo({ top: topOffset, behavior: 'smooth' });
+      }
+    }, 30);
+  };
+
+  const openIosAppShowcaseTab = () => {
+    setLandingMode('ios_app');
+    setActiveNav('ios_app');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   useEffect(() => {
@@ -431,7 +445,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
     nodes.forEach((n) => observer.observe(n));
     return () => observer.disconnect();
-  }, []);
+  }, [landingMode]);
 
   const split = SPLIT_PROFILES[splitId];
   const weekSpec = MESO_WEEK_MODIFIERS[mesoWeek];
@@ -453,16 +467,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       className="min-h-screen bg-[#030002] text-zinc-100 font-sans selection:bg-rose-900 selection:text-white relative overflow-x-hidden p-2 sm:p-4 lg:p-6"
     >
       {/* HERO FRAME CONTAINER */}
-      <div className="relative rounded-[28px] sm:rounded-[36px] lg:rounded-[44px] bg-[#070205] border border-white/[0.08] overflow-hidden shadow-[0_20px_80px_rgba(0,0,0,0.9),0_0_120px_rgba(225,29,72,0.12)] min-h-[92vh] flex flex-col justify-between">
-        {/* Dynamic Living Ambient Background */}
+      <div className="relative rounded-[28px] sm:rounded-[36px] lg:rounded-[44px] bg-[#080406] border border-white/[0.08] overflow-hidden shadow-[0_24px_80px_rgba(0,0,0,0.85)] min-h-[92vh] flex flex-col justify-between">
+        {/* Restrained Atmospheric Backdrop */}
         <div className="absolute inset-0 pointer-events-none z-0 overflow-hidden">
-          <div className="absolute top-[-5%] left-[18%] w-[520px] h-[520px] rounded-full bg-[radial-gradient(circle,rgba(225,29,72,0.22)_0%,transparent_70%)] blur-3xl animate-ambient-1" />
-          <div className="absolute top-[20%] right-[12%] w-[480px] h-[480px] rounded-full bg-[radial-gradient(circle,rgba(56,189,248,0.18)_0%,transparent_70%)] blur-3xl animate-ambient-2" />
-          <div className="absolute bottom-[5%] left-[30%] w-[600px] h-[420px] rounded-full bg-[radial-gradient(circle,rgba(168,85,247,0.16)_0%,transparent_70%)] blur-3xl animate-ambient-3" />
-
-          {/* Cyber Grid with Moving Laser Scanline */}
-          <div className="absolute inset-0 bg-[radial-gradient(rgba(255,255,255,0.05)_1px,transparent_1px)] [background-size:32px_32px] opacity-40" />
-          <div className="absolute inset-x-0 h-28 bg-gradient-to-b from-transparent via-rose-500/10 to-transparent pointer-events-none animate-laser-scan" />
+          <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-[760px] h-[420px] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(225,29,72,0.14)_0%,transparent_70%)] blur-2xl" />
+          <div className="absolute inset-0 bg-[radial-gradient(rgba(255,255,255,0.035)_1px,transparent_1px)] [background-size:28px_28px] opacity-60" />
         </div>
 
         {/* TOP NAVIGATION BAR */}
@@ -471,18 +480,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <div
               onClick={() => navigateToSection('hero')}
               title="ZENOX - Hệ điều hành hiệu suất cá nhân"
-              className="cursor-pointer select-none py-1 group transition-transform duration-200 hover:scale-[1.03] flex items-center"
+              className="cursor-pointer select-none py-1 transition-opacity duration-200 hover:opacity-85 flex items-center"
             >
               <img
                 src="/zenox-logo.png"
                 alt="ZENOX"
-                className="h-7 sm:h-8 w-auto object-contain filter drop-shadow-[0_0_16px_rgba(56,189,248,0.45)]"
+                className="h-7 sm:h-8 w-auto object-contain"
               />
             </div>
           </div>
 
           <div className="hidden lg:flex items-center justify-center min-w-0">
-            <nav className="flex items-center gap-0.5 sm:gap-1 px-2 py-1.5 rounded-full bg-white/[0.04] backdrop-blur-2xl border border-white/10 shadow-[0_8px_32px_rgba(0,0,0,0.6)] text-xs select-none whitespace-nowrap">
+            <nav className="flex items-center gap-1 px-2 py-1.5 rounded-full bg-[#11080c]/90 backdrop-blur-xl border border-white/[0.08] text-xs select-none whitespace-nowrap">
               {[
                 { id: 'hero', label: 'Trang chủ', target: 'hero' },
                 { id: 'ntn', label: 'Lộ trình NTN', target: 'preview', previewTab: 'ntn' as PreviewTab },
@@ -491,42 +500,48 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 { id: 'finance', label: 'Tài chính', target: 'preview', previewTab: 'finance' as PreviewTab },
                 { id: 'science', label: 'Nguyên lý', target: 'science' },
               ].map((tab) => {
-                const isActive = activeNav === tab.id;
+                const isActive = landingMode === 'overview' && activeNav === tab.id;
                 return (
                   <button
                     key={tab.id}
                     onClick={() => navigateToSection(tab.target, tab.previewTab)}
-                    className={`relative px-3 py-1.5 rounded-full text-xs transition-all duration-300 cursor-pointer ${
+                    className={`relative px-3 py-1.5 rounded-full text-xs transition-colors duration-200 cursor-pointer ${
                       isActive
-                        ? 'text-white font-semibold bg-white/[0.12] border border-white/20 shadow-[0_0_16px_rgba(244,63,94,0.35),inset_0_1px_0_rgba(255,255,255,0.25)] scale-[1.02]'
-                        : 'text-zinc-400 hover:text-white hover:bg-white/[0.05] border border-transparent'
+                        ? 'text-white font-medium bg-white/[0.1] border border-white/[0.14]'
+                        : 'text-zinc-400 hover:text-white hover:bg-white/[0.04] border border-transparent'
                     }`}
                   >
                     <span>{tab.label}</span>
-                    {isActive && (
-                      <span className="absolute bottom-0.5 left-1/2 -translate-x-1/2 w-3 h-0.5 rounded-full bg-rose-400 shadow-[0_0_6px_rgba(244,63,94,0.9)] animate-pulse" />
-                    )}
                   </button>
                 );
               })}
 
-              <div className="h-3.5 w-px bg-white/15 mx-1" />
+              <div className="h-3.5 w-px bg-white/10 mx-1" />
 
               <button
-                onClick={() => navigateToSection('preview', 'ntn')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-semibold transition-all cursor-pointer ${
-                  activeNav === 'ntn'
-                    ? 'bg-rose-500/25 border-rose-500/50 text-white shadow-[0_0_15px_rgba(225,29,72,0.35)]'
-                    : 'bg-rose-500/10 hover:bg-rose-500/20 border-rose-500/25 text-rose-300 hover:text-white'
+                type="button"
+                onClick={openIosAppShowcaseTab}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border text-xs font-medium transition-colors cursor-pointer ${
+                  landingMode === 'ios_app'
+                    ? 'bg-rose-500/20 border-rose-400/45 text-white'
+                    : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.1] text-zinc-200 hover:text-white'
                 }`}
               >
-                <span>Mesocycle</span>
-                <span className="text-[10px]">↗</span>
+                <Smartphone className="w-3.5 h-3.5 text-rose-400" />
+                <span>App iPhone</span>
               </button>
             </nav>
           </div>
 
           <div className="flex items-center justify-end gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={landingMode === 'ios_app' ? () => navigateToSection('hero') : openIosAppShowcaseTab}
+              className="lg:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.06] border border-white/[0.12] text-zinc-200 text-[11px] font-medium cursor-pointer"
+            >
+              <Smartphone className="w-3.5 h-3.5 text-sky-300" />
+              <span>{landingMode === 'ios_app' ? 'Trang chủ' : 'App iOS'}</span>
+            </button>
             <button
               onClick={onToggleDarkMode}
               className="p-2 rounded-full bg-white/[0.05] hover:bg-white/[0.12] border border-white/10 text-zinc-300 hover:text-white transition-all cursor-pointer flex items-center justify-center shadow-sm group shrink-0"
@@ -574,125 +589,320 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
         </header>
 
+        {landingMode === 'ios_app' ? (
+          /* TRACKED.GG-STYLE DEDICATED iPHONE APP SHOWCASE HERO */
+          <div
+            id="ios-app-hero"
+            className="relative z-20 flex-1 flex flex-col items-center px-4 sm:px-8 pt-10 pb-14 max-w-6xl mx-auto w-full animate-calm-fade-rise select-none"
+          >
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-sky-500/10 border border-sky-400/30 text-xs text-sky-200 mb-5 shadow-sm">
+              <Smartphone className="w-3.5 h-3.5 text-sky-400" />
+              <span className="font-mono tracking-wide uppercase text-[11px]">ZENOX FOR iOS · BUILT FOR iPHONE</span>
+            </div>
+
+            <h1 className="text-4xl sm:text-6xl font-bold tracking-tight text-white leading-[1.1] [text-wrap:balance] max-w-4xl mx-auto mb-5 text-center">
+              <span>Mọi Buổi Tập, Lịch Hẹn &amp; Macro —</span>{' '}
+              <span className="text-rose-400">Ngay Trên iPhone</span>
+            </h1>
+
+            <p className="text-sm sm:text-base text-zinc-300 leading-relaxed max-w-2xl mx-auto mb-7 text-center [text-wrap:balance]">
+              Ghi set tạ không cần mạng, hẹn giờ nghỉ nền tự reo &amp; rung Haptic khi tắt màn hình, theo dõi TDEE thích ứng và đồng bộ hai chiều với Web.
+            </p>
+
+            <div className="flex flex-wrap items-center justify-center gap-3 mb-8">
+              <button
+                type="button"
+                onClick={onEnterApp}
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-white hover:bg-zinc-100 text-zinc-950 text-sm font-semibold transition-all cursor-pointer shadow-[0_4px_25px_rgba(255,255,255,0.22)]"
+              >
+                <span>{isLoggedIn ? 'Mở Workspace Ngay' : 'Đăng Nhập / Thử Trên Web'}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateToSection('hero')}
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-zinc-200 hover:text-white text-sm font-medium transition-all cursor-pointer"
+              >
+                <span>← Quay lại Trang chủ Web</span>
+              </button>
+            </div>
+
+            {/* Interactive Screen Switcher on mobile & desktop focus */}
+            <div className="inline-flex items-center gap-1.5 p-1.5 rounded-full bg-white/[0.05] border border-white/10 mb-8 text-xs">
+              {[
+                { id: 'schedule' as const, label: 'Lịch & Việc' },
+                { id: 'workout' as const, label: 'Tập Gym Live' },
+                { id: 'nutrition' as const, label: 'Macro & Hành Trình' },
+              ].map((scr) => (
+                <button
+                  key={scr.id}
+                  type="button"
+                  onClick={() => setIosScreenFocus(scr.id)}
+                  className={`px-3.5 py-1.5 rounded-full font-semibold transition-all cursor-pointer ${
+                    iosScreenFocus === scr.id
+                      ? 'bg-rose-600 text-white shadow-sm'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  {scr.label}
+                </button>
+              ))}
+            </div>
+
+            {/* 3-iPhone Tracked.gg Trio Display */}
+            <div className="w-full grid grid-cols-1 md:grid-cols-3 gap-6 lg:gap-8 items-center justify-items-center pt-2 pb-4">
+              {/* Left Phone: 2-Way Schedule & Tasks */}
+              <div
+                onClick={() => setIosScreenFocus('schedule')}
+                className={`w-full max-w-[300px] rounded-[42px] p-2.5 bg-gradient-to-b from-zinc-700 via-zinc-900 to-zinc-950 border border-white/15 shadow-2xl transition-all duration-300 cursor-pointer ${
+                  iosScreenFocus === 'schedule'
+                    ? 'block scale-[1.02] ring-2 ring-sky-400/50 md:translate-y-0'
+                    : 'hidden md:block md:scale-95 md:-rotate-3 opacity-85 hover:opacity-100'
+                }`}
+              >
+                <div className="mx-auto w-20 h-5 rounded-full bg-black border border-white/10 mb-2.5" />
+                <div className="rounded-[32px] bg-[#070205] border border-white/[0.08] p-4 space-y-3 text-left">
+                  <div className="flex items-center justify-between text-[10px] font-mono">
+                    <span className="text-sky-300 font-bold">LỊCH HÔM NAY</span>
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Google 2-Way</span>
+                  </div>
+                  <div className="text-sm font-bold text-white">Time-Blocking &amp; Việc cần làm</div>
+                  <div className="space-y-2 text-[11px]">
+                    <div className="p-2.5 rounded-xl bg-sky-500/10 border border-sky-400/25 flex items-center justify-between">
+                      <div>
+                        <div className="font-semibold text-white">Deep Work · Product Sprint</div>
+                        <div className="text-[10px] text-zinc-400 font-mono">09:00 – 11:30</div>
+                      </div>
+                      <Calendar className="w-4 h-4 text-sky-400 shrink-0" />
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-400/25 flex items-center justify-between">
+                      <div>
+                        <div className="font-semibold text-white">💪 Upper Body · Gym</div>
+                        <div className="text-[10px] text-zinc-400 font-mono">17:30 – 18:45</div>
+                      </div>
+                      <Dumbbell className="w-4 h-4 text-rose-400 shrink-0" />
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-between">
+                      <div>
+                        <div className="font-semibold text-zinc-200">Kiểm tra chi tiêu tháng</div>
+                        <div className="text-[10px] text-zinc-400 font-mono">20:30 · Nhắc nhở</div>
+                      </div>
+                      <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Center Hero Phone: Live Workout & Rest Timer */}
+              <div
+                onClick={() => setIosScreenFocus('workout')}
+                className={`w-full max-w-[320px] rounded-[46px] p-3 bg-gradient-to-b from-zinc-600 via-zinc-900 to-zinc-950 border border-white/25 shadow-[0_30px_90px_rgba(0,0,0,0.9),0_0_60px_rgba(225,29,72,0.28)] transition-all duration-300 cursor-pointer z-20 ${
+                  iosScreenFocus === 'workout'
+                    ? 'block scale-[1.03] ring-2 ring-rose-500/60'
+                    : 'hidden md:block hover:scale-[1.02]'
+                }`}
+              >
+                <div className="mx-auto w-24 h-6 rounded-full bg-black border border-white/10 mb-3 flex items-center justify-end px-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-indigo-950 border border-indigo-400/40" />
+                </div>
+                <div className="rounded-[34px] bg-[#080205] border border-white/10 p-4 space-y-3 text-left">
+                  <div className="flex items-center justify-between text-[10px] font-mono">
+                    <span className="text-rose-300 font-bold flex items-center gap-1">
+                      <Dumbbell className="w-3 h-3" /> PUSH DAY · LIVE
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-bold">
+                      +2.5 kg E1RM
+                    </span>
+                  </div>
+
+                  <div className="p-3.5 rounded-2xl bg-gradient-to-br from-rose-950/60 via-zinc-900 to-black border border-rose-500/35 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-zinc-300">Nghỉ giữa hiệp (Nền)</span>
+                      <span className="text-lg font-black font-mono text-emerald-400">01:15</span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                      <div className="h-full w-3/4 bg-gradient-to-r from-emerald-400 to-rose-500 rounded-full" />
+                    </div>
+                    <div className="text-[10px] text-zinc-400 flex items-center gap-1.5">
+                      <Bell className="w-3 h-3 text-amber-400 shrink-0" />
+                      <span>Tự reo &amp; rung Haptic dù đã tắt màn hình</span>
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-2xl bg-white/[0.04] border border-white/[0.08] space-y-2">
+                    <div className="text-sm font-bold text-white">Incline Dumbbell Press</div>
+                    <div className="grid grid-cols-3 gap-1.5 text-center font-mono text-[11px]">
+                      <div className="p-2 rounded-xl bg-white/[0.05] text-white font-bold">26 kg</div>
+                      <div className="p-2 rounded-xl bg-white/[0.05] text-white font-bold">10 reps</div>
+                      <div className="p-2 rounded-xl bg-rose-500/20 border border-rose-500/30 text-rose-200 font-bold">RPE 8</div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between text-[10px] font-mono text-zinc-400 pt-1">
+                    <span>Offline Vault: Saved 0ms</span>
+                    <span className="text-emerald-400">Set 3 / 4 ✓</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Right Phone: Nutrition & Journey */}
+              <div
+                onClick={() => setIosScreenFocus('nutrition')}
+                className={`w-full max-w-[300px] rounded-[42px] p-2.5 bg-gradient-to-b from-zinc-700 via-zinc-900 to-zinc-950 border border-white/15 shadow-2xl transition-all duration-300 cursor-pointer ${
+                  iosScreenFocus === 'nutrition'
+                    ? 'block scale-[1.02] ring-2 ring-emerald-400/50 md:translate-y-0'
+                    : 'hidden md:block md:scale-95 md:rotate-3 opacity-85 hover:opacity-100'
+                }`}
+              >
+                <div className="mx-auto w-20 h-5 rounded-full bg-black border border-white/10 mb-2.5" />
+                <div className="rounded-[32px] bg-[#070205] border border-white/[0.08] p-4 space-y-3 text-left">
+                  <div className="flex items-center justify-between text-[10px] font-mono">
+                    <span className="text-amber-300 font-bold">DINH DƯỠNG &amp; TDEE</span>
+                    <span className="px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300">Ngày 48</span>
+                  </div>
+                  <div className="text-sm font-bold text-white">Cân bằng Năng lượng Động</div>
+                  <div className="p-3 rounded-2xl bg-white/[0.04] border border-white/[0.08] space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-zinc-300 flex items-center gap-1"><Flame className="w-3.5 h-3.5 text-amber-400" /> Đã nạp</span>
+                      <span className="font-mono font-bold text-white">2,140 / 2,400 kcal</span>
+                    </div>
+                    <div className="h-2 w-full rounded-full bg-white/10 overflow-hidden flex">
+                      <div className="h-full w-[42%] bg-rose-500" />
+                      <div className="h-full w-[32%] bg-amber-400" />
+                      <div className="h-full w-[15%] bg-sky-400" />
+                    </div>
+                    <div className="grid grid-cols-3 gap-1 text-[10px] font-mono text-center pt-1">
+                      <div className="text-rose-300">P: 162g</div>
+                      <div className="text-amber-300">C: 228g</div>
+                      <div className="text-sky-300">F: 64g</div>
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-between text-[11px]">
+                    <span className="text-zinc-200">Cân nặng EMA</span>
+                    <span className="font-mono font-bold text-emerald-300">66.8 kg ↘</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
+        <>
         {/* HERO SECTION */}
         <div
           id="hero"
-          className="relative z-20 flex-1 flex flex-col justify-center items-center px-4 sm:px-8 py-12 sm:py-16 text-center max-w-5xl mx-auto w-full animate-calm-fade-rise select-none"
+          className="relative z-20 flex-1 flex flex-col justify-center items-center px-4 sm:px-8 py-12 sm:py-16 text-center max-w-5xl mx-auto w-full select-none"
         >
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/[0.04] border border-white/15 text-xs text-zinc-300 mb-6 shadow-sm">
-            <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shadow-[0_0_8px_rgba(251,113,133,0.8)]" />
-            <span className="font-medium tracking-wide">Hệ điều hành hiệu suất cá nhân</span>
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/[0.04] border border-white/[0.1] text-xs text-zinc-300 mb-6">
+            <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+            <span className="font-medium">Hệ điều hành hiệu suất cá nhân</span>
             <span className="text-zinc-600">·</span>
-            <span className="text-zinc-400 font-mono text-[11px]">ZENOX v2.4 Core</span>
+            <span className="text-zinc-400 font-mono text-[11px]">ZENOX v2.4</span>
           </div>
 
-          <h1 className="text-4xl sm:text-6xl md:text-7xl font-bold tracking-tight text-white leading-[1.12] [text-wrap:balance] max-w-4xl mx-auto mb-6 text-center">
+          <h1 className="text-4xl sm:text-6xl md:text-7xl font-semibold tracking-tight text-white leading-[1.1] [text-wrap:balance] max-w-4xl mx-auto mb-6 text-center">
             <span>Nền Tảng Điều Hành</span>{' '}
-            <span className="text-rose-400 animate-text-shimmer">Thể Hình &amp; Hiệu Suất</span>
+            <span className="text-rose-400">Thể Hình &amp; Hiệu Suất</span>
           </h1>
 
-          <p className="text-base sm:text-lg text-zinc-300 leading-relaxed max-w-2xl mx-auto mb-8 font-normal [text-wrap:balance] text-center">
-            Hợp nhất quản trị thời gian làm việc tập trung, dữ liệu tài chính và giao thức thể hình Mesocycle với thuật toán TDEE thích ứng theo dữ liệu chuyển hóa thực tế của ZENOX.
+          <p className="text-base sm:text-lg text-zinc-400 leading-relaxed max-w-2xl mx-auto mb-8 font-normal [text-wrap:balance] text-center">
+            Hợp nhất lịch làm việc tập trung, quản trị tài chính và giao thức thể hình Mesocycle với mô hình TDEE thích ứng theo dữ liệu cơ thể thực tế.
           </p>
 
-          <div className="flex flex-wrap items-center justify-center gap-3.5">
+          <div className="flex flex-wrap items-center justify-center gap-3">
             <button
               onClick={onEnterApp}
-              className="inline-flex items-center gap-2 px-7 py-3 rounded-full bg-white hover:bg-zinc-100 text-zinc-950 text-sm font-semibold transition-all duration-200 cursor-pointer shadow-[0_4px_25px_rgba(255,255,255,0.25)] hover:scale-[1.01] active:scale-[0.98]"
+              className="inline-flex items-center gap-2 px-7 py-3 rounded-full bg-white hover:bg-zinc-100 text-zinc-950 text-sm font-semibold transition-colors duration-200 cursor-pointer"
             >
               <span>{isLoggedIn ? 'Vào Workspace Ngay' : 'Vào Ứng Dụng Ngay'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
 
             <button
+              type="button"
+              onClick={openIosAppShowcaseTab}
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#130a0e] hover:bg-[#1a0e13] border border-rose-500/30 text-zinc-100 text-sm font-medium transition-colors duration-200 cursor-pointer"
+            >
+              <Smartphone className="w-4 h-4 text-rose-400" />
+              <span>App iPhone</span>
+            </button>
+
+            <button
               onClick={() => navigateToSection('preview', 'ntn')}
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-zinc-200 hover:text-white text-sm font-medium transition-all duration-200 cursor-pointer active:scale-[0.98]"
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.1] text-zinc-300 hover:text-white text-sm font-medium transition-colors duration-200 cursor-pointer"
             >
               <span>Khám Phá Tính Năng</span>
               <span className="text-xs text-zinc-400">↓</span>
             </button>
           </div>
 
-          {/* 4 INTERACTIVE TELEMETRY CARDS WITH LIVE COUNT-UP */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 max-w-4xl mx-auto w-full mt-12 text-left">
+          {/* 4 INTERACTIVE TELEMETRY CARDS */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 max-w-4xl mx-auto w-full mt-12 text-left">
             <div
               onClick={() => navigateToSection('preview', 'ntn')}
-              className="card-futuristic-interactive p-4 rounded-2xl bg-white/[0.03] border border-white/10 cursor-pointer group"
+              className="p-4 rounded-2xl bg-[#0e070a] hover:bg-[#140a0e] border border-white/[0.08] hover:border-white/[0.16] transition-colors cursor-pointer group"
             >
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-mono text-zinc-400 group-hover:text-rose-300 transition-colors">
-                  01 / Lộ trình NTN
+                <span className="text-[11px] font-mono text-zinc-400 group-hover:text-zinc-200 transition-colors">
+                  01 · Lộ trình NTN
                 </span>
-                <span className="relative flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-500" />
-                </span>
+                <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
               </div>
-              <div className="text-base font-bold text-white mt-1.5 font-mono tabular-nums group-hover:text-rose-200 transition-colors">
+              <div className="text-base font-semibold text-white mt-2 font-mono tabular-nums">
                 {formatVnNumber(animatedKcal)} kcal
               </div>
-              <div className="text-xs text-zinc-400 mt-0.5 truncate">
+              <div className="text-xs text-zinc-400 mt-1 truncate">
                 {split.label} · RPE {weekSpec.rpe}
               </div>
             </div>
 
             <div
               onClick={() => navigateToSection('preview', 'tdee')}
-              className="card-futuristic-interactive p-4 rounded-2xl bg-white/[0.03] border border-white/10 cursor-pointer group"
+              className="p-4 rounded-2xl bg-[#0e070a] hover:bg-[#140a0e] border border-white/[0.08] hover:border-white/[0.16] transition-colors cursor-pointer group"
             >
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-mono text-zinc-400 group-hover:text-emerald-300 transition-colors">
-                  02 / TDEE Thích ứng
+                <span className="text-[11px] font-mono text-zinc-400 group-hover:text-zinc-200 transition-colors">
+                  02 · TDEE Thích ứng
                 </span>
-                <span className="relative flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
-                </span>
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
               </div>
-              <div className="text-base font-bold text-rose-300 mt-1.5 font-mono tabular-nums group-hover:text-emerald-300 transition-colors">
+              <div className="text-base font-semibold text-white mt-2 font-mono tabular-nums">
                 {formatVnNumber(animatedIntake)} kcal/ngày
               </div>
-              <div className="text-xs text-zinc-400 mt-0.5 truncate">
+              <div className="text-xs text-zinc-400 mt-1 truncate">
                 EMA {tdeeData.emaWeight} · {tdeeData.weeklyRate}
               </div>
             </div>
 
             <div
               onClick={() => navigateToSection('preview', 'schedule')}
-              className="card-futuristic-interactive p-4 rounded-2xl bg-white/[0.03] border border-white/10 cursor-pointer group"
+              className="p-4 rounded-2xl bg-[#0e070a] hover:bg-[#140a0e] border border-white/[0.08] hover:border-white/[0.16] transition-colors cursor-pointer group"
             >
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-mono text-zinc-400 group-hover:text-blue-300 transition-colors">
-                  03 / Lịch trình Khối
+                <span className="text-[11px] font-mono text-zinc-400 group-hover:text-zinc-200 transition-colors">
+                  03 · Lịch trình Khối
                 </span>
-                <span className="relative flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-blue-500" />
-                </span>
+                <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />
               </div>
-              <div className="text-base font-bold text-white mt-1.5 font-mono tabular-nums group-hover:text-blue-200 transition-colors">
+              <div className="text-base font-semibold text-white mt-2 font-mono tabular-nums">
                 {scheduleData.adherence}
               </div>
-              <div className="text-xs text-zinc-400 mt-0.5 truncate">{scheduleData.deepWorkHours}</div>
+              <div className="text-xs text-zinc-400 mt-1 truncate">{scheduleData.deepWorkHours}</div>
             </div>
 
             <div
               onClick={() => navigateToSection('preview', 'finance')}
-              className="card-futuristic-interactive p-4 rounded-2xl bg-white/[0.03] border border-white/10 cursor-pointer group"
+              className="p-4 rounded-2xl bg-[#0e070a] hover:bg-[#140a0e] border border-white/[0.08] hover:border-white/[0.16] transition-colors cursor-pointer group"
             >
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-mono text-zinc-400 group-hover:text-amber-300 transition-colors">
-                  04 / Tài chính cá nhân
+                <span className="text-[11px] font-mono text-zinc-400 group-hover:text-zinc-200 transition-colors">
+                  04 · Tài chính cá nhân
                 </span>
-                <span className="relative flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500" />
-                </span>
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
               </div>
-              <div className="text-base font-bold text-emerald-400 mt-1.5 font-mono tabular-nums group-hover:text-amber-200 transition-colors">
+              <div className="text-base font-semibold text-white mt-2 font-mono tabular-nums">
                 +{formatVnNumber(animatedSurplus)} ₫
               </div>
-              <div className="text-xs text-zinc-400 mt-0.5 truncate">Tích lũy &amp; đầu tư 35%</div>
+              <div className="text-xs text-zinc-400 mt-1 truncate">Tích lũy &amp; đầu tư 35%</div>
             </div>
           </div>
         </div>
@@ -701,7 +911,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         <div className="relative z-30 pb-6 px-6 sm:px-10 flex items-center justify-between text-xs text-zinc-400 font-mono select-none">
           <button
             onClick={() => navigateToSection('preview', 'ntn')}
-            className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-white/[0.03] hover:bg-white/[0.07] border border-white/10 text-zinc-300 hover:text-white transition-all cursor-pointer group"
+            className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.08] text-zinc-300 hover:text-white transition-colors cursor-pointer group"
           >
             <div className="w-4 h-4 rounded-full bg-white/[0.08] flex items-center justify-center group-hover:translate-y-0.5 transition-transform">
               <ArrowDown className="w-2.5 h-2.5 text-white" />
@@ -709,29 +919,32 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <span className="text-[11px]">Cuộn xuống xem bảng điều khiển</span>
           </button>
 
-          <div className="text-[11px] text-zinc-400">ZENOX OS · Khoa Học Thể Hình &amp; Hiệu Suất</div>
+          <div className="text-[11px] text-zinc-500">ZENOX OS · Khoa Học Thể Hình &amp; Hiệu Suất</div>
         </div>
+        </>
+        )}
       </div>
 
+      {landingMode === 'overview' ? (
+        <>
       {/* SECTION 2: INTERACTIVE PERFORMANCE TERMINAL */}
-      <section id="preview" className="pt-24 pb-16 px-4 sm:px-6 max-w-7xl mx-auto relative z-10">
-        <div className="max-w-3xl mb-12 space-y-3 zenox-reveal">
-          <div className="text-xs font-mono text-rose-400 tracking-wider">BẢNG ĐIỀU KHIỂN TƯƠNG TÁC THỰC TẾ</div>
-          <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-white [text-wrap:balance]">
+      <section id="preview" className="pt-20 pb-16 px-4 sm:px-6 max-w-7xl mx-auto relative z-10">
+        <div className="max-w-3xl mb-10 space-y-2.5 zenox-reveal">
+          <div className="text-xs font-mono text-rose-400">Bảng điều khiển tương tác thực tế</div>
+          <h2 className="text-3xl sm:text-4xl font-semibold tracking-tight text-white [text-wrap:balance]">
             Trải nghiệm hệ điều hành ZENOX
           </h2>
-          <p className="text-sm text-zinc-300 leading-relaxed [text-wrap:balance]">
+          <p className="text-sm text-zinc-400 leading-relaxed [text-wrap:balance]">
             Tùy chỉnh trực tiếp lịch tập, tuần chu kỳ, mục tiêu năng lượng và thu nhập tháng bên dưới để quan sát mô hình tính toán phản hồi theo thời gian thực.
           </p>
         </div>
 
         <div
-          className={`zenox-reveal relative rounded-[28px] p-[1.5px] bg-gradient-to-b from-white/30 via-white/10 to-transparent shadow-[0_25px_90px_-20px_rgba(225,29,72,0.35),0_0_60px_rgba(0,0,0,0.85)] transition-all duration-500 ${
-            highlightedSection === 'preview' ? 'animate-target-pulse ring-2 ring-rose-500/60' : ''
+          className={`zenox-reveal relative rounded-3xl border border-white/[0.1] bg-[#0a0508] shadow-[0_24px_80px_rgba(0,0,0,0.85)] overflow-hidden transition-all duration-500 ${
+            highlightedSection === 'preview' ? 'ring-2 ring-rose-500/50' : ''
           }`}
         >
-          <div className="rounded-[26px] bg-[#0c050a]/95 backdrop-blur-3xl border border-white/[0.08] overflow-hidden shadow-2xl relative">
-            <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/40 to-transparent z-20" />
+          <div className="relative">
 
             <div className="h-14 px-6 bg-white/[0.02] backdrop-blur-md border-b border-white/[0.08] flex items-center justify-between text-xs">
               <div className="flex items-center gap-3">
@@ -1195,18 +1408,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       </section>
 
       {/* SECTION 3: FOUR CORE PILLARS */}
-      <section id="pillars" className="py-24 border-t border-white/[0.08] px-4 sm:px-6 max-w-7xl mx-auto relative z-10">
-        <div className="max-w-2xl mb-16 space-y-3 zenox-reveal">
-          <div className="text-xs font-mono text-rose-400 tracking-wider">HỆ THỐNG VẬN HÀNH TOÀN DIỆN</div>
-          <h2 className="text-3xl font-bold tracking-tight text-white [text-wrap:balance]">
+      <section id="pillars" className="py-20 border-t border-white/[0.08] px-4 sm:px-6 max-w-7xl mx-auto relative z-10">
+        <div className="max-w-2xl mb-12 space-y-2.5 zenox-reveal">
+          <div className="text-xs font-mono text-rose-400">Hệ thống vận hành toàn diện</div>
+          <h2 className="text-3xl font-semibold tracking-tight text-white [text-wrap:balance]">
             Bốn trụ cột hiệu suất cao
           </h2>
-          <p className="text-sm text-zinc-300 leading-relaxed [text-wrap:balance]">
+          <p className="text-sm text-zinc-400 leading-relaxed [text-wrap:balance]">
             Mỗi module được thiết kế với độ chuẩn xác cao, dựa trên nguyên tắc khoa học thực nghiệm của ZENOX thay vì ước tính cảm tính.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 items-stretch">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5 items-stretch">
           {[
             {
               icon: Dumbbell,
@@ -1237,16 +1450,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             return (
               <div
                 key={pillar.title}
-                style={{ transitionDelay: `${idx * 70}ms` }}
-                className="zenox-reveal relative group p-6 rounded-3xl bg-white/[0.025] hover:bg-white/[0.045] backdrop-blur-2xl border border-white/10 hover:border-white/20 transition-all duration-300 shadow-[0_10px_30px_rgba(0,0,0,0.5)] flex flex-col justify-between space-y-6 h-full"
+                style={{ transitionDelay: `${idx * 60}ms` }}
+                className="zenox-reveal relative group p-6 rounded-2xl bg-[#0d0609] hover:bg-[#130a0e] border border-white/[0.08] hover:border-white/[0.16] transition-colors duration-200 flex flex-col justify-between space-y-6 h-full"
               >
-                <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent" />
                 <div className="space-y-4">
-                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-rose-500/25 to-rose-700/10 border border-rose-500/35 flex items-center justify-center text-rose-300 shadow-[0_0_20px_rgba(225,29,72,0.25)]">
-                    <Icon className="w-6 h-6" />
+                  <div className="w-11 h-11 rounded-xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-center text-rose-400">
+                    <Icon className="w-5 h-5" />
                   </div>
-                  <h3 className="text-lg font-bold text-white [text-wrap:balance]">{pillar.title}</h3>
-                  <p className="text-xs text-zinc-300 leading-relaxed [text-wrap:balance]">{pillar.desc}</p>
+                  <h3 className="text-lg font-semibold text-white [text-wrap:balance]">{pillar.title}</h3>
+                  <p className="text-xs text-zinc-400 leading-relaxed [text-wrap:balance]">{pillar.desc}</p>
                 </div>
                 <ul className="text-xs font-mono text-zinc-400 space-y-2 pt-4 border-t border-white/[0.06]">
                   {pillar.bullets.map((b) => (
@@ -1263,26 +1475,26 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       </section>
 
       {/* SECTION 4: COMPARISON MATRIX */}
-      <section id="science" className="py-24 border-t border-white/[0.08] px-4 sm:px-6 max-w-7xl mx-auto relative z-10">
-        <div className="max-w-2xl mb-16 space-y-3 zenox-reveal">
-          <div className="text-xs font-mono text-rose-400 tracking-wider">SO SÁNH BẢN CHẤT</div>
-          <h2 className="text-3xl font-bold tracking-tight text-white [text-wrap:balance]">
+      <section id="science" className="py-20 border-t border-white/[0.08] px-4 sm:px-6 max-w-7xl mx-auto relative z-10">
+        <div className="max-w-2xl mb-12 space-y-2.5 zenox-reveal">
+          <div className="text-xs font-mono text-rose-400">So sánh bản chất</div>
+          <h2 className="text-3xl font-semibold tracking-tight text-white [text-wrap:balance]">
             Nguyên lý khoa học vs. Phương pháp truyền thống
           </h2>
-          <p className="text-sm text-zinc-300 leading-relaxed [text-wrap:balance]">
+          <p className="text-sm text-zinc-400 leading-relaxed [text-wrap:balance]">
             Sự khác biệt giữa các ứng dụng ước tính tĩnh thông thường và hệ thống thích ứng dữ liệu thực nghiệm của ZENOX.
           </p>
         </div>
 
         <div
-          className={`zenox-reveal rounded-3xl border border-white/10 overflow-hidden bg-white/[0.02] backdrop-blur-2xl shadow-2xl transition-all duration-500 ${
-            highlightedSection === 'science' ? 'animate-target-pulse ring-2 ring-rose-500/60' : ''
+          className={`zenox-reveal rounded-3xl border border-white/[0.08] overflow-hidden bg-[#0a0508] transition-all duration-300 ${
+            highlightedSection === 'science' ? 'ring-2 ring-rose-500/50' : ''
           }`}
         >
           <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-white/[0.08]">
-            <div className="p-8 space-y-6 bg-black/40">
-              <div className="text-xs font-mono text-zinc-500 uppercase tracking-wider font-bold">
-                ỨNG DỤNG TRUYỀN THỐNG
+            <div className="p-8 space-y-6 bg-[#070305]">
+              <div className="text-xs font-mono text-zinc-500 font-semibold">
+                Ứng dụng truyền thống
               </div>
               <ul className="space-y-4 text-xs text-zinc-400 leading-relaxed">
                 <li className="flex items-start gap-3">
@@ -1306,11 +1518,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </ul>
             </div>
 
-            <div className="p-8 space-y-6 bg-gradient-to-br from-rose-950/25 via-white/[0.02] to-transparent relative">
-              <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-rose-500/40 to-transparent" />
-              <div className="text-xs font-mono text-rose-300 uppercase tracking-wider font-bold flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-rose-500 shadow-[0_0_8px_rgba(225,29,72,0.8)]" />
-                HỆ THỐNG ZENOX ADAPTIVE CORE
+            <div className="p-8 space-y-6 bg-[#11080c] relative">
+              <div className="text-xs font-mono text-rose-400 font-semibold flex items-center gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                <span>Hệ thống ZENOX Adaptive Core</span>
               </div>
               <ul className="space-y-4 text-xs text-zinc-200 leading-relaxed">
                 <li className="flex items-start gap-3">
@@ -1336,6 +1547,88 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
         </div>
       </section>
+      </>
+      ) : (
+        <section className="py-20 px-4 sm:px-6 max-w-7xl mx-auto relative z-10 space-y-16">
+          {/* Capabilities Bento Grid */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+            {[
+              {
+                icon: Dumbbell,
+                color: 'text-rose-400',
+                title: 'Log Tập Nhanh 0ms Trong Gym',
+                desc: 'Đếm giờ nghỉ nền, cảnh báo vượt RPE, tính bánh tạ Barbell Plates và kỷ lục E1RM tự động ngay cả khi mất sóng ở tầng hầm.',
+              },
+              {
+                icon: Bell,
+                color: 'text-emerald-400',
+                title: 'Thông Báo Nghỉ & Rung Haptic',
+                desc: 'Tích hợp Capacitor Native Local Notifications + Haptics: khóa màn hình iPhone vẫn nhận chuông đúng giây kết thúc nghỉ giữa hiệp.',
+              },
+              {
+                icon: Flame,
+                color: 'text-amber-400',
+                title: 'Chỉ Số Sinh Trắc Thật 100%',
+                desc: 'Bắt đầu với thông số cơ thể thật của chính bạn. Ghi nhanh Macro, cân nặng EMA, vòng đo Navy & tách biệt Bộ đếm Hành trình.',
+              },
+              {
+                icon: ShieldCheck,
+                color: 'text-sky-400',
+                title: 'Đồng Bộ Cloud & Mã Khôi Phục ZNX',
+                desc: 'Dùng chung 1 tài khoản Email trên Web & iPhone để đồng bộ sự kiện 2 chiều, kèm mã khôi phục cá nhân tránh mất tài khoản.',
+              },
+            ].map((card) => {
+              const Icon = card.icon;
+              return (
+                <div
+                  key={card.title}
+                  className="p-6 rounded-3xl bg-white/[0.03] border border-white/[0.09] hover:border-white/20 transition-all space-y-3"
+                >
+                  <div className="w-11 h-11 rounded-2xl bg-white/[0.06] border border-white/10 flex items-center justify-center">
+                    <Icon className={`w-5 h-5 ${card.color}`} />
+                  </div>
+                  <h3 className="text-base font-bold text-white">{card.title}</h3>
+                  <p className="text-xs text-zinc-400 leading-relaxed">{card.desc}</p>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* 3-Step iPhone Installation Card */}
+          <div className="rounded-3xl border border-white/10 bg-gradient-to-br from-rose-950/20 via-white/[0.02] to-sky-950/20 p-6 sm:p-10 space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <div className="text-xs font-mono text-sky-300 tracking-wider uppercase">CÀI ĐẶT TRÊN IPHONE</div>
+                <h2 className="text-2xl sm:text-3xl font-bold text-white mt-1">
+                  2 cách đưa ZENOX lên màn hình chính iPhone
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={onEnterApp}
+                className="px-6 py-3 rounded-full bg-white text-zinc-950 hover:bg-zinc-100 text-xs font-bold cursor-pointer shrink-0 transition-all"
+              >
+                Trải nghiệm ngay trên trình duyệt →
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5 text-xs">
+              <div className="p-5 rounded-2xl bg-black/40 border border-white/10 space-y-2.5">
+                <div className="font-mono text-[11px] font-bold text-rose-300 uppercase">Cách 1 · App Native (.ipa)</div>
+                <p className="text-zinc-300 leading-relaxed">
+                  Tải file <code className="text-white font-mono">ZENOX-unsigned.ipa</code> từ GitHub Actions / Releases và cài đặt bằng <strong>SideStore</strong>, <strong>AltStore</strong> hoặc <strong>Sideloadly</strong> để dùng đầy đủ Rung Haptic &amp; Thông báo nền.
+                </p>
+              </div>
+              <div className="p-5 rounded-2xl bg-black/40 border border-white/10 space-y-2.5">
+                <div className="font-mono text-[11px] font-bold text-sky-300 uppercase">Cách 2 · Web App Độc Lập (PWA)</div>
+                <p className="text-zinc-300 leading-relaxed">
+                  Mở đường dẫn ZENOX trên <strong>Safari iPhone</strong> → bấm nút <strong>Chia sẻ (Share)</strong> → chọn <strong>Thêm vào Màn hình chính (Add to Home Screen)</strong> để chạy toàn màn hình không cần cáp máy tính.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* FOOTER */}
       <footer className="border-t border-white/[0.08] py-8 px-6 bg-[#040102]/90 backdrop-blur-xl relative z-10">

@@ -12,8 +12,7 @@ import {
   AlertCircle,
   KeyRound,
   CheckCircle2,
-  Calendar,
-  XCircle,
+  HeartPulse,
   Sparkles,
   Copy,
 } from 'lucide-react';
@@ -22,14 +21,14 @@ import {
   registerZenoxAccount,
   loginWithGoogleAccount,
   completeGoogleRedirectLogin,
-  syncGoogleCalendarData,
-  getAccountSyncConsent,
   setAccountSyncConsent,
   requestPasswordReset,
   resetLocalAccountPassword,
   ZenoxUser,
 } from '../../services/zenoxAuth';
 import { accountStorage } from '../../services/accountStorage';
+import { getWebAuthOrigin, setWebAuthOrigin } from '../../services/nativeGoogleAuth';
+import { formatDateString } from '../../utils/calendarUtils';
 import { notifySuccess } from '../../utils/notify';
 
 interface LoginModalProps {
@@ -82,9 +81,15 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   const [isSubmittingConsent, setIsSubmittingConsent] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Consent Step: Ask user if they agree to sync Google Calendar data
+  // Onboarding Step: Prompt new user to enter real body biometrics (optional; required later to open Health tab)
   const [pendingUser, setPendingUser] = useState<ZenoxUser | null>(null);
-  const [isAskingSyncConsent, setIsAskingSyncConsent] = useState(false);
+  const [isAskingBiometrics, setIsAskingBiometrics] = useState(false);
+  const [bioSex, setBioSex] = useState<'male' | 'female'>('male');
+  const [bioAge, setBioAge] = useState('');
+  const [bioHeightCm, setBioHeightCm] = useState('');
+  const [bioWeightKg, setBioWeightKg] = useState('');
+  const [bioGoal, setBioGoal] = useState<'cut' | 'maintain' | 'bulk'>('maintain');
+  const [bioTargetWeightKg, setBioTargetWeightKg] = useState('');
 
   // Cinematic Authentication Handshake (2.2 seconds transition before entering workspace)
   const [isProcessing, setIsProcessing] = useState(false);
@@ -95,6 +100,15 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   const [customClientIdInput, setCustomClientIdInput] = useState(() =>
     typeof localStorage !== 'undefined' ? localStorage.getItem('gcal_custom_client_id') || '' : ''
   );
+  const [showWebRelaySettings, setShowWebRelaySettings] = useState(false);
+  const [webRelayOriginInput, setWebRelayOriginInput] = useState(() => getWebAuthOrigin());
+
+  const isNativeIosApp =
+    typeof window !== 'undefined' &&
+    Boolean(
+      (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.() ||
+        window.location.protocol === 'capacitor:'
+    );
 
   const timersRef = useRef<number[]>([]);
   const errorBannerRef = useRef<HTMLDivElement | null>(null);
@@ -117,7 +131,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     setIsSubmittingGoogle(false);
     setIsSubmittingConsent(false);
     setPendingUser(null);
-    setIsAskingSyncConsent(false);
+    setIsAskingBiometrics(false);
     setIsProcessing(false);
     setForgotStep('email');
     setForgotNotice(null);
@@ -163,13 +177,13 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   /**
    * Cinematic Auth Handshake before launching Workspace
    */
-  const startCinematicAuthHandshake = (user: ZenoxUser, syncAgreed: boolean) => {
+  const startCinematicAuthHandshake = (user: ZenoxUser, syncAgreed: boolean = false) => {
     clearHandshakeTimers();
     setIsProcessing(true);
     setIsSubmittingForm(false);
     setIsSubmittingGoogle(false);
     setIsSubmittingConsent(false);
-    setIsAskingSyncConsent(false);
+    setIsAskingBiometrics(false);
     setProcessStep(1);
     setProcessPercent(28);
     setProcessStatus(
@@ -183,12 +197,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({
       setProcessPercent(68);
       setProcessStatus(
         lang === 'vi'
-          ? syncAgreed
-            ? 'Đang đồng bộ dữ liệu Google Calendar chính xác...'
-            : 'Đang thiết lập tài khoản ở trạng thái mới hoàn toàn...'
-          : syncAgreed
-            ? 'Synchronizing Google Calendar data accurately...'
-            : 'Initializing fresh blank workspace...'
+          ? 'Đang khởi tạo không gian cá nhân sạch hoàn toàn...'
+          : 'Initializing clean personal workspace...'
       );
     }, 750);
 
@@ -210,47 +220,134 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     timersRef.current = [t1, t2, t3];
   };
 
-  const proceedWithAuthenticatedUser = async (user: ZenoxUser) => {
-    const existingConsent = getAccountSyncConsent(user.uid, user.email);
-    if (existingConsent) {
-      const isAgreed = existingConsent === 'agreed';
-      if (isAgreed && typeof localStorage !== 'undefined') {
-        const token = localStorage.getItem('gcal_real_access_token');
-        if (token) {
-          await syncGoogleCalendarData(token, user.uid);
-        }
+  const hasAccountBiometrics = (uid: string): boolean => {
+    try {
+      const rawProfile = accountStorage.getItem('gcal_ctg_profile', uid);
+      if (rawProfile) {
+        const parsed = JSON.parse(rawProfile);
+        if (parsed?.biometricsCompleted === true && Number(parsed?.heightCm) > 0) return true;
       }
-      startCinematicAuthHandshake(user, isAgreed);
+      const rawBody = accountStorage.getItem('gcal_ctg_body_points', uid);
+      if (rawBody) {
+        const list = JSON.parse(rawBody);
+        if (Array.isArray(list) && list.length > 0) return true;
+      }
+    } catch {}
+    return false;
+  };
+
+  const ensureCleanEmptyCalendar = (uid: string, email?: string | null) => {
+    setAccountSyncConsent(uid, email, 'declined');
+    if (accountStorage.getItem('gcal_events', uid) === null) {
+      accountStorage.setItem('gcal_events', JSON.stringify([]), uid);
+    }
+  };
+
+  const proceedWithAuthenticatedUser = async (user: ZenoxUser) => {
+    ensureCleanEmptyCalendar(user.uid, user.email);
+
+    // Pre-hydrate cloud data from Firestore before checking biometrics gate so signing in
+    // on a second device (e.g. iPhone App after Web) immediately restores all Web data.
+    const fbUid = user.firebaseUid || (user.uid && !user.uid.startsWith('zenox-usr-') ? user.uid.replace(/^google-/, '') : undefined);
+    if (fbUid) {
+      try {
+        const { auth } = await import('../../services/auth');
+        if (auth.currentUser?.uid === fbUid) {
+          const { hydrateLocalAccountFromFirestore } = await import('../../services/firestoreSync');
+          await hydrateLocalAccountFromFirestore(fbUid, user.uid);
+        }
+      } catch {
+        // Offline / Firestore unavailable: continue with local vault cleanly
+      }
+    }
+
+    if (hasAccountBiometrics(user.uid)) {
+      startCinematicAuthHandshake(user, false);
       return;
     }
 
     setPendingUser(user);
-    setIsAskingSyncConsent(true);
+    setErrorMessage(null);
+    setIsAskingBiometrics(true);
   };
 
-  const handleConsentChoice = async (agree: boolean) => {
+  const handleSaveInitialBiometrics = (e: React.FormEvent) => {
+    e.preventDefault();
     if (!pendingUser || isSubmittingConsent) return;
-    setIsSubmittingConsent(true);
     setErrorMessage(null);
 
-    try {
-      setAccountSyncConsent(pendingUser.uid, pendingUser.email, agree ? 'agreed' : 'declined');
+    const age = Number(bioAge);
+    const heightCm = Number(bioHeightCm);
+    const weightKg = Number(bioWeightKg);
+    const targetWeight = bioTargetWeightKg ? Number(bioTargetWeightKg) : weightKg;
 
-      if (agree) {
-        const token =
-          typeof localStorage !== 'undefined' ? localStorage.getItem('gcal_real_access_token') : null;
-        if (token) {
-          await syncGoogleCalendarData(token, pendingUser.uid);
-        }
-        startCinematicAuthHandshake(pendingUser, true);
-      } else {
-        accountStorage.setItem('gcal_events', JSON.stringify([]), pendingUser.uid);
-        startCinematicAuthHandshake(pendingUser, false);
-      }
+    if (!Number.isFinite(age) || age < 10 || age > 100) {
+      setErrorMessage(lang === 'vi' ? 'Vui lòng nhập tuổi hợp lệ (10 – 100).' : 'Please enter a valid age (10 – 100).');
+      return;
+    }
+    if (!Number.isFinite(heightCm) || heightCm < 100 || heightCm > 250) {
+      setErrorMessage(lang === 'vi' ? 'Vui lòng nhập chiều cao hợp lệ (100 – 250 cm).' : 'Please enter a valid height (100 – 250 cm).');
+      return;
+    }
+    if (!Number.isFinite(weightKg) || weightKg < 25 || weightKg > 300) {
+      setErrorMessage(lang === 'vi' ? 'Vui lòng nhập cân nặng hợp lệ (25 – 300 kg).' : 'Please enter a valid weight (25 – 300 kg).');
+      return;
+    }
+
+    setIsSubmittingConsent(true);
+    try {
+      const todayStr = formatDateString(new Date());
+      const ctgProfilePayload = {
+        name: pendingUser.displayName,
+        email: pendingUser.email,
+        sex: bioSex,
+        age: Math.round(age),
+        heightCm: Math.round(heightCm * 10) / 10,
+        goal: bioGoal,
+        activity: 'moderate',
+        targetWeightKg: Math.round(targetWeight * 10) / 10,
+        targetBodyFatPct: bioSex === 'male' ? 15 : 22,
+        stepGoal: 8000,
+        biometricsCompleted: true,
+      };
+      accountStorage.setItem('gcal_ctg_profile', JSON.stringify(ctgProfilePayload), pendingUser.uid);
+      accountStorage.setItem(
+        'gcal_prod_health_profile',
+        JSON.stringify({
+          heightCm: ctgProfilePayload.heightCm,
+          targetWeightKg: ctgProfilePayload.targetWeightKg,
+          dailyWaterMl: 2500,
+          dailySteps: 8000,
+          dailySleepHours: 8,
+        }),
+        pendingUser.uid
+      );
+      accountStorage.setItem(
+        'gcal_ctg_body_points',
+        JSON.stringify([
+          {
+            id: `bp-init-${Date.now()}`,
+            date: todayStr,
+            weightKg: Math.round(weightKg * 10) / 10,
+            bodyFatPct: 0,
+            note: lang === 'vi' ? 'Chỉ số khởi tạo ban đầu' : 'Initial baseline metrics',
+            createdAt: Date.now(),
+          },
+        ]),
+        pendingUser.uid
+      );
+      startCinematicAuthHandshake(pendingUser, false);
     } catch (err: any) {
-      setErrorMessage(err?.message || (lang === 'vi' ? 'Không thể hoàn tất thiết lập.' : 'Setup failed.'));
+      setErrorMessage(err?.message || (lang === 'vi' ? 'Không thể lưu chỉ số.' : 'Could not save biometrics.'));
       setIsSubmittingConsent(false);
     }
+  };
+
+  const handleSkipBiometrics = () => {
+    if (!pendingUser || isSubmittingConsent) return;
+    setIsSubmittingConsent(true);
+    ensureCleanEmptyCalendar(pendingUser.uid, pendingUser.email);
+    startCinematicAuthHandshake(pendingUser, false);
   };
 
   const handleGoogleSignInClick = async (explicitClientId?: string) => {
@@ -259,7 +356,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     setIsSubmittingGoogle(true);
 
     try {
-      const res = await loginWithGoogleAccount(explicitClientId);
+      const normalizedOrigin = isNativeIosApp ? setWebAuthOrigin(webRelayOriginInput) || undefined : undefined;
+      const res = await loginWithGoogleAccount(explicitClientId, normalizedOrigin);
       if (res.redirecting) {
         return;
       }
@@ -418,7 +516,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
 
       <div className="relative w-full max-w-md rounded-3xl bg-[#090306] border border-white/15 p-5 sm:p-8 shadow-[0_25px_90px_rgba(0,0,0,0.98),0_0_80px_rgba(225,29,72,0.22)] flex flex-col items-center select-none text-zinc-100 max-h-[92dvh] overflow-y-auto">
         {/* Close Button (Hidden in standalone app login or during processing) */}
-        {!standalone && !isProcessing && !isAskingSyncConsent && (
+        {!standalone && !isProcessing && !isAskingBiometrics && (
           <button
             type="button"
             onClick={onClose}
@@ -477,33 +575,32 @@ export const LoginModal: React.FC<LoginModalProps> = ({
               <span>Xác thực bảo mật SHA-256 · Thiết lập Workspace riêng</span>
             </div>
           </div>
-        ) : isAskingSyncConsent && pendingUser ? (
+        ) : isAskingBiometrics && pendingUser ? (
           /* ========================================================= */
-          /* VIEW 1: STEP 2 - CALENDAR SYNC CONFIRMATION PROMPT        */
+          /* VIEW 1: STEP 2 - REAL USER BIOMETRICS ONBOARDING           */
           /* ========================================================= */
-          <div className="w-full py-4 flex flex-col items-center text-center animate-in fade-in zoom-in-95 duration-200">
-            <div className="relative w-20 h-20 mb-4 flex items-center justify-center">
-              <div className="absolute inset-0 rounded-full border-2 border-sky-500/30 border-t-sky-400 animate-spin [animation-duration:3.5s]" />
-              <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-sky-500/20 via-blue-600/20 to-rose-500/20 border border-sky-500/40 flex items-center justify-center shadow-[0_0_30px_rgba(2,132,199,0.35)] backdrop-blur-md">
-                <Calendar className="w-7 h-7 text-sky-400" />
-              </div>
+          <div className="w-full py-2 flex flex-col items-center text-center animate-in fade-in zoom-in-95 duration-200">
+            <div className="w-14 h-14 mb-3 rounded-2xl bg-gradient-to-tr from-rose-500/20 via-pink-600/20 to-amber-500/20 border border-rose-500/40 flex items-center justify-center shadow-[0_0_25px_rgba(225,29,72,0.3)]">
+              <HeartPulse className="w-7 h-7 text-rose-400" />
             </div>
 
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-500/10 border border-sky-500/25 text-sky-300 text-[10px] font-mono tracking-widest uppercase mb-2.5 shadow-sm">
-              <Sparkles className="w-3 h-3 text-sky-400" />
-              <span>BƯỚC XÁC NHẬN ĐỒNG BỘ DỮ LIỆU</span>
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500/10 border border-rose-500/25 text-rose-300 text-[10px] font-mono tracking-widest uppercase mb-2">
+              <Sparkles className="w-3 h-3 text-rose-400" />
+              <span>{lang === 'vi' ? 'CHỈ SỐ CƠ THỂ CỦA BẠN' : 'YOUR BODY BIOMETRICS'}</span>
             </div>
 
-            <h3 className="text-base sm:text-lg font-bold text-white mb-2">
-              Đồng bộ dữ liệu từ Google Calendar?
+            <h3 className="text-base sm:text-lg font-bold text-white mb-1.5">
+              {lang === 'vi' ? `Thiết lập hồ sơ sinh trắc cho ${pendingUser.displayName}` : `Set up biometrics for ${pendingUser.displayName}`}
             </h3>
 
-            <p className="text-xs text-zinc-300 leading-relaxed max-w-sm mb-5 px-1">
-              Chào mừng <strong className="text-white font-semibold">{pendingUser.displayName}</strong>! Bạn có đồng ý đồng bộ các lịch hẹn và sự kiện từ Google Calendar vào Workspace không?
+            <p className="text-xs text-zinc-300 leading-relaxed max-w-sm mb-4 px-1">
+              {lang === 'vi'
+                ? 'ZENOX không dùng dữ liệu giả. Nhập chỉ số thực tế để tính chuẩn BMR/TDEE và mở khóa phân hệ Sức khỏe (hoặc bỏ qua nếu chỉ dùng Lịch & Công việc trước).'
+                : 'ZENOX never fills fake biometrics. Enter your real measurements to unlock Health & TDEE, or skip for now.'}
             </p>
 
             {issuedRecoveryCode && (
-              <div className="w-full mb-5 p-3.5 rounded-2xl bg-amber-500/10 border border-amber-400/35 text-left space-y-2">
+              <div className="w-full mb-4 p-3.5 rounded-2xl bg-amber-500/10 border border-amber-400/35 text-left space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-semibold text-amber-300 flex items-center gap-1.5">
                     <KeyRound className="w-3.5 h-3.5" />
@@ -523,47 +620,157 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                 </div>
                 <p className="text-[10px] text-zinc-300 leading-relaxed">
                   {lang === 'vi'
-                    ? 'Hãy lưu lại mã này (Notes/Ảnh chụp màn hình) để tự đặt lại mật khẩu và khôi phục tài khoản khi offline hoặc không dùng email.'
-                    : 'Save this key safely to reset your password and recover local data anytime.'}
+                    ? 'Hãy lưu lại mã này để tự đặt lại mật khẩu và khôi phục tài khoản khi cần.'
+                    : 'Save this key safely to reset your password and recover your account anytime.'}
                 </p>
               </div>
             )}
 
             {errorMessage && (
-              <div className="w-full mb-4 p-3 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-start gap-2 text-left">
+              <div className="w-full mb-3 p-3 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-start gap-2 text-left">
                 <AlertCircle className="w-4 h-4 shrink-0 text-rose-400 mt-0.5" />
                 <span>{errorMessage}</span>
               </div>
             )}
 
-            <div className="w-full space-y-3">
-              <button
-                type="button"
-                disabled={isSubmittingConsent}
-                onClick={() => handleConsentChoice(true)}
-                className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-sky-600 via-blue-600 to-indigo-600 hover:from-sky-500 hover:to-blue-500 text-white font-semibold text-xs flex items-center justify-center gap-2.5 shadow-[0_4px_25px_rgba(2,132,199,0.45)] transition-all cursor-pointer group active:scale-[0.99] disabled:opacity-60"
-              >
-                <CheckCircle2 className="w-4 h-4 text-emerald-300 transition-transform group-hover:scale-110" />
-                <span className="text-sm">
-                  {isSubmittingConsent ? 'Đang đồng bộ...' : 'Đồng ý đồng bộ dữ liệu lịch'}
-                </span>
-              </button>
+            <form onSubmit={handleSaveInitialBiometrics} className="w-full space-y-3 text-left">
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">
+                    {lang === 'vi' ? 'Giới tính' : 'Sex'}
+                  </label>
+                  <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-white/[0.04] border border-white/10">
+                    {(['male', 'female'] as const).map((sexVal) => (
+                      <button
+                        key={sexVal}
+                        type="button"
+                        onClick={() => setBioSex(sexVal)}
+                        className={`py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                          bioSex === sexVal
+                            ? 'bg-rose-600 text-white'
+                            : 'text-zinc-400 hover:text-white'
+                        }`}
+                      >
+                        {sexVal === 'male' ? (lang === 'vi' ? 'Nam' : 'Male') : (lang === 'vi' ? 'Nữ' : 'Female')}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-              <button
-                type="button"
-                disabled={isSubmittingConsent}
-                onClick={() => handleConsentChoice(false)}
-                className="w-full py-3 px-4 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-zinc-400 hover:text-white font-medium text-xs flex items-center justify-center gap-2 transition-all cursor-pointer group disabled:opacity-60"
-              >
-                <XCircle className="w-4 h-4 text-zinc-500 group-hover:text-rose-400 transition-colors" />
-                <span>Không đồng ý (Bắt đầu với tài khoản trống)</span>
-              </button>
-            </div>
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">
+                    {lang === 'vi' ? 'Tuổi' : 'Age'} *
+                  </label>
+                  <input
+                    type="number"
+                    min={10}
+                    max={100}
+                    required
+                    value={bioAge}
+                    onChange={(e) => setBioAge(e.target.value)}
+                    placeholder="22"
+                    className="w-full px-3 py-2 rounded-xl bg-white/[0.04] border border-white/10 text-white text-base sm:text-xs font-mono focus:outline-none focus:border-rose-500/60"
+                  />
+                </div>
+              </div>
 
-            <div className="mt-5 text-[10px] text-zinc-400 font-mono flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />
-              <span>Dữ liệu có thể tùy chỉnh hoặc đồng bộ lại bất kỳ lúc nào</span>
-            </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">
+                    {lang === 'vi' ? 'Chiều cao (cm)' : 'Height (cm)'} *
+                  </label>
+                  <input
+                    type="number"
+                    min={100}
+                    max={250}
+                    step="0.5"
+                    required
+                    value={bioHeightCm}
+                    onChange={(e) => setBioHeightCm(e.target.value)}
+                    placeholder="170"
+                    className="w-full px-3 py-2 rounded-xl bg-white/[0.04] border border-white/10 text-white text-base sm:text-xs font-mono focus:outline-none focus:border-rose-500/60"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">
+                    {lang === 'vi' ? 'Cân nặng (kg)' : 'Weight (kg)'} *
+                  </label>
+                  <input
+                    type="number"
+                    min={25}
+                    max={300}
+                    step="0.1"
+                    required
+                    value={bioWeightKg}
+                    onChange={(e) => setBioWeightKg(e.target.value)}
+                    placeholder="65"
+                    className="w-full px-3 py-2 rounded-xl bg-white/[0.04] border border-white/10 text-white text-base sm:text-xs font-mono focus:outline-none focus:border-rose-500/60"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">
+                    {lang === 'vi' ? 'Mục tiêu' : 'Goal'}
+                  </label>
+                  <select
+                    value={bioGoal}
+                    onChange={(e) => setBioGoal(e.target.value as 'cut' | 'maintain' | 'bulk')}
+                    className="w-full px-2.5 py-2 rounded-xl bg-zinc-900 border border-white/10 text-white text-base sm:text-xs focus:outline-none focus:border-rose-500/60"
+                  >
+                    <option value="cut">{lang === 'vi' ? 'Giảm mỡ' : 'Fat Loss'}</option>
+                    <option value="maintain">{lang === 'vi' ? 'Duy trì' : 'Maintain'}</option>
+                    <option value="bulk">{lang === 'vi' ? 'Tăng cơ' : 'Muscle Gain'}</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">
+                    {lang === 'vi' ? 'Mục tiêu (kg)' : 'Target (kg)'}
+                  </label>
+                  <input
+                    type="number"
+                    min={25}
+                    max={300}
+                    step="0.1"
+                    value={bioTargetWeightKg}
+                    onChange={(e) => setBioTargetWeightKg(e.target.value)}
+                    placeholder={bioWeightKg || '65'}
+                    className="w-full px-3 py-2 rounded-xl bg-white/[0.04] border border-white/10 text-white text-base sm:text-xs font-mono focus:outline-none focus:border-rose-500/60"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2.5 pt-2">
+                <button
+                  type="submit"
+                  disabled={isSubmittingConsent}
+                  className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-rose-600 via-rose-500 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-[0_4px_25px_rgba(225,29,72,0.4)] transition-all cursor-pointer active:scale-[0.99] disabled:opacity-60"
+                >
+                  <CheckCircle2 className="w-4 h-4 text-white" />
+                  <span>
+                    {isSubmittingConsent
+                      ? lang === 'vi'
+                        ? 'Đang lưu...'
+                        : 'Saving...'
+                      : lang === 'vi'
+                        ? 'Lưu chỉ số & Vào ZENOX'
+                        : 'Save Biometrics & Enter ZENOX'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isSubmittingConsent}
+                  onClick={handleSkipBiometrics}
+                  className="w-full py-2.5 px-4 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-zinc-400 hover:text-white font-medium text-xs transition-all cursor-pointer disabled:opacity-60"
+                >
+                  {lang === 'vi' ? 'Bỏ qua lúc này (Nhập sau khi mở tab Sức khỏe)' : 'Skip for now (Required when opening Health tab)'}
+                </button>
+              </div>
+            </form>
           </div>
         ) : (
           /* ========================================================= */
@@ -609,24 +816,26 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                   <AlertCircle className="w-4 h-4 shrink-0 text-rose-400 mt-0.5" />
                   <span className="leading-relaxed flex-1">{errorMessage}</span>
                 </div>
-                {(errorMessage.includes('Authorized Domains') || errorMessage.includes('Client ID') || errorMessage.includes('.ipa')) && (
+                {(errorMessage.includes('Authorized Domains') || errorMessage.includes('Client ID') || errorMessage.includes('Safari') || errorMessage.includes('Relay')) && (
                   <div className="pt-1 space-y-2">
                     <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (typeof navigator !== 'undefined' && navigator.clipboard) {
-                            navigator.clipboard.writeText(window.location.hostname || window.location.origin);
-                            notifySuccess(
-                              lang === 'vi' ? 'Đã sao chép tên miền' : 'Domain copied',
-                              window.location.hostname || window.location.origin
-                            );
-                          }
-                        }}
-                        className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-mono text-white transition-colors cursor-pointer border border-white/15"
-                      >
-                        Sao chép domain ({typeof window !== 'undefined' ? (window.location.hostname || window.location.protocol) : ''})
-                      </button>
+                      {!isNativeIosApp && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                              navigator.clipboard.writeText(window.location.hostname || window.location.origin);
+                              notifySuccess(
+                                lang === 'vi' ? 'Đã sao chép tên miền' : 'Domain copied',
+                                window.location.hostname || window.location.origin
+                              );
+                            }
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-mono text-white transition-colors cursor-pointer border border-white/15"
+                        >
+                          Sao chép domain ({typeof window !== 'undefined' ? (window.location.hostname || window.location.protocol) : ''})
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
@@ -637,7 +846,15 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                       >
                         Tạo tài khoản Email ngay
                       </button>
-                      {!errorMessage.includes('.ipa') && (
+                      {isNativeIosApp ? (
+                        <button
+                          type="button"
+                          onClick={() => setShowWebRelaySettings((v) => !v)}
+                          className="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-[11px] text-sky-200 font-medium transition-colors cursor-pointer border border-sky-400/30"
+                        >
+                          {lang === 'vi' ? 'Đổi URL Web Relay' : 'Change Web Relay URL'}
+                        </button>
+                      ) : (
                         <button
                           type="button"
                           onClick={() => setShowCustomGoogleId((v) => !v)}
@@ -647,7 +864,26 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                         </button>
                       )}
                     </div>
-                    {showCustomGoogleId && (
+                    {isNativeIosApp && showWebRelaySettings && (
+                      <div className="flex items-center gap-1.5 pt-1">
+                        <input
+                          type="url"
+                          value={webRelayOriginInput}
+                          onChange={(e) => setWebRelayOriginInput(e.target.value)}
+                          placeholder="https://zenoxyz.vercel.app"
+                          className="flex-1 px-2.5 py-1.5 rounded-lg bg-black/40 border border-white/15 text-white text-base sm:text-[11px] font-mono outline-none focus:border-sky-400"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleGoogleSignInClick()}
+                          disabled={!webRelayOriginInput.trim() || isAnySubmitting}
+                          className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white text-[11px] font-bold cursor-pointer shrink-0"
+                        >
+                          Thử lại
+                        </button>
+                      </div>
+                    )}
+                    {!isNativeIosApp && showCustomGoogleId && (
                       <div className="flex items-center gap-1.5 pt-1">
                         <input
                           type="text"

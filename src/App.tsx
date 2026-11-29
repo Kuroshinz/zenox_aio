@@ -1,6 +1,8 @@
 
 import { accountStorage } from './services/accountStorage';
 import { LoginModal } from './components/auth/LoginModal';
+import { IosGoogleAuthRelay } from './components/auth/IosGoogleAuthRelay';
+import { setWebAuthOrigin } from './services/nativeGoogleAuth';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -68,31 +70,8 @@ const SEED_WORKOUT_EVENT_IDS = new Set(SEED_WORKOUT_SESSIONS.map((w) => `wo-ev-$
 const SEED_PLANNED_EVENT_PREFIXES = SEED_PLANNED_SESSIONS.map((p) => `plan-ev-${p.id}-`);
 
 const getInitialEventsForCurrentUser = (): CalendarEvent[] => {
-  try {
-    const rawUser = typeof window !== 'undefined' ? localStorage.getItem('gcal_active_user') : null;
-    if (rawUser) {
-      const u = JSON.parse(rawUser);
-      const todayStr = formatDateString(new Date());
-      // Fresh isolated event list for current authenticated user
-      return [
-        {
-          id: `ev-welcome-${u.uid || 'usr'}`,
-          title: `Chào mừng ${u.displayName || 'bạn'} đến với ZENOX`,
-          description: `Kho dữ liệu cá nhân cho ${u.email} (${u.authMethod === 'google' ? 'Google Account' : 'Web Account'})`,
-          startDate: todayStr,
-          endDate: todayStr,
-          startTime: '09:00',
-          endTime: '10:00',
-          allDay: false,
-          calendarId: 'personal',
-          color: '#0284c7',
-          type: 'event',
-          createdAt: Date.now(),
-        },
-      ];
-    }
-  } catch {}
-  return INITIAL_EVENTS;
+  // Always start every user account with a 100% clean calendar (zero fake/external seeded events).
+  return [];
 };
 import { playNotificationSound, playSuccessSound, playToggleSound, playLiveSyncChime, playSyncPulse } from './utils/sound';
 import { notifySuccess, notifyWarning } from './utils/notify';
@@ -123,7 +102,7 @@ import { useProductivityStore, todayString } from './hooks/useProductivityStore'
 import { usePersistentState } from './hooks/usePersistentState';
 import { buildTaskEvents } from './utils/productivityUtils';
 import { buildWorkoutEvents, startOfWeek, tdee, calorieTarget, macroTargets, parseVnDate } from './utils/fitnessMetrics';
-import { User } from 'firebase/auth';
+import { onAuthStateChanged, User } from 'firebase/auth';
 import { auth, initAuth, logout, getAccessToken, clearAccessToken, googleSignIn, AppUser } from './services/auth';
 import {
   fetchGoogleCalendarEvents,
@@ -186,10 +165,22 @@ export default function App() {
     return localStorage.getItem('zenox_mobile_intro_seen') === 'true';
   });
 
-  // 2c. Authenticated User State (Crypto-verified session)
+  // 2c. Authenticated User State (Crypto-verified session) + live Firebase Auth hydration state
   const [user, setUser] = useState<ZenoxUser | AppUser | User | null>(() => {
     return verifyZenoxSession();
   });
+  const [firebaseAuthUser, setFirebaseAuthUser] = useState<User | null>(() => auth.currentUser);
+
+  const isIosGoogleAuthRelayMode = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('zenox_app_auth') === '1';
+  }, []);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && !isAppShell && window.location.protocol === 'https:') {
+      setWebAuthOrigin(window.location.origin);
+    }
+  }, [isAppShell]);
 
   // 3. Current active date & view (Web shows LandingPage first; App Shell opens compact Intro/Workspace)
   const [currentDate, setCurrentDate] = useState<Date>(() => new Date());
@@ -518,14 +509,24 @@ export default function App() {
 
   const getFirestoreSyncUid = useCallback(
     (u: ZenoxUser | AppUser | User | null): string | null => {
-      if (!u || !auth.currentUser) return null;
-      if ('firebaseUid' in u && u.firebaseUid) return u.firebaseUid;
-      if (auth.currentUser.uid === u.uid || `google-${auth.currentUser.uid}` === u.uid) {
-        return auth.currentUser.uid;
+      const fbUser = firebaseAuthUser || auth.currentUser;
+      if (!u || !fbUser) return null;
+      if ('firebaseUid' in u && u.firebaseUid && u.firebaseUid === fbUser.uid) {
+        return fbUser.uid;
+      }
+      if (fbUser.uid === u.uid || `google-${fbUser.uid}` === u.uid) {
+        return fbUser.uid;
+      }
+      if (
+        u.email &&
+        fbUser.email &&
+        u.email.trim().toLowerCase() === fbUser.email.trim().toLowerCase()
+      ) {
+        return fbUser.uid;
       }
       return null;
     },
-    []
+    [firebaseAuthUser]
   );
 
   // 8. Event saving / updating handler
@@ -771,17 +772,22 @@ export default function App() {
     canRedo,
   } = useCalendarDnD(handleSaveEvent, lang);
 
-  // 10. Firebase Auth & Realtime Firestore sync subscription
+  // 10. Firebase Auth & Realtime Firestore sync subscription (always keep listener active after reload)
   useEffect(() => {
+    const unsubFb = onAuthStateChanged(auth, (fbUser) => {
+      setFirebaseAuthUser(fbUser);
+    });
+
     const verified = verifyZenoxSession();
     if (verified) {
       setUser(verified);
-      return;
+      return () => {
+        unsubFb();
+      };
     }
 
     const unsubscribeAuth = initAuth(
       (authedUser, token) => {
-        // Only auto-restore Firebase/Google session if an active Firebase session or valid token exists
         if (!token && !auth.currentUser) {
           return;
         }
@@ -806,13 +812,26 @@ export default function App() {
       }
     );
     return () => {
+      unsubFb();
       if (unsubscribeAuth) unsubscribeAuth();
     };
   }, []);
 
+  const eventsRef = useRef(events);
+  eventsRef.current = events;
+
+  const categoriesRef = useRef(categories);
+  categoriesRef.current = categories;
+
+  const weekStartsOnMondayRef = useRef(weekStartsOnMonday);
+  weekStartsOnMondayRef.current = weekStartsOnMonday;
+
+  const productivitySnapshotRef = useRef<() => ReturnType<typeof productivity.snapshot>>(productivity.snapshot);
+  productivitySnapshotRef.current = productivity.snapshot;
+
   useEffect(() => {
     const firestoreUid = getFirestoreSyncUid(user);
-    if (!firestoreUid) {
+    if (!firestoreUid || !user) {
       if (user) setSyncState('synced');
       return;
     }
@@ -822,22 +841,39 @@ export default function App() {
     let unsubscribeFirestore: (() => void) | undefined;
 
     import('./services/firestoreSync')
-      .then(({ subscribeUserEvents }) => {
+      .then(({ subscribeUserEvents, mergeCloudAndLocalEvents, batchUploadEvents }) => {
         if (cancelled) return;
         unsubscribeFirestore = subscribeUserEvents(
           firestoreUid,
           (remoteEvents) => {
-            if (remoteEvents.length > 0) {
-              setEvents((prev) => {
-                const remoteMap = new Map(remoteEvents.map((r) => [r.id, r]));
-                const merged = prev.map((local) => {
-                  const remote = remoteMap.get(local.id);
-                  if (!remote) return local;
-                  remoteMap.delete(local.id);
-                  return (remote.updatedAt || 0) > (local.updatedAt || 0) ? remote : local;
-                });
-                return [...merged, ...Array.from(remoteMap.values())];
+            let knownCloudIds: string[] = [];
+            try {
+              const rawKnown = accountStorage.getItem('gcal_cloud_event_ids', user.uid);
+              if (rawKnown) knownCloudIds = JSON.parse(rawKnown);
+            } catch {}
+            const pendingDeletedIds = getGoogleSyncPendingDeletes(user.uid);
+            let uploadQueue: CalendarEvent[] = [];
+
+            setEvents((prev) => {
+              const reconciled = mergeCloudAndLocalEvents({
+                remoteEvents,
+                localEvents: prev,
+                knownCloudIds,
+                pendingDeletedIds,
               });
+              uploadQueue = reconciled.eventsToUpload;
+              try {
+                accountStorage.setItem(
+                  'gcal_cloud_event_ids',
+                  JSON.stringify(reconciled.nextKnownCloudIds),
+                  user.uid
+                );
+              } catch {}
+              return reconciled.mergedEvents;
+            });
+
+            if (uploadQueue.length > 0) {
+              batchUploadEvents(firestoreUid, uploadQueue).catch(() => undefined);
             }
             setSyncState('synced');
             setLastSyncedTime(new Date().toLocaleTimeString(lang === 'vi' ? 'vi-VN' : 'en-US'));
@@ -863,6 +899,30 @@ export default function App() {
   const isApplyingRemoteProdRef = useRef(false);
   const prodHydratedUidRef = useRef<string | null>(null);
   const prodCloudTsRef = useRef<number>(0);
+  const lastSavedProdHashRef = useRef<string>('');
+  const pendingProdFlushTimerRef = useRef<number | null>(null);
+
+  const flushProductivityToCloud = useCallback(async () => {
+    const firestoreUid = getFirestoreSyncUid(user);
+    if (!firestoreUid || !user) return;
+    if (prodHydratedUidRef.current !== firestoreUid || isApplyingRemoteProdRef.current) return;
+
+    const snap = productivitySnapshotRef.current();
+    const serialized = JSON.stringify(snap);
+    if (serialized === lastSavedProdHashRef.current) return;
+
+    const now = Date.now();
+    prodCloudTsRef.current = now;
+    lastSavedProdHashRef.current = serialized;
+    accountStorage.setItem('gcal_prod_cloud_ts', String(now), user.uid);
+
+    try {
+      const { saveProductivitySnapshot } = await import('./services/firestoreSync');
+      await saveProductivitySnapshot(firestoreUid, snap, now);
+    } catch {
+      lastSavedProdHashRef.current = '';
+    }
+  }, [user, getFirestoreSyncUid]);
 
   useEffect(() => {
     const firestoreUid = getFirestoreSyncUid(user);
@@ -870,6 +930,7 @@ export default function App() {
 
     const storedTs = Number(accountStorage.getItem('gcal_prod_cloud_ts', user.uid) || '0');
     prodCloudTsRef.current = Number.isFinite(storedTs) ? storedTs : 0;
+    lastSavedProdHashRef.current = '';
 
     let cancelled = false;
     let unsubProd: (() => void) | undefined;
@@ -882,20 +943,26 @@ export default function App() {
           (remote) => {
             prodHydratedUidRef.current = firestoreUid;
             if (!remote) {
+              const snap = productivitySnapshotRef.current();
+              const serialized = JSON.stringify(snap);
               const now = Date.now();
               prodCloudTsRef.current = now;
+              lastSavedProdHashRef.current = serialized;
               accountStorage.setItem('gcal_prod_cloud_ts', String(now), user.uid);
-              saveProductivitySnapshot(firestoreUid, productivity.snapshot(), now).catch(() => undefined);
+              saveProductivitySnapshot(firestoreUid, snap, now).catch(() => undefined);
               return;
             }
             if (remote.updatedAt > prodCloudTsRef.current) {
               isApplyingRemoteProdRef.current = true;
               prodCloudTsRef.current = remote.updatedAt;
+              lastSavedProdHashRef.current = JSON.stringify(remote.data);
               accountStorage.setItem('gcal_prod_cloud_ts', String(remote.updatedAt), user.uid);
               productivity.restore(remote.data as any);
               window.setTimeout(() => {
                 isApplyingRemoteProdRef.current = false;
               }, 300);
+            } else {
+              lastSavedProdHashRef.current = JSON.stringify(remote.data);
             }
           },
           () => {
@@ -916,19 +983,126 @@ export default function App() {
     if (!firestoreUid || !user) return;
     if (prodHydratedUidRef.current !== firestoreUid || isApplyingRemoteProdRef.current) return;
 
+    if (pendingProdFlushTimerRef.current) {
+      window.clearTimeout(pendingProdFlushTimerRef.current);
+    }
+    pendingProdFlushTimerRef.current = window.setTimeout(() => {
+      pendingProdFlushTimerRef.current = null;
+      void flushProductivityToCloud();
+    }, 1200);
+
+    return () => {
+      if (pendingProdFlushTimerRef.current) {
+        window.clearTimeout(pendingProdFlushTimerRef.current);
+        pendingProdFlushTimerRef.current = null;
+      }
+    };
+  }, [productivity.snapshot, user, getFirestoreSyncUid, flushProductivityToCloud]);
+
+  // Flush pending productivity edits immediately when leaving page or switching app on iPhone
+  useEffect(() => {
+    const handleFlushOnExit = () => {
+      if (document.visibilityState === 'hidden' || !document.hasFocus()) {
+        void flushProductivityToCloud();
+      }
+    };
+    const handlePageHide = () => {
+      void flushProductivityToCloud();
+    };
+    document.addEventListener('visibilitychange', handleFlushOnExit);
+    window.addEventListener('pagehide', handlePageHide);
+    return () => {
+      document.removeEventListener('visibilitychange', handleFlushOnExit);
+      window.removeEventListener('pagehide', handlePageHide);
+    };
+  }, [flushProductivityToCloud]);
+
+  // Cross-device Firestore sync for Workspace Preferences (Calendar Categories & Week Start)
+  const isApplyingRemotePrefRef = useRef(false);
+  const prefHydratedUidRef = useRef<string | null>(null);
+  const prefCloudTsRef = useRef<number>(0);
+
+  useEffect(() => {
+    const firestoreUid = getFirestoreSyncUid(user);
+    if (!firestoreUid || !user) return;
+
+    const storedPrefTs = Number(accountStorage.getItem('gcal_pref_cloud_ts', user.uid) || '0');
+    prefCloudTsRef.current = Number.isFinite(storedPrefTs) ? storedPrefTs : 0;
+
+    let cancelled = false;
+    let unsubPref: (() => void) | undefined;
+
+    import('./services/firestoreSync')
+      .then(({ subscribeWorkspacePreferences, saveWorkspacePreferences }) => {
+        if (cancelled) return;
+        unsubPref = subscribeWorkspacePreferences(
+          firestoreUid,
+          (remote) => {
+            prefHydratedUidRef.current = firestoreUid;
+            if (!remote) {
+              const now = Date.now();
+              prefCloudTsRef.current = now;
+              accountStorage.setItem('gcal_pref_cloud_ts', String(now), user.uid);
+              saveWorkspacePreferences(
+                firestoreUid,
+                {
+                  categories: categoriesRef.current,
+                  weekStartsOnMonday: weekStartsOnMondayRef.current,
+                },
+                now
+              ).catch(() => undefined);
+              return;
+            }
+            if (remote.updatedAt > prefCloudTsRef.current) {
+              isApplyingRemotePrefRef.current = true;
+              prefCloudTsRef.current = remote.updatedAt;
+              accountStorage.setItem('gcal_pref_cloud_ts', String(remote.updatedAt), user.uid);
+              if (Array.isArray(remote.categories) && remote.categories.length > 0) {
+                setCategories(remote.categories);
+              }
+              if (typeof remote.weekStartsOnMonday === 'boolean') {
+                setWeekStartsOnMonday(remote.weekStartsOnMonday);
+              }
+              window.setTimeout(() => {
+                isApplyingRemotePrefRef.current = false;
+              }, 250);
+            }
+          },
+          () => {
+            prefHydratedUidRef.current = firestoreUid;
+          }
+        );
+      })
+      .catch(() => undefined);
+
+    return () => {
+      cancelled = true;
+      if (unsubPref) unsubPref();
+    };
+  }, [user, getFirestoreSyncUid, setWeekStartsOnMonday]);
+
+  useEffect(() => {
+    const firestoreUid = getFirestoreSyncUid(user);
+    if (!firestoreUid || !user) return;
+    if (prefHydratedUidRef.current !== firestoreUid || isApplyingRemotePrefRef.current) return;
+
     const timer = window.setTimeout(() => {
       const now = Date.now();
-      prodCloudTsRef.current = now;
-      accountStorage.setItem('gcal_prod_cloud_ts', String(now), user.uid);
+      prefCloudTsRef.current = now;
+      accountStorage.setItem('gcal_pref_cloud_ts', String(now), user.uid);
       import('./services/firestoreSync')
-        .then(({ saveProductivitySnapshot }) =>
-          saveProductivitySnapshot(firestoreUid, productivity.snapshot(), now)
+        .then(({ saveWorkspacePreferences }) =>
+          saveWorkspacePreferences(
+            firestoreUid,
+            { categories, weekStartsOnMonday },
+            now
+          )
         )
         .catch(() => undefined);
-    }, 2500);
+    }, 1200);
 
     return () => window.clearTimeout(timer);
-  }, [productivity.snapshot, user, getFirestoreSyncUid]);
+  }, [categories, weekStartsOnMonday, user, getFirestoreSyncUid]);
 
   // Auto-sync from saved Google Calendar iCal URL if present
   useEffect(() => {
@@ -1304,6 +1478,95 @@ export default function App() {
     });
   };
 
+  const handleSyncCloudNow = useCallback(async () => {
+    const firestoreUid = getFirestoreSyncUid(user);
+    if (!firestoreUid || !user) {
+      throw new Error(
+        lang === 'vi'
+          ? 'Tài khoản hiện chưa liên kết Firebase Cloud. Hãy đăng nhập Email hoặc Google.'
+          : 'Cloud account not linked yet. Please sign in with Email or Google.'
+      );
+    }
+
+    setIsSyncing(true);
+    setSyncState('syncing');
+    try {
+      const {
+        hydrateAccountSnapshotFromFirestore,
+        mergeCloudAndLocalEvents,
+        batchUploadEvents,
+        saveProductivitySnapshot,
+        saveWorkspacePreferences,
+      } = await import('./services/firestoreSync');
+
+      const remote = await hydrateAccountSnapshotFromFirestore(firestoreUid);
+
+      let knownCloudIds: string[] = [];
+      try {
+        const rawKnown = accountStorage.getItem('gcal_cloud_event_ids', user.uid);
+        if (rawKnown) knownCloudIds = JSON.parse(rawKnown);
+      } catch {}
+
+      const reconciled = mergeCloudAndLocalEvents({
+        remoteEvents: remote.events,
+        localEvents: eventsRef.current,
+        knownCloudIds,
+        pendingDeletedIds: getGoogleSyncPendingDeletes(user.uid),
+      });
+      if (reconciled.eventsToUpload.length > 0) {
+        await batchUploadEvents(firestoreUid, reconciled.eventsToUpload);
+      }
+      accountStorage.setItem(
+        'gcal_cloud_event_ids',
+        JSON.stringify(reconciled.nextKnownCloudIds),
+        user.uid
+      );
+      setEvents(reconciled.mergedEvents);
+
+      const localProdTs = Number(accountStorage.getItem('gcal_prod_cloud_ts', user.uid) || '0');
+      if (remote.productivity && remote.productivity.updatedAt > localProdTs) {
+        isApplyingRemoteProdRef.current = true;
+        prodCloudTsRef.current = remote.productivity.updatedAt;
+        lastSavedProdHashRef.current = JSON.stringify(remote.productivity.data);
+        accountStorage.setItem('gcal_prod_cloud_ts', String(remote.productivity.updatedAt), user.uid);
+        productivity.restore(remote.productivity.data as any);
+        window.setTimeout(() => {
+          isApplyingRemoteProdRef.current = false;
+        }, 300);
+      } else {
+        const now = Date.now();
+        const snap = productivitySnapshotRef.current();
+        prodCloudTsRef.current = now;
+        lastSavedProdHashRef.current = JSON.stringify(snap);
+        accountStorage.setItem('gcal_prod_cloud_ts', String(now), user.uid);
+        await saveProductivitySnapshot(firestoreUid, snap, now);
+      }
+
+      const nowPref = Date.now();
+      prefCloudTsRef.current = nowPref;
+      accountStorage.setItem('gcal_pref_cloud_ts', String(nowPref), user.uid);
+      await saveWorkspacePreferences(
+        firestoreUid,
+        {
+          categories: categoriesRef.current,
+          weekStartsOnMonday: weekStartsOnMondayRef.current,
+        },
+        nowPref
+      );
+
+      setSyncState('synced');
+      setLastSyncedTime(
+        new Date().toLocaleTimeString(lang === 'vi' ? 'vi-VN' : 'en-US', {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        })
+      );
+    } finally {
+      setIsSyncing(false);
+    }
+  }, [user, getFirestoreSyncUid, lang, productivity.restore]);
+
   const runLiveSyncCheck = useCallback(async (options?: { userInitiated?: boolean } | boolean) => {
     const isUserInitiated = typeof options === 'boolean' ? options : Boolean(options?.userInitiated);
     if (!isLiveSyncEnabled) return;
@@ -1325,6 +1588,11 @@ export default function App() {
       }
 
       let syncNotice: string | null = null;
+
+      // Flush pending local productivity snapshot & reconcile cloud events if linked to Firebase
+      if (getFirestoreSyncUid(user)) {
+        await flushProductivityToCloud().catch(() => undefined);
+      }
 
       // 2. If Google Calendar access token exists, flush pending outbox ops FIRST, then pull authoritatively
       const token = await getAccessToken();
@@ -1735,6 +2003,15 @@ export default function App() {
           </Suspense>
         </div>
       </div>
+    );
+  }
+
+  if (isIosGoogleAuthRelayMode) {
+    return (
+      <>
+        <IosGoogleAuthRelay />
+        <ToastContainer />
+      </>
     );
   }
 
@@ -2601,6 +2878,8 @@ export default function App() {
             lang={lang}
             onSyncGoogleCalendar={handleSyncGoogleCalendar}
             onCreateNewAccount={handleCreateNewAccount}
+            hasCloudSync={Boolean(getFirestoreSyncUid(user))}
+            onSyncCloudNow={handleSyncCloudNow}
           />
         )}
 

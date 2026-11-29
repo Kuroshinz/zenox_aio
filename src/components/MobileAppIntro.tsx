@@ -5,7 +5,6 @@ import {
   Dumbbell,
   ShieldCheck,
   Smartphone,
-  Sparkles,
   CheckCircle2,
 } from 'lucide-react';
 import { triggerHaptic } from '../utils/nativeBridge';
@@ -17,46 +16,46 @@ interface MobileAppIntroProps {
 
 const APP_UTILITY_SLIDES = [
   {
-    id: 'dock',
-    badgeVi: 'TIỆN ÍCH TRÊN TAY',
-    badgeEn: 'ONE-HANDED UTILITIES',
-    titleVi: 'Thanh Liquid Glass nổi, thao tác 1 chạm',
-    titleEn: 'Floating Liquid Glass bar built for one thumb',
+    id: 'workspace',
+    badgeVi: 'LỊCH & CÔNG VIỆC',
+    badgeEn: 'SCHEDULE & TASKS',
+    titleVi: 'Quản lý lịch biểu, thói quen và tài chính gọn nhẹ',
+    titleEn: 'Manage schedule, tasks, and finance on the go',
     descVi:
-      'Chuyển tức thì giữa Tổng quan, Lịch thông minh, Thể hình, Nhiệm vụ và Tài chính ngay dưới ngón tay cái kèm rung phản hồi Haptic.',
+      'Ghi nhanh lịch hẹn, kiểm soát công việc trong ngày, chi tiêu cá nhân và đặt câu hỏi trực tiếp cho Trợ lý AI ngay trên điện thoại.',
     descEn:
-      'Switch between Overview, Calendar, Fitness, Tasks, and Finance effortlessly with crisp haptic feedback.',
-    highlightsVi: ['Điều hướng nhanh Liquid Glass', 'Nhắc việc & Trợ lý AI ⌘K', 'Tối ưu màn hình iPhone & Tai thỏ'],
-    highlightsEn: ['Floating Liquid Glass dock', 'Smart alerts & AI Copilot', 'iPhone safe-area optimized'],
-    icon: Sparkles,
+      'Quickly add events, track daily habits, log expenses, and ask AI Copilot directly from your phone.',
+    highlightsVi: ['Lịch biểu đồng bộ hai chiều', 'Quản lý công việc & thói quen', 'Theo dõi thu chi hằng ngày'],
+    highlightsEn: ['Two-way Calendar synchronization', 'Daily tasks & habit tracking', 'Personal finance tracker'],
+    icon: CalendarDays,
     accentClass: 'from-rose-500/25 via-fuchsia-500/15 to-transparent border-rose-400/35 text-rose-300',
   },
   {
     id: 'gym',
     badgeVi: 'PHÒNG GYM & DINH DƯỠNG',
-    badgeEn: 'GYM & NUTRITION OFFLINE',
-    titleVi: 'Đếm giờ nghỉ nền & Log bữa ăn siêu nhanh',
+    badgeEn: 'GYM & NUTRITION',
+    titleVi: 'Đếm giờ nghỉ nền & Log bữa ăn ngay tại phòng tập',
     titleEn: 'Background rest alerts & instant macro logging',
     descVi:
-      'Hẹn giờ nghỉ giữa hiệp tự reo + rung ngay cả khi khóa màn hình, ghi set tập, InBody và Macro ngay cả khi phòng gym mất mạng.',
+      'Hẹn giờ nghỉ giữa hiệp tự reo + rung ngay cả khi khóa màn hình, theo dõi Macro, chỉ số cơ thể thực tế và lộ trình tập chu kỳ hóa.',
     descEn:
-      'Rest timer alerts fire even when locked. Log sets, InBody, and macros 100% offline.',
-    highlightsVi: ['Thông báo hết giờ nghỉ khi tắt màn hình', 'TDEE · Macro · Lộ trình CTG', 'Hoạt động mượt không cần mạng'],
-    highlightsEn: ['Lock-screen rest notifications', 'TDEE · Macro · CTG Roadmap', 'Full offline vault support'],
+      'Rest timer alerts fire even when locked. Track real macros, body metrics, and periodized training.',
+    highlightsVi: ['Thông báo hết giờ nghỉ khi khóa màn hình', 'Tính TDEE & Macro từ chỉ số thật', 'Ghi buổi tập mượt mà không cần mạng'],
+    highlightsEn: ['Lock-screen rest notifications', 'TDEE & macros from real metrics', 'Smooth offline workout logging'],
     icon: Dumbbell,
     accentClass: 'from-sky-500/25 via-cyan-500/15 to-transparent border-sky-400/35 text-sky-300',
   },
   {
     id: 'sync',
     badgeVi: 'ĐỒNG BỘ & BẢO MẬT',
-    badgeEn: 'SYNC & ACCOUNT RECOVERY',
-    titleVi: 'Liên thông Web ↔ iPhone, không lo mất Acc',
+    badgeEn: 'SYNC & RECOVERY',
+    titleVi: 'Đồng bộ Web ↔ iPhone & Khôi phục tài khoản an toàn',
     titleEn: 'Seamless Web ↔ iPhone sync & safe recovery',
     descVi:
-      'Dùng chung 1 tài khoản Email để đồng bộ lịch và chỉ số giữa Web với App iPhone, kèm Mã khôi phục ZNX lấy lại tài khoản bất cứ lúc nào.',
+      'Dùng chung 1 tài khoản Email để đồng bộ lịch và chỉ số giữa Web với iPhone, kèm Mã khôi phục ZNX lấy lại tài khoản bất cứ lúc nào.',
     descEn:
       'Use one Email account across Web & iPhone with Cloud Sync and ZNX recovery keys.',
-    highlightsVi: ['Đồng bộ đa thiết bị qua Cloud', 'Mã hóa SHA-256 trên máy', 'Quên mật khẩu khôi phục tức thì'],
+    highlightsVi: ['Đồng bộ đám mây đa thiết bị', 'Mã hóa SHA-256 trên thiết bị', 'Khôi phục tài khoản khi quên mật khẩu'],
     highlightsEn: ['Cross-device Cloud sync', 'Local SHA-256 protection', 'Instant password recovery'],
     icon: ShieldCheck,
     accentClass: 'from-emerald-500/25 via-teal-500/15 to-transparent border-emerald-400/35 text-emerald-300',
@@ -74,7 +73,6 @@ export const MobileAppIntro: React.FC<MobileAppIntroProps> = ({ onContinue, lang
 
   return (
     <div className="min-h-dvh w-full bg-[#060103] text-white flex flex-col justify-between px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] relative overflow-hidden">
-      {/* Subtle ambient glow */}
       <div className="fixed inset-0 pointer-events-none bg-[radial-gradient(ellipse_600px_420px_at_50%_15%,rgba(225,29,72,0.18),transparent_75%)]" />
 
       {/* Top App Bar */}
@@ -108,16 +106,14 @@ export const MobileAppIntro: React.FC<MobileAppIntroProps> = ({ onContinue, lang
           />
           <p className="text-xs text-zinc-400 font-medium">
             {lang === 'vi'
-              ? 'Không gian tiện ích cá nhân gọn nhẹ trên iPhone'
-              : 'Your compact personal productivity & gym companion'}
+              ? 'Trợ lý hiệu suất & thể hình cá nhân trên iPhone'
+              : 'Your personal productivity & gym companion on iPhone'}
           </p>
         </div>
 
-        {/* Liquid Glass Utility Card */}
-        <div className="liquid-glass-bar rounded-[28px] p-5 sm:p-6 space-y-4">
+        <div className="rounded-[26px] p-5 sm:p-6 space-y-4 bg-white/[0.05] border border-white/15 backdrop-blur-2xl shadow-2xl">
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 border border-white/15 text-[10px] font-mono tracking-widest uppercase text-rose-200">
-              <CalendarDays className="w-3 h-3 text-rose-400" />
               <span>{lang === 'vi' ? current.badgeVi : current.badgeEn}</span>
             </span>
             <span className="text-[11px] font-mono text-zinc-400">
@@ -152,7 +148,6 @@ export const MobileAppIntro: React.FC<MobileAppIntroProps> = ({ onContinue, lang
             ))}
           </div>
 
-          {/* Slide Dots + Quick Next */}
           <div className="flex items-center justify-between pt-2">
             <div className="flex items-center gap-2">
               {APP_UTILITY_SLIDES.map((slide, idx) => (

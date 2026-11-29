@@ -3,7 +3,7 @@ import { User } from 'firebase/auth';
 import { CalendarEvent, CalendarCategory, SyncState } from '../../types/calendar';
 import { AppUser } from '../../services/auth';
 import { executeRealGoogleSync } from '../../services/realGoogleAuth';
-import { establishZenoxSession } from '../../services/zenoxAuth';
+import { establishZenoxSession, loginWithGoogleAccount } from '../../services/zenoxAuth';
 import { playSuccessSound } from '../../utils/sound';
 import { notifySuccess } from '../../utils/notify';
 import {
@@ -34,6 +34,8 @@ interface CloudSyncModalProps {
   lang: 'vi' | 'en';
   onSyncGoogleCalendar?: (token?: string) => Promise<void>;
   onCreateNewAccount?: (name: string, email: string, clearData: boolean) => void;
+  hasCloudSync?: boolean;
+  onSyncCloudNow?: () => Promise<void>;
 }
 
 export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
@@ -49,6 +51,8 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
   lastSyncedTime,
   lang,
   onSyncGoogleCalendar,
+  hasCloudSync = false,
+  onSyncCloudNow,
 }) => {
   const [customClientId, setCustomClientId] = useState('');
   const [manualToken, setManualToken] = useState('');
@@ -70,6 +74,13 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
 
   const currentDomain = typeof window !== 'undefined' ? window.location.origin : 'https://zenoxyz.vercel.app';
 
+  const isNativeIosApp =
+    typeof window !== 'undefined' &&
+    Boolean(
+      (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.() ||
+        window.location.protocol === 'capacitor:'
+    );
+
   const handleDirectGoogleLogin = async (overrideClientId?: string) => {
     setIsLoading(true);
     setErrorMsg(null);
@@ -80,6 +91,30 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
     try {
       if (activeClientId) {
         localStorage.setItem('gcal_custom_client_id', activeClientId);
+      }
+
+      if (isNativeIosApp) {
+        const res = await loginWithGoogleAccount(activeClientId || undefined);
+        if (!res.success || !res.user) {
+          throw new Error(res.error || 'Không thể đăng nhập Google trên App iOS.');
+        }
+        playSuccessSound();
+        notifySuccess(
+          lang === 'vi' ? 'Đã kết nối Google qua App!' : 'Google Connected in App!',
+          res.user.email
+        );
+        if (onSyncCloudNow) {
+          await onSyncCloudNow().catch(() => undefined);
+        }
+        setSuccessMsg(
+          lang === 'vi'
+            ? `Đã đăng nhập Google (${res.user.email}) & bật đồng bộ Web ↔ App!`
+            : `Signed in with Google (${res.user.email}) & enabled Web ↔ App sync!`
+        );
+        setTimeout(() => {
+          onClose();
+        }, 1200);
+        return;
       }
 
       let resUser: AppUser | null = null;
@@ -113,7 +148,31 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
       }
 
       if (resUser) {
-        establishZenoxSession(resUser, 'google');
+        const fbUid =
+          resUser.uid && !resUser.uid.startsWith('google-') ? resUser.uid : undefined;
+        let resolvedFbUid = fbUid;
+        try {
+          const { auth, getStoredAccessTokenSync, signInWithGoogleTokensInFirebase } = await import(
+            '../../services/auth'
+          );
+          if (!auth.currentUser) {
+            const token = getStoredAccessTokenSync();
+            if (token) {
+              const fbRes = await signInWithGoogleTokensInFirebase(null, token);
+              resolvedFbUid = fbRes.uid;
+            }
+          } else {
+            resolvedFbUid = auth.currentUser.uid;
+          }
+        } catch {}
+
+        establishZenoxSession(
+          {
+            ...resUser,
+            firebaseUid: resolvedFbUid,
+          },
+          'google'
+        );
         playSuccessSound();
         notifySuccess(
           lang === 'vi' ? 'Đã kết nối Google Calendar!' : 'Google Calendar Connected!',
@@ -295,14 +354,60 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                   <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
                     {user.email}
                   </p>
-                  <div className="mt-1 flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                    <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-                      {lang === 'vi' ? 'Đã kết nối tài khoản Google' : 'Google Connected'}
+                  <div className="mt-1 flex flex-wrap items-center gap-2">
+                    <span className={`w-2 h-2 rounded-full ${hasCloudSync ? 'bg-emerald-500' : 'bg-amber-400'}`} />
+                    <span className={`text-[11px] font-medium ${hasCloudSync ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
+                      {hasCloudSync
+                        ? (lang === 'vi' ? 'Đồng bộ tài khoản Web ↔ App đang bật' : 'Web ↔ App Cloud Sync Active')
+                        : (lang === 'vi' ? 'Chưa liên kết Cloud (đang lưu cục bộ)' : 'Local only (Link Cloud to sync)')}
                     </span>
                   </div>
                 </div>
               </div>
+
+              {onSyncCloudNow && (
+                <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-emerald-900 dark:text-emerald-200">
+                      {lang === 'vi' ? 'Đồng bộ dữ liệu Web ↔ App' : 'Web ↔ App Account Sync'}
+                    </p>
+                    <p className="text-[11px] text-emerald-700 dark:text-emerald-300/80">
+                      {hasCloudSync
+                        ? (lang === 'vi'
+                            ? 'Lịch, Việc làm, Tài chính & Thể hình tự động đồng bộ 2 chiều.'
+                            : 'Calendar, Tasks, Finance & Fitness sync 2-way across devices.')
+                        : (lang === 'vi'
+                            ? 'Đăng nhập Email Cloud hoặc Google để đồng bộ Web ↔ iPhone.'
+                            : 'Sign in with Cloud Email or Google to sync Web ↔ iPhone.')}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isLoading || !hasCloudSync}
+                    onClick={async () => {
+                      setIsLoading(true);
+                      setErrorMsg(null);
+                      try {
+                        await onSyncCloudNow();
+                        playSuccessSound();
+                        setSuccessMsg(
+                          lang === 'vi'
+                            ? 'Đã đồng bộ xong toàn bộ dữ liệu tài khoản Web ↔ App!'
+                            : 'All Web ↔ App account data synced!'
+                        );
+                      } catch (err: any) {
+                        setErrorMsg(err?.message || 'Lỗi đồng bộ Cloud.');
+                      } finally {
+                        setIsLoading(false);
+                      }
+                    }}
+                    className="shrink-0 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+                    <span>{lang === 'vi' ? 'Đồng bộ ngay' : 'Sync Cloud'}</span>
+                  </button>
+                </div>
+              )}
 
               {lastSyncedTime && (
                 <p className="text-center text-xs text-slate-500 dark:text-slate-400">

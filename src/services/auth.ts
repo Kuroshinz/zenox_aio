@@ -4,6 +4,7 @@ import {
   signInWithPopup,
   signInWithRedirect,
   getRedirectResult,
+  signInWithCredential,
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   sendPasswordResetEmail,
@@ -146,13 +147,14 @@ export const initAuth = (
 /**
  * Firebase Google popup sign-in.
  */
-export const googleSignIn = async (): Promise<{ user: AppUser; accessToken: string }> => {
+export const googleSignIn = async (): Promise<{ user: AppUser; accessToken: string; idToken: string }> => {
   provider.setCustomParameters({
     prompt: 'select_account',
   });
   const result = await signInWithPopup(auth, provider);
   const credential = GoogleAuthProvider.credentialFromResult(result);
   const accessToken = credential?.accessToken || '';
+  const idToken = credential?.idToken || '';
 
   if (accessToken) {
     setAccessToken(accessToken, 3600);
@@ -164,7 +166,7 @@ export const googleSignIn = async (): Promise<{ user: AppUser; accessToken: stri
     photoURL: result.user.photoURL,
   };
 
-  return { user: appUser, accessToken };
+  return { user: appUser, accessToken, idToken };
 };
 
 export const googleSignInRedirect = async (): Promise<void> => {
@@ -174,11 +176,12 @@ export const googleSignInRedirect = async (): Promise<void> => {
   await signInWithRedirect(auth, provider);
 };
 
-export const resolveGoogleRedirectResult = async (): Promise<{ user: AppUser; accessToken: string } | null> => {
+export const resolveGoogleRedirectResult = async (): Promise<{ user: AppUser; accessToken: string; idToken: string } | null> => {
   const result = await getRedirectResult(auth);
   if (!result?.user) return null;
   const credential = GoogleAuthProvider.credentialFromResult(result);
   const accessToken = credential?.accessToken || '';
+  const idToken = credential?.idToken || '';
   if (accessToken) {
     setAccessToken(accessToken, 3600);
   }
@@ -190,6 +193,33 @@ export const resolveGoogleRedirectResult = async (): Promise<{ user: AppUser; ac
       photoURL: result.user.photoURL,
     },
     accessToken,
+    idToken,
+  };
+};
+
+/**
+ * Exchange Google OAuth credentials (from Web Relay or GIS) into a real Firebase Auth session
+ * so native iOS app and Web share the exact same Firebase UID & Firestore access.
+ */
+export const signInWithGoogleTokensInFirebase = async (
+  idToken?: string | null,
+  accessToken?: string | null
+): Promise<AppUser> => {
+  const cleanId = idToken?.trim() || null;
+  const cleanAccess = accessToken?.trim() || null;
+  if (!cleanId && !cleanAccess) {
+    throw new Error('Thiếu Google credential token để xác thực Firebase.');
+  }
+  const credential = GoogleAuthProvider.credential(cleanId, cleanAccess);
+  const result = await signInWithCredential(auth, credential);
+  if (cleanAccess) {
+    setAccessToken(cleanAccess, 3600);
+  }
+  return {
+    uid: result.user.uid,
+    email: result.user.email,
+    displayName: result.user.displayName,
+    photoURL: result.user.photoURL,
   };
 };
 

@@ -3,6 +3,7 @@ import {
   BudgetSettings,
   CtgPeriodizedRoadmap,
   CtgProfile,
+  Exercise,
   FocusSession,
   GoalItem,
   HabitItem,
@@ -11,6 +12,7 @@ import {
   MealLog,
   NutritionSettings,
   PlannedSession,
+  SavedRoadmap,
   SportSession,
   TaskItem,
   Transaction,
@@ -40,6 +42,8 @@ export interface ProductivitySnapshotData {
   meals?: MealLog[];
   nutritionSettings?: NutritionSettings;
   weeklyCheckins?: WeeklyCheckinRecord[];
+  savedRoadmaps?: SavedRoadmap[];
+  customExercises?: Exercise[];
   ctgPeriodizedRoadmap?: CtgPeriodizedRoadmap | null;
   savedCtgRoadmaps?: CtgPeriodizedRoadmap[];
 }
@@ -116,6 +120,8 @@ export function parseProductivityBackup(raw: unknown): ProductivityBackup | null
       ? (raw.nutritionSettings as unknown as NutritionSettings)
       : undefined,
     weeklyCheckins: isArray(raw.weeklyCheckins) ? (raw.weeklyCheckins as WeeklyCheckinRecord[]) : undefined,
+    savedRoadmaps: isArray(raw.savedRoadmaps) ? (raw.savedRoadmaps as SavedRoadmap[]) : undefined,
+    customExercises: isArray(raw.customExercises) ? (raw.customExercises as Exercise[]) : undefined,
     ctgPeriodizedRoadmap:
       raw.ctgPeriodizedRoadmap === null || isObject(raw.ctgPeriodizedRoadmap)
         ? (raw.ctgPeriodizedRoadmap as unknown as CtgPeriodizedRoadmap | null)

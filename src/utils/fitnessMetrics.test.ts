@@ -857,6 +857,55 @@ const corrSeries = calculateWeeklyCorrelationSeries({
 assert(corrSeries.length === 4, 'Should return 4 weekly correlation points');
 assert(corrSeries[3].weekLabel === 'Tuần này' && corrSeries[3].avgWeightKg === 68.4 && corrSeries[3].avgDailyKcal === 650 && corrSeries[3].totalTonnageKg === 640, 'Latest correlation week must aggregate weight, kcal, and tonnage');
 
+// Journey day counter must stay independent from activePhase.startDate (and update cleanly on custom trainingStartDate)
+const journeyCustom = calculatePhaseJourneyHeatmap({
+  trainingStartDate: '2026-11-01',
+  activePhase: {
+    id: 'ph-indep',
+    name: 'Tăng cơ',
+    phaseType: 'bulk',
+    startDate: '2026-11-20',
+    endDate: '2027-02-20',
+    startWeightKg: 65,
+    targetWeightKg: 70,
+    startBodyFatPct: 14,
+    targetBodyFatPct: 16,
+    startLbmKg: 55.9,
+    targetLbmKg: 58.8,
+    startFfmi: 18,
+    targetFfmi: 19,
+    targetKcal: 2600,
+    macros: { protein: 140, carbs: 350, fat: 70 },
+  },
+  todayDateStr: '2026-11-29',
+});
+assert(journeyCustom.startDate === '2026-11-01', 'Custom trainingStartDate must not be overridden by activePhase.startDate');
+assert(journeyCustom.dayNumber === 29, 'Journey dayNumber should count from 2026-11-01 to 2026-11-29 (29 days)');
+assert(journeyCustom.phaseDayNumber === 10, 'Roadmap phaseDayNumber should independently count from 2026-11-20 (10 days)');
+
+const journeyWithoutCustom = calculatePhaseJourneyHeatmap({
+  activePhase: {
+    id: 'ph-indep-2',
+    name: 'Tăng cơ',
+    phaseType: 'bulk',
+    startDate: '2026-11-01',
+    endDate: '2027-01-01',
+    startWeightKg: 65,
+    targetWeightKg: 70,
+    startBodyFatPct: 14,
+    targetBodyFatPct: 16,
+    startLbmKg: 55.9,
+    targetLbmKg: 58.8,
+    startFfmi: 18,
+    targetFfmi: 19,
+    targetKcal: 2600,
+    macros: { protein: 140, carbs: 350, fat: 70 },
+  },
+  todayDateStr: '2026-11-29',
+});
+assert(journeyWithoutCustom.startDate === '2026-11-29', 'Without trainingStartDate or logs, journey start defaults to today rather than roadmap phase');
+assert(journeyWithoutCustom.phaseDayNumber === 29, 'Roadmap phase day still tracks independently');
+
 console.log('All fitness metrics & world-class nutrition tests passed successfully!');
 
 

@@ -349,8 +349,8 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       </div>
 
-      {/* Center: Search pill bar with shortcut badge */}
-      <div className="flex-1 max-w-xs md:max-w-md lg:max-w-lg mx-2 hidden sm:block">
+      {/* Center: Search pill bar (clean, no overlapping Ctrl+K badge) */}
+      <div className="flex-1 max-w-xs md:max-w-md lg:max-w-lg mx-2 hidden sm:block min-w-0">
         <div className="relative w-full">
           <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
             <Search className="w-4 h-4" />
@@ -364,11 +364,8 @@ export const Header: React.FC<HeaderProps> = ({
                 ? 'Tìm kiếm sự kiện, công việc, dinh dưỡng, chi tiêu...'
                 : 'Search events, tasks, macros, transactions...'
             }
-            className="w-full pl-10 pr-12 py-2 bg-slate-100 dark:bg-white/[0.05] text-sm text-slate-800 dark:text-slate-100 rounded-full border border-slate-200 dark:border-white/[0.12] focus:outline-none focus:border-rose-500/60 placeholder-slate-400 transition-all shadow-sm backdrop-blur-md"
+            className="w-full pl-10 pr-4 py-2 bg-slate-100 dark:bg-white/[0.05] text-sm text-slate-800 dark:text-slate-100 rounded-full border border-slate-200 dark:border-white/[0.12] focus:outline-none focus:border-rose-500/60 placeholder-slate-400 transition-all shadow-sm backdrop-blur-md"
           />
-          <kbd className="absolute right-3 top-1/2 -translate-y-1/2 hidden md:inline-flex items-center px-1.5 py-0.5 text-[10px] font-semibold text-slate-400 bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded">
-            Ctrl+K
-          </kbd>
         </div>
       </div>
 
@@ -877,13 +874,10 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             onClick={onOpenLifeCopilot}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-50 dark:bg-white/5 hover:bg-rose-100 dark:hover:bg-rose-950/40 text-rose-600 dark:text-rose-300 hover:text-rose-700 dark:hover:text-white border border-rose-200 dark:border-rose-500/30 hover:border-rose-300 dark:hover:border-rose-500/60 font-semibold text-xs shadow-xs cursor-pointer transition-all hover:scale-[1.02] active:scale-[0.98] backdrop-blur-md"
-            title="Trợ Lý AI (⌘K / Ctrl + K)"
+            title={lang === 'vi' ? 'Trợ Lý AI (⌘K / Ctrl + K)' : 'AI Copilot (⌘K / Ctrl + K)'}
           >
             <Sparkles className="w-3.5 h-3.5 text-rose-500 dark:text-rose-400 animate-pulse" />
-            <span className="hidden sm:inline">Trợ Lý AI</span>
-            <kbd className="hidden lg:inline-block px-1 py-0.2 rounded bg-rose-100 dark:bg-white/10 text-[9px] font-mono text-rose-600 dark:text-rose-300/80">
-              ⌘K
-            </kbd>
+            <span className="hidden sm:inline">{lang === 'vi' ? 'Trợ Lý AI' : 'AI Copilot'}</span>
           </button>
         )}
 

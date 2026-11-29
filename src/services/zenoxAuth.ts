@@ -383,7 +383,19 @@ export async function loginZenoxAccount(
       saveVaultAccounts(accounts);
     } catch (fbErr: any) {
       const code = fbErr?.code || '';
-      if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
+      if (!firebaseUid && code === 'auth/user-not-found' && account) {
+        // Account was created while offline/local vault; verify password first then upgrade to Cloud
+        const localHash = await hashWithSalt(password, account.salt);
+        if (localHash === account.passwordHash) {
+          try {
+            const { registerWithFirebaseEmail } = await import('./auth');
+            const upgraded = await registerWithFirebaseEmail(account.name, cleanEmail, password);
+            firebaseUid = upgraded.uid;
+          } catch {
+            // Keep working offline if cloud upgrade fails
+          }
+        }
+      } else if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
         if (!account) {
           return {
             success: false,
@@ -821,7 +833,10 @@ function finalizeGoogleVaultUser(
  * Sign in or authenticate with a Google Account
  * Dev By Zenox Development
  */
-export async function loginWithGoogleAccount(customClientId?: string): Promise<{
+export async function loginWithGoogleAccount(
+  customClientId?: string,
+  customWebOrigin?: string
+): Promise<{
   success: boolean;
   redirecting?: boolean;
   error?: string;
@@ -836,11 +851,24 @@ export async function loginWithGoogleAccount(customClientId?: string): Promise<{
         /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host);
 
       if (isNative) {
-        return {
-          success: false,
-          error:
-            'Trong bản app iOS cài qua file .ipa, Google Web OAuth bị giới hạn trên WebView cục bộ. Vui lòng đăng ký / đăng nhập bằng Email & Mật khẩu bên dưới (hoạt động đầy đủ offline & đồng bộ Cloud với bản Web).',
-        };
+        const { signInWithGoogleViaNativeAppRelay } = await import('./nativeGoogleAuth');
+        const nativeRes = await signInWithGoogleViaNativeAppRelay({
+          webOrigin: customWebOrigin,
+          customClientId,
+        });
+        if (!nativeRes.success || !nativeRes.user?.email) {
+          return {
+            success: false,
+            error:
+              nativeRes.error ||
+              'Đăng nhập Google trên App thất bại. Bạn cũng có thể đăng nhập bằng Email đã đồng bộ với Web.',
+          };
+        }
+        return finalizeGoogleVaultUser(
+          nativeRes.user,
+          nativeRes.accessToken || null,
+          nativeRes.firebaseUid
+        );
       }
 
       if (isPrivateLanIp) {
@@ -860,12 +888,19 @@ export async function loginWithGoogleAccount(customClientId?: string): Promise<{
       localStorage.setItem('gcal_custom_client_id', trimmedCustomId);
     }
 
-    // If caller explicitly supplied their own OAuth Web Client ID, use clean GIS identity login directly
+    // If caller explicitly supplied their own OAuth Web Client ID, use clean GIS identity login
+    // and exchange the accessToken into Firebase Auth so Cloud sync works across Web & iOS App.
     if (trimmedCustomId) {
       const { authenticateRealGoogleUser } = await import('./realGoogleAuth');
       const gisRes = await authenticateRealGoogleUser(trimmedCustomId, undefined, false);
       if (gisRes?.user?.email) {
-        return finalizeGoogleVaultUser(gisRes.user, null);
+        let linkedFbUid: string | undefined;
+        try {
+          const { signInWithGoogleTokensInFirebase } = await import('./auth');
+          const fbRes = await signInWithGoogleTokensInFirebase(null, gisRes.accessToken);
+          linkedFbUid = fbRes.uid;
+        } catch {}
+        return finalizeGoogleVaultUser(gisRes.user, gisRes.accessToken || null, linkedFbUid);
       }
     }
 
@@ -911,13 +946,18 @@ export async function loginWithGoogleAccount(customClientId?: string): Promise<{
         }
       }
 
-      // 2. Secondary fallback via Google Identity Services (identity only)
+      // 2. Secondary fallback via Google Identity Services (identity only) + Firebase link
       try {
         const { authenticateRealGoogleUser } = await import('./realGoogleAuth');
         const gisRes = await authenticateRealGoogleUser(undefined, undefined, false);
         if (gisRes?.user?.email) {
           appUser = gisRes.user;
           accessToken = gisRes.accessToken;
+          try {
+            const { signInWithGoogleTokensInFirebase } = await import('./auth');
+            const fbRes = await signInWithGoogleTokensInFirebase(null, gisRes.accessToken);
+            firebaseUid = fbRes.uid;
+          } catch {}
         }
       } catch (gisErr: any) {
         console.warn('GIS fallback encounter:', gisErr?.message);

@@ -208,7 +208,7 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse shrink-0" />
               <span className="text-[10px] sm:text-[11px] font-extrabold tracking-wider uppercase text-rose-300">
-                Hệ Thống Chỉ Huy & Năng Suất ZENOX
+                {lang === 'vi' ? 'Hệ Thống Chỉ Huy & Năng Suất ZENOX' : 'ZENOX Command & Productivity OS'}
               </span>
             </div>
 
@@ -217,9 +217,19 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
             </h1>
 
             <p className="text-xs text-slate-300 leading-relaxed">
-              Hôm nay bạn có <strong className="text-white font-mono">{todayEvents.length} sự kiện</strong>,{' '}
-              đã hoàn thành <strong className="text-rose-400 font-mono">{completedHabitsCount}/{activeHabitsList.length} thói quen</strong>,{' '}
-              và điểm sinh học đạt <strong className="text-emerald-400 font-mono">{todayHealthScore.score}/100</strong>.
+              {lang === 'vi' ? (
+                <>
+                  Hôm nay bạn có <strong className="text-white font-mono">{todayEvents.length} sự kiện</strong>,{' '}
+                  đã hoàn thành <strong className="text-rose-400 font-mono">{completedHabitsCount}/{activeHabitsList.length} thói quen</strong>,{' '}
+                  và điểm sinh học đạt <strong className="text-emerald-400 font-mono">{todayHealthScore.score}/100</strong>.
+                </>
+              ) : (
+                <>
+                  Today you have <strong className="text-white font-mono">{todayEvents.length} events</strong>,{' '}
+                  completed <strong className="text-rose-400 font-mono">{completedHabitsCount}/{activeHabitsList.length} habits</strong>,{' '}
+                  and a health score of <strong className="text-emerald-400 font-mono">{todayHealthScore.score}/100</strong>.
+                </>
+              )}
             </p>
           </div>
 
@@ -228,28 +238,31 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
             <button
               onClick={() => {
                 onQuickAddWater?.(250);
-                notifySuccess('Đã uống thêm nước!', '+250ml nước đã được cộng vào nhật ký.');
+                notifySuccess(
+                  lang === 'vi' ? 'Đã uống thêm nước!' : 'Water added!',
+                  lang === 'vi' ? '+250ml nước đã được cộng vào nhật ký.' : '+250ml water logged for today.'
+                );
               }}
               className="glass-pill text-xs py-2 px-3 text-sky-300 hover:text-white border-sky-500/30 cursor-pointer transition-transform hover:bg-white/[0.06] active:scale-98"
-              title="Ghi nhận uống thêm 250ml nước"
+              title={lang === 'vi' ? 'Ghi nhận uống thêm 250ml nước' : 'Log +250ml water'}
             >
               <Droplets className="w-3.5 h-3.5 text-sky-400" />
-              <span>+250ml Nước</span>
+              <span>{lang === 'vi' ? '+250ml Nước' : '+250ml Water'}</span>
             </button>
 
             <button
               onClick={onOpenMacroModal}
               className="glass-pill text-xs py-2 px-3 text-amber-300 hover:text-white border-amber-500/30 cursor-pointer transition-transform hover:bg-white/[0.06] active:scale-98"
-              title="Mở trang Dinh dưỡng & Bữa ăn"
+              title={lang === 'vi' ? 'Mở trang Dinh dưỡng & Bữa ăn' : 'Open Nutrition & Meals'}
             >
               <Utensils className="w-3.5 h-3.5 text-amber-400" />
-              <span>Nhập Bữa Ăn</span>
+              <span>{lang === 'vi' ? 'Nhập Bữa Ăn' : 'Log Meal'}</span>
             </button>
 
             <button
               onClick={() => onNavigate('focus')}
               className="glass-pill text-xs py-2 px-3 text-rose-300 hover:text-white border-rose-500/30 cursor-pointer transition-transform hover:bg-white/[0.06] active:scale-98"
-              title="Mở đồng hồ Pomodoro"
+              title={lang === 'vi' ? 'Mở đồng hồ Pomodoro' : 'Open Pomodoro Timer'}
             >
               <Timer className="w-3.5 h-3.5 text-rose-400" />
               <span>Pomodoro</span>
@@ -260,7 +273,7 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
               className="glass-pill-crimson text-xs py-2 px-3.5 cursor-pointer shadow-md transition-transform hover:bg-white/[0.06] active:scale-98"
             >
               <Sparkles className="w-3.5 h-3.5 text-rose-300 animate-pulse" />
-              <span>Hỏi AI Copilot</span>
+              <span>{lang === 'vi' ? 'Hỏi AI Copilot' : 'Ask AI Copilot'}</span>
             </button>
           </div>
         </div>
@@ -374,8 +387,12 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
                 </div>
 
                 <div className="pt-2 border-t border-white/[0.08] flex items-center justify-between text-[10px] text-slate-400">
-                  <span>Nước: {waterConsumedMl}ml</span>
-                  <span>{todayLog ? 'Đã có nhật ký' : 'Chưa ghi nhật ký'}</span>
+                  <span>{lang === 'vi' ? `Nước: ${waterConsumedMl}ml` : `Water: ${waterConsumedMl}ml`}</span>
+                  <span>
+                    {todayLog
+                      ? (lang === 'vi' ? 'Đã có nhật ký' : 'Logged today')
+                      : (lang === 'vi' ? 'Chưa ghi nhật ký' : 'Not logged yet')}
+                  </span>
                 </div>
               </div>
 
@@ -389,7 +406,7 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
                     {lang === 'vi' ? 'Giấc Ngủ' : 'Sleep Tracking'}
                   </span>
                   <span className="text-xs font-black text-rose-400 font-mono">
-                    {sleepHours > 0 ? `${sleepHours} hrs` : 'Chưa nhập'}
+                    {sleepHours > 0 ? `${sleepHours} hrs` : (lang === 'vi' ? 'Chưa nhập' : 'Unset')}
                   </span>
                 </div>
 
@@ -563,16 +580,20 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
                       style={{ width: `${calPercent}%` }}
                     />
                   </div>
-                  <div className="flex items-center justify-between text-[10px] text-slate-400">
-                    <span>Đạt: {calPercent}% mục tiêu</span>
-                    <span>Còn lại: {Math.max(0, targetCalories - caloriesConsumed)} kcal</span>
-                  </div>
+                <div className="flex items-center justify-between text-[10px] text-slate-400">
+                  <span>{lang === 'vi' ? `Đạt: ${calPercent}% mục tiêu` : `Goal: ${calPercent}%`}</span>
+                  <span>
+                    {lang === 'vi'
+                      ? `Còn lại: ${Math.max(0, targetCalories - caloriesConsumed)} kcal`
+                      : `Remaining: ${Math.max(0, targetCalories - caloriesConsumed)} kcal`}
+                  </span>
+                </div>
                 </div>
 
                 {/* Macro Distribution Pills */}
                 <div className="pt-2 border-t border-white/[0.08] grid grid-cols-3 gap-2 text-center">
                   <div className="p-1.5 rounded-xl bg-white/[0.03] border border-white/[0.06]">
-                    <span className="text-[10px] text-slate-400 block">Đạm</span>
+                    <span className="text-[10px] text-slate-400 block">{lang === 'vi' ? 'Đạm' : 'Protein'}</span>
                     <span className="text-xs font-bold text-rose-400 font-mono">{proteinG}g</span>
                   </div>
                   <div className="p-1.5 rounded-xl bg-white/[0.03] border border-white/[0.06]">
@@ -580,7 +601,7 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
                     <span className="text-xs font-bold text-amber-400 font-mono">{carbsG}g</span>
                   </div>
                   <div className="p-1.5 rounded-xl bg-white/[0.03] border border-white/[0.06]">
-                    <span className="text-[10px] text-slate-400 block">Béo</span>
+                    <span className="text-[10px] text-slate-400 block">{lang === 'vi' ? 'Béo' : 'Fat'}</span>
                     <span className="text-xs font-bold text-sky-400 font-mono">{fatG}g</span>
                   </div>
                 </div>
@@ -597,7 +618,7 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
                   </h3>
                 </div>
                 <span className="text-[11px] font-bold text-rose-400 font-mono">
-                  {completedHabitsCount} / {activeHabitsList.length} Đã xong
+                  {completedHabitsCount} / {activeHabitsList.length} {lang === 'vi' ? 'Đã xong' : 'Done'}
                 </span>
               </div>
 
@@ -642,7 +663,9 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
                 </div>
               ) : (
                 <div className="p-4 text-center text-xs text-slate-400 border border-dashed border-white/10 rounded-2xl">
-                  Chưa có thói quen nào. Bấm vào Quản lý Công việc để tạo thói quen đầu tiên!
+                  {lang === 'vi'
+                    ? 'Chưa có thói quen nào. Bấm vào Quản lý Công việc để tạo thói quen đầu tiên!'
+                    : 'No habits yet. Open Tasks & Goals to create your first daily habit.'}
                 </div>
               )}
             </div>
@@ -655,10 +678,16 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
             <div className="flex items-center justify-between pb-3 border-b border-white/[0.08]">
               <div>
                 <div className="text-base sm:text-lg font-black text-white">
-                  Lịch Trình Routine Hôm Nay
+                  {lang === 'vi' ? 'Lịch Trình Routine Hôm Nay' : "Today's Schedule"}
                 </div>
                 <span className="text-xs text-slate-400">
-                  {todayEvents.length > 0 ? `${todayEvents.length} sự kiện theo kế hoạch` : 'Sự kiện sắp tới từ lịch của bạn'}
+                  {todayEvents.length > 0
+                    ? lang === 'vi'
+                      ? `${todayEvents.length} sự kiện theo kế hoạch`
+                      : `${todayEvents.length} planned events`
+                    : lang === 'vi'
+                      ? 'Sự kiện sắp tới từ lịch của bạn'
+                      : 'Upcoming events from your calendar'}
                 </span>
               </div>
 
@@ -666,7 +695,7 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
                 onClick={() => onNavigate('month')}
                 className="glass-pill text-xs py-1 px-3 text-rose-300 hover:text-white border-rose-500/30"
               >
-                <span>Xem Tất Cả</span>
+                <span>{lang === 'vi' ? 'Xem Tất Cả' : 'View All'}</span>
                 
               </button>
             </div>
@@ -678,7 +707,7 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
               <div className="space-y-3.5">
                 {displayTimelineEvents.length > 0 ? (
                   displayTimelineEvents.map((ev) => {
-                    const timeLabel = ev.allDay ? 'Cả ngày' : `${ev.startTime || '00:00'} - ${ev.endTime || '23:59'}`;
+                    const timeLabel = ev.allDay ? (lang === 'vi' ? 'Cả ngày' : 'All day') : `${ev.startTime || '00:00'} - ${ev.endTime || '23:59'}`;
                     const chipColor = ev.color || '#e11d48';
                     return (
                       <div
@@ -724,7 +753,7 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
                   })
                 ) : (
                   <div className="text-center py-6 text-xs text-slate-400">
-                    Không có sự kiện nào trong lịch biểu.
+                    {lang === 'vi' ? 'Không có sự kiện nào trong lịch biểu.' : 'No scheduled events yet.'}
                   </div>
                 )}
               </div>
@@ -738,7 +767,10 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
                   if (!quickEventTitle.trim()) return;
                   if (onAddTask) {
                     onAddTask(quickEventTitle.trim());
-                    notifySuccess('Đã thêm việc cần làm!', quickEventTitle.trim());
+                    notifySuccess(
+                      lang === 'vi' ? 'Đã thêm việc cần làm!' : 'Task added!',
+                      quickEventTitle.trim()
+                    );
                     setQuickEventTitle('');
                   }
                 }}
@@ -748,7 +780,7 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
                   type="text"
                   value={quickEventTitle}
                   onChange={(e) => setQuickEventTitle(e.target.value)}
-                  placeholder="Thêm nhanh việc cần làm vào hôm nay..."
+                  placeholder={lang === 'vi' ? 'Thêm nhanh việc cần làm vào hôm nay...' : 'Quick add a task for today...'}
                   className="flex-1 glass-input px-3.5 py-2 text-xs text-white placeholder-slate-400"
                 />
                 <button
@@ -756,7 +788,7 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
                   className="glass-pill-primary text-xs py-2 px-3.5 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>Thêm</span>
+                  <span>{lang === 'vi' ? 'Thêm' : 'Add'}</span>
                 </button>
               </form>
             </div>

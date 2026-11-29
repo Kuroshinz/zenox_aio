@@ -5638,14 +5638,11 @@ export function calculatePhaseJourneyHeatmap(params: {
   todayDate.setHours(0, 0, 0, 0);
   const safeTodayYmd = Number.isFinite(todayDate.getTime()) ? toIsoDate(todayDate) : todayDateStr;
 
-  // Resolve effective training start date (explicit user setting > phase start > earliest record > today)
+  // Resolve training journey start date strictly from user's chosen trainingStartDate
+  // (never silently override with roadmap activePhase.startDate — roadmap phase progress is tracked separately)
   let resolvedStart: Date | null = null;
   if (trainingStartDate) {
     const p = parseVnDate(trainingStartDate);
-    if (Number.isFinite(p.getTime())) resolvedStart = p;
-  }
-  if (!resolvedStart && activePhase?.startDate) {
-    const p = parseVnDate(activePhase.startDate);
     if (Number.isFinite(p.getTime())) resolvedStart = p;
   }
   if (!resolvedStart) {

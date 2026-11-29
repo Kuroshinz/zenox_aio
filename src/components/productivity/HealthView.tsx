@@ -262,6 +262,17 @@ export const HealthView: React.FC<HealthViewProps> = ({
 
   const [showWorkoutForm, setShowWorkoutForm] = useState(false);
 
+  // Real Biometrics Setup Gate state (rendered when user skipped initial onboarding)
+  const [setupSex, setSetupSex] = useState<'male' | 'female'>(ctgProfile.sex || 'male');
+  const [setupAge, setSetupAge] = useState<string>(ctgProfile.age > 0 ? String(ctgProfile.age) : '');
+  const [setupHeight, setSetupHeight] = useState<string>(
+    ctgProfile.heightCm > 0 ? String(ctgProfile.heightCm) : healthProfile.heightCm > 0 ? String(healthProfile.heightCm) : ''
+  );
+  const [setupWeight, setSetupWeight] = useState<string>('');
+  const [setupGoal, setSetupGoal] = useState<'cut' | 'maintain' | 'bulk'>(ctgProfile.goal || 'maintain');
+  const [setupTargetWeight, setSetupTargetWeight] = useState<string>('');
+  const [setupErr, setSetupErr] = useState<string | null>(null);
+
   // Compute daily totals from meals
   const dayMealTotals = useMemo(() => {
     let kcal = 0;
@@ -662,6 +673,201 @@ export const HealthView: React.FC<HealthViewProps> = ({
     [workouts]
   );
 
+  const needsBiometricSetup =
+    !ctgProfile.biometricsCompleted &&
+    (bodyPoints || []).length === 0 &&
+    (!ctgProfile.heightCm || ctgProfile.heightCm <= 0);
+
+  if (needsBiometricSetup) {
+    const handleCompleteBiometrics = (e: React.FormEvent) => {
+      e.preventDefault();
+      setSetupErr(null);
+      const age = Number(setupAge);
+      const heightCm = Number(setupHeight);
+      const weightKg = Number(setupWeight);
+      const targetWeight = setupTargetWeight ? Number(setupTargetWeight) : weightKg;
+
+      if (!Number.isFinite(age) || age < 10 || age > 100) {
+        setSetupErr(lang === 'vi' ? 'Tuổi hợp lệ từ 10 đến 100.' : 'Age must be between 10 and 100.');
+        return;
+      }
+      if (!Number.isFinite(heightCm) || heightCm < 100 || heightCm > 250) {
+        setSetupErr(lang === 'vi' ? 'Chiều cao hợp lệ từ 100 đến 250 cm.' : 'Height must be between 100 and 250 cm.');
+        return;
+      }
+      if (!Number.isFinite(weightKg) || weightKg < 25 || weightKg > 300) {
+        setSetupErr(lang === 'vi' ? 'Cân nặng hợp lệ từ 25 đến 300 kg.' : 'Weight must be between 25 and 300 kg.');
+        return;
+      }
+
+      onUpdateCtgProfile({
+        sex: setupSex,
+        age: Math.round(age),
+        heightCm: Math.round(heightCm * 10) / 10,
+        goal: setupGoal,
+        targetWeightKg: Math.round(targetWeight * 10) / 10,
+        targetBodyFatPct: setupSex === 'male' ? 15 : 22,
+        biometricsCompleted: true,
+      });
+      onUpdateHealthProfile({
+        heightCm: Math.round(heightCm * 10) / 10,
+        targetWeightKg: Math.round(targetWeight * 10) / 10,
+      });
+      onAddBodyPoint({
+        date: today,
+        weightKg: Math.round(weightKg * 10) / 10,
+        bodyFatPct: 0,
+        note: lang === 'vi' ? 'Chỉ số khởi tạo thực tế' : 'Initial real biometrics',
+      });
+    };
+
+    return (
+      <div className="flex-1 flex items-center justify-center w-full min-w-0 overflow-y-auto overflow-x-hidden p-4 sm:p-6">
+        <div className="w-full max-w-md bg-white dark:bg-[#0b0306] border border-slate-200 dark:border-white/10 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4">
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12 rounded-2xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center shrink-0">
+              <HeartPulse className="w-6 h-6 text-rose-500" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">
+                {lang === 'vi' ? 'Nhập chỉ số cơ thể thực tế' : 'Enter Your Real Biometrics'}
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {lang === 'vi'
+                  ? 'ZENOX không tự điền số liệu giả. Hoàn tất thông tin để mở khóa phân hệ Sức khỏe & Dinh dưỡng.'
+                  : 'ZENOX never uses placeholder biometrics. Enter your measurements to unlock Health & Nutrition.'}
+              </p>
+            </div>
+          </div>
+
+          {setupErr && (
+            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-500 dark:text-rose-300">
+              {setupErr}
+            </div>
+          )}
+
+          <form onSubmit={handleCompleteBiometrics} className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  {lang === 'vi' ? 'Giới tính' : 'Sex'}
+                </label>
+                <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-white/[0.05] border border-slate-200 dark:border-white/10">
+                  {(['male', 'female'] as const).map((sexVal) => (
+                    <button
+                      key={sexVal}
+                      type="button"
+                      onClick={() => setSetupSex(sexVal)}
+                      className={`py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                        setupSex === sexVal
+                          ? 'bg-rose-600 text-white'
+                          : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      {sexVal === 'male' ? (lang === 'vi' ? 'Nam' : 'Male') : (lang === 'vi' ? 'Nữ' : 'Female')}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  {lang === 'vi' ? 'Tuổi' : 'Age'} *
+                </label>
+                <input
+                  type="number"
+                  min={10}
+                  max={100}
+                  required
+                  value={setupAge}
+                  onChange={(e) => setSetupAge(e.target.value)}
+                  placeholder="22"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.04] text-slate-900 dark:text-white text-base sm:text-xs font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  {lang === 'vi' ? 'Chiều cao (cm)' : 'Height (cm)'} *
+                </label>
+                <input
+                  type="number"
+                  min={100}
+                  max={250}
+                  step="0.5"
+                  required
+                  value={setupHeight}
+                  onChange={(e) => setSetupHeight(e.target.value)}
+                  placeholder="170"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.04] text-slate-900 dark:text-white text-base sm:text-xs font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  {lang === 'vi' ? 'Cân nặng (kg)' : 'Weight (kg)'} *
+                </label>
+                <input
+                  type="number"
+                  min={25}
+                  max={300}
+                  step="0.1"
+                  required
+                  value={setupWeight}
+                  onChange={(e) => setSetupWeight(e.target.value)}
+                  placeholder="65"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.04] text-slate-900 dark:text-white text-base sm:text-xs font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  {lang === 'vi' ? 'Mục tiêu' : 'Goal'}
+                </label>
+                <select
+                  value={setupGoal}
+                  onChange={(e) => setSetupGoal(e.target.value as 'cut' | 'maintain' | 'bulk')}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-zinc-900 text-slate-900 dark:text-white text-base sm:text-xs"
+                >
+                  <option value="cut">{lang === 'vi' ? 'Giảm mỡ' : 'Fat Loss'}</option>
+                  <option value="maintain">{lang === 'vi' ? 'Duy trì' : 'Maintain'}</option>
+                  <option value="bulk">{lang === 'vi' ? 'Tăng cơ' : 'Muscle Gain'}</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  {lang === 'vi' ? 'Mục tiêu (kg)' : 'Target (kg)'}
+                </label>
+                <input
+                  type="number"
+                  min={25}
+                  max={300}
+                  step="0.1"
+                  value={setupTargetWeight}
+                  onChange={(e) => setSetupTargetWeight(e.target.value)}
+                  placeholder={setupWeight || '65'}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.04] text-slate-900 dark:text-white text-base sm:text-xs font-mono"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              className="w-full py-3 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white text-xs sm:text-sm font-bold shadow-lg shadow-rose-600/25 transition-all cursor-pointer"
+            >
+              {lang === 'vi' ? 'Lưu chỉ số & Mở phân hệ Sức khỏe' : 'Save Biometrics & Unlock Health'}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex-1 flex flex-col h-full w-full min-w-0 overflow-y-auto overflow-x-hidden bg-slate-50 dark:bg-transparent p-3 sm:p-5 lg:p-8 select-none">
       {/* ZENOX Brand Header */}
@@ -1009,9 +1215,13 @@ export const HealthView: React.FC<HealthViewProps> = ({
                   <Compass className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
-                  <h4 className="font-bold text-white text-sm leading-snug">Chưa kích hoạt đại lộ trình chu kỳ ZENOX</h4>
+                  <h4 className="font-bold text-white text-sm leading-snug">
+                    {lang === 'vi' ? 'Chưa kích hoạt đại lộ trình chu kỳ ZENOX' : 'No active periodized ZENOX roadmap'}
+                  </h4>
                   <p className="text-xs text-white/60 mt-0.5 leading-relaxed">
-                    Tạo lộ trình phân kỳ nhiều giai đoạn (Bulk, Mini-cut, Cut) tối ưu hóa theo chiều cao và cân nặng cá nhân của bạn.
+                    {lang === 'vi'
+                      ? 'Tạo lộ trình phân kỳ nhiều giai đoạn (Bulk, Mini-cut, Cut) tối ưu hóa theo chiều cao và cân nặng cá nhân của bạn.'
+                      : 'Create a multi-phase Bulk / Mini-cut / Cut roadmap tailored to your real height and weight.'}
                   </p>
                 </div>
               </div>
@@ -1021,7 +1231,7 @@ export const HealthView: React.FC<HealthViewProps> = ({
                 className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold transition-all shadow-md shrink-0 cursor-pointer flex items-center justify-center gap-1.5 w-full sm:w-auto"
               >
                 <Zap className="w-3.5 h-3.5" />
-                <span>Khởi Tạo Lộ Trình Ngay</span>
+                <span>{lang === 'vi' ? 'Khởi Tạo Lộ Trình Ngay' : 'Create Roadmap'}</span>
               </button>
             </div>
           )}
@@ -1032,53 +1242,79 @@ export const HealthView: React.FC<HealthViewProps> = ({
               <div className="flex items-start sm:items-center gap-3 min-w-0">
                 <div className="px-3 py-2 rounded-2xl bg-gradient-to-br from-rose-600 to-orange-500 text-white shadow-md shrink-0 text-center">
                   <div className="text-[9px] font-bold uppercase tracking-wider opacity-90">
-                    Hành trình
+                    {lang === 'vi' ? 'Hành trình' : 'Journey'}
                   </div>
                   <div className="text-base sm:text-xl font-black font-mono leading-tight">
-                    {journeyHeatmap.dayNumber > 0 ? `Ngày ${journeyHeatmap.dayNumber}` : 'Chưa bắt đầu'}
+                    {journeyHeatmap.dayNumber > 0
+                      ? lang === 'vi'
+                        ? `Ngày ${journeyHeatmap.dayNumber}`
+                        : `Day ${journeyHeatmap.dayNumber}`
+                      : lang === 'vi'
+                        ? 'Chưa bắt đầu'
+                        : 'Not started'}
                   </div>
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                      Hành Trình Tập Luyện (Từ Ngày 1 → Nay)
+                      {lang === 'vi' ? 'Hành Trình Tập Luyện (Từ Ngày 1 → Nay)' : 'Personal Training Journey (Day 1 → Today)'}
                     </h3>
                     {ctgActivePhase && journeyHeatmap.phaseDayNumber !== null && journeyHeatmap.totalPhaseDays !== null && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-indigo-500/15 text-indigo-500 dark:text-indigo-300 border border-indigo-500/30">
-                        {ctgActivePhase.name}: Ngày {journeyHeatmap.phaseDayNumber}/{journeyHeatmap.totalPhaseDays}
+                      <span
+                        className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-indigo-500/15 text-indigo-500 dark:text-indigo-300 border border-indigo-500/30"
+                        title={
+                          lang === 'vi'
+                            ? 'Tiến độ giai đoạn lộ trình hiện tại (độc lập với ngày bắt đầu hành trình)'
+                            : 'Active roadmap phase progress (independent from personal journey start date)'
+                        }
+                      >
+                        {lang === 'vi' ? 'Giai đoạn lộ trình' : 'Roadmap Phase'}: {ctgActivePhase.name} ({lang === 'vi' ? 'Ngày' : 'Day'} {journeyHeatmap.phaseDayNumber}/{journeyHeatmap.totalPhaseDays})
                       </span>
                     )}
                     {journeyHeatmap.currentStreak > 0 && (
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/15 text-emerald-500 border border-emerald-500/30">
-                        🔥 Chuỗi {journeyHeatmap.currentStreak} ngày
+                        🔥 {lang === 'vi' ? `Chuỗi ${journeyHeatmap.currentStreak} ngày` : `${journeyHeatmap.currentStreak}d streak`}
                       </span>
                     )}
                   </div>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    Từ Ngày 1 (<strong className="font-mono text-slate-700 dark:text-white/80">{journeyHeatmap.startDate}</strong>) đến hôm nay (<strong className="font-mono text-slate-700 dark:text-white/80">{journeyHeatmap.todayDate}</strong>) · Tập luyện {journeyHeatmap.activeTrainingDays} buổi · Ghi nhật ký {journeyHeatmap.loggedDays} ngày
+                    {lang === 'vi' ? (
+                      <>
+                        Bắt đầu hành trình (<strong className="font-mono text-slate-700 dark:text-white/80">{journeyHeatmap.startDate}</strong>) → hôm nay (<strong className="font-mono text-slate-700 dark:text-white/80">{journeyHeatmap.todayDate}</strong>) · Tập luyện {journeyHeatmap.activeTrainingDays} buổi · Ghi nhật ký {journeyHeatmap.loggedDays} ngày
+                      </>
+                    ) : (
+                      <>
+                        Started (<strong className="font-mono text-slate-700 dark:text-white/80">{journeyHeatmap.startDate}</strong>) → today (<strong className="font-mono text-slate-700 dark:text-white/80">{journeyHeatmap.todayDate}</strong>) · {journeyHeatmap.activeTrainingDays} sessions · {journeyHeatmap.loggedDays} logged days
+                      </>
+                    )}
                   </p>
                 </div>
               </div>
 
-              {/* Editable Training Start Date */}
+              {/* Independent Editable Training Journey Start Date */}
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                   <Calendar className="w-3.5 h-3.5 text-rose-500" />
-                  <span>Ngày bắt đầu:</span>
+                  <span>{lang === 'vi' ? 'Ngày bắt đầu tập:' : 'Journey Start:'}</span>
                 </span>
                 <input
                   type="date"
-                  aria-label="Ngày bắt đầu tập"
+                  aria-label={lang === 'vi' ? 'Ngày bắt đầu tập' : 'Journey start date'}
                   value={startDateDraft}
                   onChange={(e) => {
                     const val = e.target.value;
                     setStartDateDraft(val);
-                    if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
-                      onUpdateCtgProfile({ trainingStartDate: val });
+                    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(val);
+                    if (match) {
+                      const yr = Number(match[1]);
+                      if (yr >= 1990 && yr <= 2100) {
+                        onUpdateCtgProfile({ trainingStartDate: val });
+                      }
                     }
                   }}
                   onBlur={() => {
-                    if (/^\d{4}-\d{2}-\d{2}$/.test(startDateDraft)) {
+                    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(startDateDraft);
+                    if (match && Number(match[1]) >= 1990 && Number(match[1]) <= 2100) {
                       if (startDateDraft !== ctgProfile.trainingStartDate) {
                         onUpdateCtgProfile({ trainingStartDate: startDateDraft });
                       }
@@ -1088,21 +1324,17 @@ export const HealthView: React.FC<HealthViewProps> = ({
                   }}
                   className="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-zinc-900 text-slate-900 dark:text-white dark:[color-scheme:dark] font-mono text-base sm:text-xs focus:outline-none focus:border-rose-500 cursor-pointer"
                 />
-                {ctgActivePhase?.startDate && (
+                {ctgProfile.trainingStartDate !== journeyHeatmap.todayDate && (
                   <button
                     type="button"
                     onClick={() => {
-                      const d = parseVnDate(ctgActivePhase.startDate);
-                      if (Number.isFinite(d.getTime())) {
-                        const iso = formatDateString(d);
-                        setStartDateDraft(iso);
-                        onUpdateCtgProfile({ trainingStartDate: iso });
-                      }
+                      setStartDateDraft(journeyHeatmap.todayDate);
+                      onUpdateCtgProfile({ trainingStartDate: journeyHeatmap.todayDate });
                     }}
                     className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/[0.04] hover:bg-slate-200 dark:hover:bg-white/[0.1] text-[10px] font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
-                    title="Đặt lại về ngày bắt đầu giai đoạn hiện tại"
+                    title={lang === 'vi' ? 'Đặt ngày bắt đầu hành trình về hôm nay' : 'Set journey start date to today'}
                   >
-                    Theo giai đoạn
+                    {lang === 'vi' ? 'Đặt hôm nay' : 'Set Today'}
                   </button>
                 )}
               </div>
@@ -1113,9 +1345,9 @@ export const HealthView: React.FC<HealthViewProps> = ({
               <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-white/[0.05] border border-slate-200 dark:border-white/10 text-xs">
                 {(
                   [
-                    { id: 'journey', label: 'Từ Ngày 1 → Nay' },
-                    { id: 'month', label: 'Theo Tháng' },
-                    { id: 'week', label: 'Theo Tuần' },
+                    { id: 'journey', label: lang === 'vi' ? 'Từ Ngày 1 → Nay' : 'Day 1 → Today' },
+                    { id: 'month', label: lang === 'vi' ? 'Theo Tháng' : 'By Month' },
+                    { id: 'week', label: lang === 'vi' ? 'Theo Tuần' : 'By Week' },
                   ] as const
                 ).map((tab) => (
                   <button

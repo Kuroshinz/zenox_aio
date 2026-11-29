@@ -216,32 +216,11 @@ function getAccountScopedSeed<T>(_unusedSeed: T, starterSeed: T): T {
 export function useProductivityStore(): ProductivityStore {
   const [tasks, setTasks] = usePersistentState<TaskItem[]>(
     KEYS.tasks,
-    getAccountScopedSeed(SEED_TASKS, [
-      {
-        id: 'task-user-init',
-        title: 'Bắt đầu tuần tập luyện đầu tiên',
-        status: 'todo',
-        priority: 'high',
-        categoryId: 'health',
-        dueDate: 'Hôm nay',
-        subtasks: [],
-        createdAt: Date.now(),
-      },
-    ])
+    getAccountScopedSeed(SEED_TASKS, [])
   );
   const [goals, setGoals] = usePersistentState<GoalItem[]>(
     KEYS.goals,
-    getAccountScopedSeed(SEED_GOALS, [
-      {
-        id: 'goal-user-init',
-        title: 'Mục tiêu thể lực cá nhân',
-        description: 'Tối ưu hóa dinh dưỡng & theo dõi cơ bắp',
-        categoryId: 'health',
-        color: '#33B679',
-        targetDate: '2026-11-30',
-        createdAt: Date.now(),
-      },
-    ])
+    getAccountScopedSeed(SEED_GOALS, [])
   );
   const [sessions, setSessions] = usePersistentState<FocusSession[]>(
     KEYS.focus,
@@ -273,11 +252,19 @@ export function useProductivityStore(): ProductivityStore {
     getAccountScopedSeed(SEED_HABITS, [])
   );
 
-  // CTG Fitness States
+  // CTG Fitness States — clean zeroed biometrics until user inputs real numbers
   const [ctgProfile, setCtgProfile] = usePersistentState<CtgProfile>(
     KEYS.ctgProfile,
     getAccountScopedSeed(SEED_CTG_PROFILE, {
-      ...SEED_CTG_PROFILE,
+      sex: 'male',
+      age: 0,
+      heightCm: 0,
+      goal: 'maintain',
+      activity: 'moderate',
+      targetWeightKg: 0,
+      targetBodyFatPct: 0,
+      stepGoal: 8000,
+      biometricsCompleted: false,
       name: (() => {
         try {
           const raw = typeof window !== 'undefined' ? localStorage.getItem('gcal_active_user') : null;
@@ -1031,6 +1018,8 @@ export function useProductivityStore(): ProductivityStore {
       meals,
       nutritionSettings,
       weeklyCheckins,
+      savedRoadmaps,
+      customExercises,
       ctgPeriodizedRoadmap,
       savedCtgRoadmaps,
     }),
@@ -1053,6 +1042,8 @@ export function useProductivityStore(): ProductivityStore {
       meals,
       nutritionSettings,
       weeklyCheckins,
+      savedRoadmaps,
+      customExercises,
       ctgPeriodizedRoadmap,
       savedCtgRoadmaps,
     ]
@@ -1078,6 +1069,8 @@ export function useProductivityStore(): ProductivityStore {
       if (data.meals) setMeals(data.meals);
       if (data.nutritionSettings) setNutritionSettings(data.nutritionSettings);
       if (data.weeklyCheckins) setWeeklyCheckins(data.weeklyCheckins);
+      if (data.savedRoadmaps) setSavedRoadmaps(data.savedRoadmaps);
+      if (data.customExercises) setCustomExercises(data.customExercises);
       if (data.ctgPeriodizedRoadmap !== undefined) setCtgPeriodizedRoadmap(data.ctgPeriodizedRoadmap);
       if (data.savedCtgRoadmaps) setSavedCtgRoadmaps(data.savedCtgRoadmaps);
     },
@@ -1100,6 +1093,8 @@ export function useProductivityStore(): ProductivityStore {
       setMeals,
       setNutritionSettings,
       setWeeklyCheckins,
+      setSavedRoadmaps,
+      setCustomExercises,
     ]
   );
 
@@ -1165,8 +1160,16 @@ export function useProductivityStore(): ProductivityStore {
       setHealthProfile(DEFAULT_HEALTH_PROFILE);
       setHabits([]);
       setCtgProfile({
-        ...SEED_CTG_PROFILE,
-        name: name?.trim() || 'Người dùng mới',
+        sex: 'male',
+        age: 0,
+        heightCm: 0,
+        goal: 'maintain',
+        activity: 'moderate',
+        targetWeightKg: 0,
+        targetBodyFatPct: 0,
+        stepGoal: 8000,
+        biometricsCompleted: false,
+        name: name?.trim() || 'Thành viên ZENOX',
         email: email?.trim() || undefined,
       });
       setBodyPoints([]);
