@@ -6,7 +6,12 @@
 
 import { accountStorage } from './accountStorage';
 import { mergeSyncedGoogleEvents } from '../utils/calendarUtils';
-import { fetchGoogleCalendarEvents } from './googleCalendarSync';
+import {
+  fetchGoogleCalendarEvents,
+  flushGoogleSyncOutbox,
+  getDefaultGoogleSyncWindow,
+  getGoogleSyncPendingDeletes,
+} from './googleCalendarSync';
 
 export interface ZenoxAccount {
   id: string;
@@ -943,15 +948,19 @@ export async function syncGoogleCalendarData(
   uid: string
 ): Promise<{ success: boolean; count: number; error?: string }> {
   try {
+    await flushGoogleSyncOutbox(accessToken, uid).catch(() => undefined);
     const googleEvents = await fetchGoogleCalendarEvents(accessToken);
-    if (googleEvents && googleEvents.length > 0) {
-      const rawExisting = accountStorage.getItem('gcal_events', uid);
-      const existingEvents: any[] = rawExisting ? JSON.parse(rawExisting) : [];
-      const merged = mergeSyncedGoogleEvents(googleEvents, existingEvents);
-      accountStorage.setItem('gcal_events', JSON.stringify(merged), uid);
-      return { success: true, count: googleEvents.length };
-    }
-    return { success: true, count: 0 };
+    const rawExisting = accountStorage.getItem('gcal_events', uid);
+    const existingEvents: any[] = rawExisting ? JSON.parse(rawExisting) : [];
+    const { windowStart, windowEnd } = getDefaultGoogleSyncWindow();
+    const pendingDeletedIds = getGoogleSyncPendingDeletes(uid);
+    const merged = mergeSyncedGoogleEvents(googleEvents || [], existingEvents, {
+      windowStart,
+      windowEnd,
+      pendingDeletedIds,
+    });
+    accountStorage.setItem('gcal_events', JSON.stringify(merged), uid);
+    return { success: true, count: googleEvents?.length || 0 };
   } catch (err: any) {
     console.warn('syncGoogleCalendarData error:', err);
     return { success: false, count: 0, error: err?.message || 'Lỗi đồng bộ Google Calendar' };

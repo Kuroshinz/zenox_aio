@@ -9,6 +9,7 @@ import {
   doesEventOccurOnDate,
   computeEventLayout,
   deduplicateEvents,
+  mergeSyncedGoogleEvents,
   isDemoEventId,
   findConflictingEvents,
   suggestAvailableSlots,
@@ -486,4 +487,91 @@ test('resolveNonConflictingSlot handles packed evenings, recurring events, and u
   assert.equal(failRes.status, 'conflict');
   assert.equal(failRes.remainingConflicts.length, 1);
   assert.equal(failRes.remainingConflicts[0].id, 'full-1');
+});
+
+test('mergeSyncedGoogleEvents deletes events removed in Google Calendar (even when list becomes empty) while keeping out-of-window archives and local events', () => {
+  const existing: CalendarEvent[] = [
+    {
+      id: 'gcal-deleted-in-gcal',
+      googleEventId: 'deleted-in-gcal',
+      title: 'Deleted On Phone',
+      startDate: '2026-11-29',
+      startTime: '09:00',
+      endDate: '2026-11-29',
+      endTime: '10:00',
+      allDay: false,
+      calendarId: 'personal',
+      color: '#039BE5',
+      type: 'event',
+      createdAt: 1,
+    },
+    {
+      id: 'ev-1739999-pushed',
+      googleEventId: 'pushed-then-deleted',
+      title: 'Created In Zenox Then Deleted On Google',
+      startDate: '2026-11-30',
+      startTime: '14:00',
+      endDate: '2026-11-30',
+      endTime: '15:00',
+      allDay: false,
+      calendarId: 'work',
+      color: '#E11D48',
+      type: 'event',
+      createdAt: 2,
+    },
+    {
+      id: 'gcal-old-archive',
+      googleEventId: 'old-archive',
+      title: 'Past Event Outside Sync Window',
+      startDate: '2026-08-01',
+      startTime: '10:00',
+      endDate: '2026-08-01',
+      endTime: '11:00',
+      allDay: false,
+      calendarId: 'personal',
+      color: '#039BE5',
+      type: 'event',
+      createdAt: 3,
+    },
+    {
+      id: 'ev-1739999999999-local',
+      title: 'Unsynced Local Event',
+      startDate: '2026-11-29',
+      startTime: '20:00',
+      endDate: '2026-11-29',
+      endTime: '21:00',
+      allDay: false,
+      calendarId: 'personal',
+      color: '#E11D48',
+      type: 'event',
+      createdAt: 4,
+    },
+  ];
+
+  // Google returns EMPTY array (user deleted all recent events in Google Calendar app!)
+  const merged = mergeSyncedGoogleEvents([], existing, {
+    windowStart: '2026-10-30',
+    windowEnd: '2027-02-27',
+  });
+
+  // Both Google-linked events inside the window must be removed; out-of-window archive & pure local event remain
+  assert.equal(merged.some((e) => e.id === 'gcal-deleted-in-gcal'), false);
+  assert.equal(merged.some((e) => e.id === 'ev-1739999-pushed'), false);
+  assert.equal(merged.some((e) => e.id === 'gcal-old-archive'), true);
+  assert.equal(merged.some((e) => e.id === 'ev-1739999999999-local'), true);
+
+  // Pending delete in outbox prevents zombie resurrection even if Google temporarily still returns the event
+  const withPendingDelete = mergeSyncedGoogleEvents(
+    [
+      {
+        ...existing[0],
+        id: 'gcal-pending-del',
+        googleEventId: 'pending-del',
+        title: 'Still On Google Cache',
+      },
+    ],
+    [],
+    { pendingDeletedIds: new Set(['pending-del']) }
+  );
+  assert.equal(withPendingDelete.length, 0);
 });

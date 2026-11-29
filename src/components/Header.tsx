@@ -108,6 +108,9 @@ interface HeaderProps {
   lang: 'vi' | 'en';
   onToggleLang: () => void;
   isLoggedInGoogle?: boolean;
+  isGoogleAccount?: boolean;
+  hasCloudSync?: boolean;
+  onLogout?: () => void;
   isSyncing?: boolean;
   syncState?: SyncState;
   pendingTasksCount?: number;
@@ -143,6 +146,9 @@ export const Header: React.FC<HeaderProps> = ({
   lang,
   onToggleLang,
   isLoggedInGoogle = false,
+  isGoogleAccount = false,
+  hasCloudSync = false,
+  onLogout,
   isSyncing = false,
   syncState = 'offline',
   pendingTasksCount = 0,
@@ -323,12 +329,12 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header className="h-14 sm:h-16 px-3 sm:px-6 lg:px-8 border-b border-slate-200/70 dark:border-white/[0.12] bg-white/75 dark:bg-[#0b0306]/65 backdrop-blur-2xl backdrop-saturate-150 shadow-[0_4px_24px_-8px_rgba(15,23,42,0.08)] dark:shadow-[0_6px_28px_-8px_rgba(0,0,0,0.6)] flex items-center justify-between gap-2 sm:gap-5 shrink-0 select-none z-30 transition-colors">
-      {/* Left: Hamburger & Greeting */}
+      {/* Left: Hamburger (Desktop Web only — mobile uses floating Liquid Glass bar) & Greeting */}
       <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
         <button
           onClick={onToggleSidebar}
           title={lang === 'vi' ? 'Ẩn/hiện thanh bên' : 'Toggle sidebar'}
-          className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer shrink-0"
+          className="hidden lg:inline-flex p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer shrink-0"
         >
           <Menu className="w-5 h-5" />
         </button>
@@ -924,65 +930,57 @@ export const Header: React.FC<HeaderProps> = ({
           {showProfileMenu && (
             <>
               <div className="fixed inset-0 z-40" onClick={() => setShowProfileMenu(false)} />
-              <div className="absolute right-0 mt-2 w-64 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-xl p-3 z-50">
-                <div className="px-3 py-2 border-b border-slate-100 dark:border-slate-700/60 mb-2">
-                  <p className="font-bold text-sm text-slate-900 dark:text-white capitalize">
+              <div className="fixed sm:absolute right-3 sm:right-0 top-16 sm:top-auto sm:mt-2 w-[min(17.5rem,calc(100vw-24px))] bg-white/95 dark:bg-[#111726]/95 backdrop-blur-2xl border border-slate-200 dark:border-white/[0.12] rounded-2xl shadow-2xl p-3 z-50">
+                <div className="px-3 py-2 border-b border-slate-100 dark:border-white/[0.08] mb-2">
+                  <p className="font-bold text-sm text-slate-900 dark:text-white capitalize truncate">
                     {displayName}
                   </p>
-                  <p className="text-xs text-slate-400 truncate">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
                     {userEmail || (lang === 'vi' ? 'Tài khoản ZENOX' : 'ZENOX Account')}
                   </p>
                   <div className="mt-1.5 flex items-center gap-1.5">
                     <span
                       className={`w-2 h-2 rounded-full ${
-                        isLoggedInGoogle ? 'bg-emerald-500' : 'bg-slate-400'
+                        isGoogleAccount || hasCloudSync ? 'bg-emerald-500' : 'bg-cyan-400'
                       }`}
                     />
-                    <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                      {isLoggedInGoogle ? 'Google Synced' : 'Offline First Mode'}
+                    <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                      {isGoogleAccount
+                        ? 'Google Synced'
+                        : hasCloudSync
+                          ? (lang === 'vi' ? 'Cloud Synced (Email)' : 'Cloud Synced')
+                          : (lang === 'vi' ? 'Lưu cục bộ trên máy' : 'Local Vault')}
                     </span>
                   </div>
                 </div>
 
-                <div className="space-y-1">
-
+                <div className="space-y-1.5">
                   {onOpenCloudSync && (
                     <button
                       onClick={() => {
                         setShowProfileMenu(false);
                         onOpenCloudSync();
                       }}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors text-left cursor-pointer"
+                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition-colors text-left cursor-pointer"
                     >
-                      <Cloud className="w-4 h-4 text-rose-500" />
-                      <span>{lang === 'vi' ? 'Đồng bộ đám mây' : 'Cloud Sync'}</span>
+                      <Cloud className="w-4 h-4 text-rose-500 shrink-0" />
+                      <span>{lang === 'vi' ? 'Đồng bộ đám mây & Google' : 'Cloud & Google Sync'}</span>
                     </button>
                   )}
 
                   <button
                     onClick={() => {
                       setShowProfileMenu(false);
-                      onOpenExportImport();
-                    }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors text-left cursor-pointer"
-                  >
-                    <FileSpreadsheet className="w-4 h-4 text-emerald-500" />
-                    <span>{lang === 'vi' ? 'Xuất / Nhập dữ liệu (iCal)' : 'Export / Import (iCal)'}</span>
-                  </button>
-
-                  <button
-                    onClick={() => {
-                      setShowProfileMenu(false);
                       onOpenShortcuts();
                     }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors text-left cursor-pointer"
+                    className="hidden lg:flex w-full items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition-colors text-left cursor-pointer"
                   >
-                    <HelpCircle className="w-4 h-4 text-rose-500" />
+                    <HelpCircle className="w-4 h-4 text-rose-500 shrink-0" />
                     <span>{lang === 'vi' ? 'Phím tắt bàn phím' : 'Keyboard Shortcuts'}</span>
                   </button>
 
-                  {userEmail && userEmail !== 'Admin' && (
-                    <div className="space-y-1.5 pt-1">
+                  {!isGoogleAccount && userEmail && userEmail !== 'Admin' && (
+                    <div className="space-y-1.5 pt-0.5">
                       <button
                         type="button"
                         onClick={async () => {
@@ -1053,30 +1051,32 @@ export const Header: React.FC<HeaderProps> = ({
                     </button>
                   </div>
 
-                  <div className="pt-2 mt-2 border-t border-slate-100 dark:border-slate-700/60">
-                    {isLoggedInGoogle ? (
+                  <div className="pt-2 mt-1 border-t border-slate-100 dark:border-white/[0.08]">
+                    {onLogout ? (
                       <button
+                        type="button"
                         onClick={() => {
                           setShowProfileMenu(false);
-                          if (onOpenCloudSync) onOpenCloudSync();
+                          onLogout();
                         }}
                         className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors text-left cursor-pointer"
                       >
-                        <LogOut className="w-4 h-4" />
-                        <span>{lang === 'vi' ? 'Quản lý tài khoản' : 'Manage Account'}</span>
+                        <LogOut className="w-4 h-4 shrink-0" />
+                        <span>{lang === 'vi' ? 'Đăng xuất' : 'Sign Out'}</span>
                       </button>
-                    ) : (
+                    ) : !isLoggedInGoogle && onGoogleSignIn ? (
                       <button
+                        type="button"
                         onClick={() => {
                           setShowProfileMenu(false);
-                          if (onGoogleSignIn) onGoogleSignIn();
+                          onGoogleSignIn();
                         }}
                         className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors text-left cursor-pointer"
                       >
-                        <FolderSync className="w-4 h-4" />
+                        <FolderSync className="w-4 h-4 shrink-0" />
                         <span>{lang === 'vi' ? 'Đăng nhập Google' : 'Sign in Google'}</span>
                       </button>
-                    )}
+                    ) : null}
                   </div>
                 </div>
               </div>

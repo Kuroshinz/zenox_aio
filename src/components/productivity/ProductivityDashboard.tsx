@@ -196,15 +196,15 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
   const displayName = currentUser?.displayName || (currentUser?.email ? currentUser.email.split('@')[0] : 'Thiện Nhân');
 
   return (
-    <div className="relative select-none font-sans max-w-7xl mx-auto space-y-4 sm:space-y-6 pb-8 sm:pb-12">
+    <div className="relative select-none font-sans w-full min-w-0 max-w-7xl mx-auto overflow-x-hidden space-y-4 sm:space-y-6 pb-8 sm:pb-12">
       {/* =========================================================================
           1. EXECUTIVE COMMAND HEADER (Live Real-Time Data)
           ========================================================================= */}
       <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-r from-rose-950/40 via-black/60 to-rose-950/30 border border-white/[0.09] p-4 sm:p-6 backdrop-blur-2xl shadow-2xl">
         <div className="absolute top-0 right-0 w-80 h-80 bg-rose-600/15 rounded-full blur-3xl pointer-events-none -mr-16 -mt-16" />
 
-        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4 sm:gap-5">
-          <div className="space-y-1.5 sm:space-y-2 max-w-xl">
+        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4 sm:gap-5 min-w-0">
+          <div className="space-y-1.5 sm:space-y-2 max-w-xl min-w-0">
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse shrink-0" />
               <span className="text-[10px] sm:text-[11px] font-extrabold tracking-wider uppercase text-rose-300">
@@ -270,8 +270,8 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
           2. LUMINOUS TRANSPARENT GLASS CAPSULE TOOLBAR (Smooth Downward Reveal)
           "các thanh công cụ làm bo tròn và làm sáng vào một khối glass trong suốt"
           ========================================================================= */}
-      <div className="flex items-center justify-between gap-4 flex-wrap">
-        <div className="p-1.5 rounded-full bg-white/[0.04] dark:bg-white/[0.04] backdrop-blur-2xl border border-white/[0.12] shadow-[0_8px_32px_rgba(0,0,0,0.36),0_0_20px_rgba(255,255,255,0.03)] inline-flex items-center gap-1.5 overflow-x-auto max-w-full scrollbar-none">
+      <div className="flex items-center justify-between gap-4 flex-wrap min-w-0">
+        <div className="p-1.5 rounded-2xl sm:rounded-full bg-white/[0.04] dark:bg-white/[0.04] backdrop-blur-2xl border border-white/[0.12] shadow-[0_8px_32px_rgba(0,0,0,0.36),0_0_20px_rgba(255,255,255,0.03)] grid grid-cols-2 sm:inline-flex items-center gap-1 sm:gap-1.5 w-full sm:w-auto min-w-0">
           {[
             { id: 'all', labelVi: 'Tổng quan', labelEn: 'Overview', target: 'dashboard' },
             { id: 'activity', labelVi: 'Hoạt động & Gym', labelEn: 'Activity', target: 'health', subtab: 'training' },
@@ -293,7 +293,7 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
                     onNavigate(tab.target as CalendarViewType);
                   }
                 }}
-                className={`px-4 sm:px-5 py-2 rounded-full text-xs font-medium transition-all duration-200 cursor-pointer whitespace-nowrap ${
+                className={`px-3 sm:px-5 py-2 rounded-xl sm:rounded-full text-[11px] sm:text-xs font-medium transition-all duration-200 cursor-pointer truncate text-center ${
                   isActive
                     ? 'bg-rose-500/20 text-white border border-rose-500/35 font-semibold shadow-[0_2px_10px_rgba(225,29,72,0.18)]'
                     : 'text-slate-400 hover:text-white hover:bg-white/[0.05] border border-transparent'
@@ -317,12 +317,12 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
       {/* =========================================================================
           3. TAB CONTENT WRAPPER WITH FLUID ENTRANCE ANIMATION
           ========================================================================= */}
-      <div key={activeTab} className="tab-enter-active">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div key={activeTab} className="tab-enter-active min-w-0">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start min-w-0">
           {/* ---------------------------------------------------------------------
               LEFT COLUMN: 7 COLUMNS (Real Metric Cards Based on Active Filter)
               --------------------------------------------------------------------- */}
-          <div className="lg:col-span-7 space-y-6">
+          <div className="lg:col-span-7 space-y-6 min-w-0">
             {/* ROW 1: 3 STAT CARDS (Health Score, Sleep, Habits) */}
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
               {/* CARD 1: REAL DAILY HEALTH SCORE */}
@@ -651,7 +651,7 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
           {/* ---------------------------------------------------------------------
               RIGHT COLUMN: 5 COLUMNS (Real Calendar Events Timeline!)
               --------------------------------------------------------------------- */}
-          <div className="lg:col-span-5 glass-panel p-6 space-y-5">
+          <div className="lg:col-span-5 glass-panel p-4 sm:p-6 space-y-5 min-w-0">
             <div className="flex items-center justify-between pb-3 border-b border-white/[0.08]">
               <div>
                 <div className="text-base sm:text-lg font-black text-white">

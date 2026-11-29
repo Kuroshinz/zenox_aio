@@ -320,35 +320,81 @@ export function deduplicateEvents(events: CalendarEvent[]): CalendarEvent[] {
   return exactDeduped.filter((e) => !toDropIds.has(e.id));
 }
 
+export interface MergeGoogleSyncOptions {
+  /** Inclusive YYYY-MM-DD lower bound of fetched Google window (older gcal-* archive events outside are kept). */
+  windowStart?: string;
+  /** Inclusive YYYY-MM-DD upper bound of fetched Google window (future gcal-* events outside are kept). */
+  windowEnd?: string;
+  /** Google IDs or local IDs currently pending deletion on Google (prevents zombie resurrection before outbox flushes). */
+  pendingDeletedIds?: Set<string>;
+}
+
 /**
- * Merges freshly fetched Google Calendar events authoritatively:
- * 1. Replaces all previous gcal-* events with current Google Calendar state.
- * 2. Purges stale mock/demo events.
- * 3. Removes local copies that duplicate incoming Google events.
- * 4. Deduplicates overlapping same-title events.
+ * Authoritatively reconciles local events with fetched Google Calendar events:
+ * 1. Replaces/updates previously synced Google events inside the sync window (deletes them if removed on Google!).
+ * 2. Purges stale mock/demo events while preserving real user-created `ev-<timestamp>` events.
+ * 3. Preserves pending local deletions until flushed and deduplicates overlapping copies.
  */
 export function mergeSyncedGoogleEvents(
   googleEvents: CalendarEvent[],
-  existingEvents: CalendarEvent[]
+  existingEvents: CalendarEvent[],
+  options?: MergeGoogleSyncOptions
 ): CalendarEvent[] {
-  const nonMock = (existingEvents || []).filter(
-    (e) => !e.id.startsWith('ev-') && !e.id.startsWith('demo-')
-  );
+  const nonMock = (existingEvents || []).filter((e) => !isDemoEventId(e.id));
+  const pendingDeletedIds = options?.pendingDeletedIds;
+  const windowStart = options?.windowStart;
+  const windowEnd = options?.windowEnd;
 
-  // Authoritative Google Calendar sync: all events previously originating from Google Calendar
-  // are replaced by the freshly fetched Google Calendar events.
-  const localNonGoogle = nonMock.filter((e) => !e.id.startsWith('gcal-'));
-
-  const gcalKeys = new Set(
-    (googleEvents || []).map((g) => `${g.startDate}_${normalizeEventTitle(g.title)}`)
-  );
-
-  const filteredLocal = localNonGoogle.filter((loc) => {
-    const key = `${loc.startDate}_${normalizeEventTitle(loc.title)}`;
-    return !gcalKeys.has(key);
+  const filteredIncoming = (googleEvents || []).filter((g) => {
+    const gId = g.googleEventId || (g.id.startsWith('gcal-') ? g.id.slice(5) : g.id);
+    if (pendingDeletedIds && (pendingDeletedIds.has(g.id) || pendingDeletedIds.has(gId))) {
+      return false;
+    }
+    return true;
   });
 
-  const combined = [...(googleEvents || []), ...filteredLocal];
+  const existingByGoogleId = new Map<string, CalendarEvent>();
+  const keptExistingOutsideOrLocal: CalendarEvent[] = [];
+
+  for (const ev of nonMock) {
+    const gId = ev.googleEventId || (ev.id.startsWith('gcal-') ? ev.id.slice(5) : undefined);
+    if (pendingDeletedIds && (pendingDeletedIds.has(ev.id) || (gId && pendingDeletedIds.has(gId)))) {
+      continue;
+    }
+
+    if (gId) {
+      existingByGoogleId.set(gId, ev);
+      if (windowStart && windowEnd && (ev.startDate < windowStart || ev.startDate > windowEnd)) {
+        keptExistingOutsideOrLocal.push(ev);
+      }
+    } else {
+      keptExistingOutsideOrLocal.push(ev);
+    }
+  }
+
+  const enrichedIncoming = filteredIncoming.map((g) => {
+    const gId = g.googleEventId || (g.id.startsWith('gcal-') ? g.id.slice(5) : g.id);
+    const prev = existingByGoogleId.get(gId);
+    if (!prev) return { ...g, googleEventId: gId };
+    return {
+      ...g,
+      googleEventId: gId,
+      calendarId: prev.calendarId || g.calendarId,
+      isCompleted: prev.isCompleted ?? g.isCompleted,
+    };
+  });
+
+  const incomingGcalKeys = new Set(
+    enrichedIncoming.map((g) => `${g.startDate}_${normalizeEventTitle(g.title)}`)
+  );
+
+  const filteredKept = keptExistingOutsideOrLocal.filter((loc) => {
+    if (loc.googleEventId || loc.id.startsWith('gcal-')) return true;
+    const key = `${loc.startDate}_${normalizeEventTitle(loc.title)}`;
+    return !incomingGcalKeys.has(key);
+  });
+
+  const combined = [...enrichedIncoming, ...filteredKept];
   return deduplicateEvents(combined);
 }
 

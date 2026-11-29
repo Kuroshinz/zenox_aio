@@ -45,6 +45,8 @@ export interface CalendarEvent {
   reminders?: number[]; // minutes before event, e.g. [10, 30]
   type: EventType;
   isCompleted?: boolean; // For tasks & reminders
+  /** Authoritative Google Calendar event ID when linked with Google Calendar (for 2-way update/delete). */
+  googleEventId?: string;
   createdAt: number;
   updatedAt?: number;
 }

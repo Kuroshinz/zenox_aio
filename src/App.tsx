@@ -125,7 +125,16 @@ import { buildTaskEvents } from './utils/productivityUtils';
 import { buildWorkoutEvents, startOfWeek, tdee, calorieTarget, macroTargets, parseVnDate } from './utils/fitnessMetrics';
 import { User } from 'firebase/auth';
 import { auth, initAuth, logout, getAccessToken, clearAccessToken, googleSignIn, AppUser } from './services/auth';
-import { fetchGoogleCalendarEvents, createGoogleCalendarEvent, deleteGoogleCalendarEvent } from './services/googleCalendarSync';
+import {
+  fetchGoogleCalendarEvents,
+  createGoogleCalendarEvent,
+  updateGoogleCalendarEvent,
+  getGoogleEventId,
+  getDefaultGoogleSyncWindow,
+  enqueueGoogleSyncOp,
+  getGoogleSyncPendingDeletes,
+  flushGoogleSyncOutbox,
+} from './services/googleCalendarSync';
 import { fetchCalendarFromICalUrl } from './services/googleCalendarUrlSync';
 import { Bell, FileText, LayoutDashboard, CalendarDays, Dumbbell, ListChecks, Wallet } from 'lucide-react';
 import { isAppShellEnvironment, syncNativeSystemTheme, triggerHaptic } from './utils/nativeBridge';
@@ -534,14 +543,20 @@ export default function App() {
       return;
     }
 
+    const existingMatch = events.find((e) => e.id === savedEvent.id);
+    const existingGoogleId = getGoogleEventId(savedEvent) || (existingMatch ? getGoogleEventId(existingMatch) : null);
+    const eventWithLink: CalendarEvent = existingGoogleId
+      ? { ...savedEvent, googleEventId: existingGoogleId, updatedAt: Date.now() }
+      : { ...savedEvent, updatedAt: Date.now() };
+
     setEvents((prev) => {
-      const idx = prev.findIndex((e) => e.id === savedEvent.id);
+      const idx = prev.findIndex((e) => e.id === eventWithLink.id);
       if (idx >= 0) {
         const copy = [...prev];
-        copy[idx] = savedEvent;
+        copy[idx] = eventWithLink;
         return copy;
       }
-      return [savedEvent, ...prev];
+      return [eventWithLink, ...prev];
     });
 
     // Cloud sync push only when Firebase Auth session matches
@@ -549,41 +564,107 @@ export default function App() {
     if (firestoreUid) {
       setSyncState('syncing');
       import('./services/firestoreSync')
-        .then(({ saveEventToFirestore }) => saveEventToFirestore(firestoreUid, savedEvent))
+        .then(({ saveEventToFirestore }) => saveEventToFirestore(firestoreUid, eventWithLink))
         .then(() => setSyncState('synced'))
         .catch(() => setSyncState('error'));
     }
 
-    // Google Calendar Push if token available
+    // Two-way Google Calendar Push (Create or Update + Outbox queue if offline/re-auth needed)
     getAccessToken()
-      .then((token) => {
-        if (token && !savedEvent.id.startsWith('gcal-')) {
-          createGoogleCalendarEvent(token, savedEvent).catch((e) =>
-            console.warn('Background Google Calendar sync error:', e)
+      .then(async (token) => {
+        if (!token) {
+          enqueueGoogleSyncOp(
+            {
+              kind: 'upsert',
+              eventId: eventWithLink.id,
+              googleEventId: existingGoogleId || undefined,
+              eventSnapshot: eventWithLink,
+              timestamp: Date.now(),
+            },
+            user?.uid
           );
+          return;
+        }
+
+        if (existingGoogleId) {
+          const patchStatus = await updateGoogleCalendarEvent(token, existingGoogleId, eventWithLink);
+          if (patchStatus === 'error') {
+            enqueueGoogleSyncOp(
+              {
+                kind: 'upsert',
+                eventId: eventWithLink.id,
+                googleEventId: existingGoogleId,
+                eventSnapshot: eventWithLink,
+                timestamp: Date.now(),
+              },
+              user?.uid
+            );
+          } else if (patchStatus === 'not_found') {
+            // Recreate if it was previously removed or detached
+            const recreatedId = await createGoogleCalendarEvent(token, eventWithLink);
+            if (recreatedId) {
+              setEvents((prev) =>
+                prev.map((e) => (e.id === eventWithLink.id ? { ...e, googleEventId: recreatedId } : e))
+              );
+            }
+          }
+        } else {
+          const createdGoogleId = await createGoogleCalendarEvent(token, eventWithLink);
+          if (createdGoogleId) {
+            const linked = { ...eventWithLink, googleEventId: createdGoogleId };
+            setEvents((prev) =>
+              prev.map((e) => (e.id === eventWithLink.id ? linked : e))
+            );
+            if (firestoreUid) {
+              import('./services/firestoreSync')
+                .then(({ saveEventToFirestore }) => saveEventToFirestore(firestoreUid, linked))
+                .catch(() => undefined);
+            }
+          } else {
+            enqueueGoogleSyncOp(
+              {
+                kind: 'upsert',
+                eventId: eventWithLink.id,
+                eventSnapshot: eventWithLink,
+                timestamp: Date.now(),
+              },
+              user?.uid
+            );
+          }
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        enqueueGoogleSyncOp(
+          {
+            kind: 'upsert',
+            eventId: eventWithLink.id,
+            googleEventId: existingGoogleId || undefined,
+            eventSnapshot: eventWithLink,
+            timestamp: Date.now(),
+          },
+          user?.uid
+        );
+      });
 
     if (isLiveSyncEnabled) playSyncPulse();
-    const saveConflicts = !savedEvent.allDay
-      ? findConflictingEvents(savedEvent, allEventsRef.current)
+    const saveConflicts = !eventWithLink.allDay
+      ? findConflictingEvents(eventWithLink, allEventsRef.current)
       : [];
     if (saveConflicts.length > 0) {
       const names = saveConflicts.map((c) => `"${c.title}" (${c.startTime}–${c.endTime})`).join(', ');
       notifyWarning(
         lang === 'vi' ? 'Đã lưu — Cảnh báo trùng lịch!' : 'Saved with schedule overlap!',
         lang === 'vi'
-          ? `"${savedEvent.title}" (${savedEvent.startTime}–${savedEvent.endTime}) đang trùng với ${names}.`
-          : `"${savedEvent.title}" (${savedEvent.startTime}–${savedEvent.endTime}) overlaps ${names}.`
+          ? `"${eventWithLink.title}" (${eventWithLink.startTime}–${eventWithLink.endTime}) đang trùng với ${names}.`
+          : `"${eventWithLink.title}" (${eventWithLink.startTime}–${eventWithLink.endTime}) overlaps ${names}.`
       );
     } else {
       notifySuccess(
         lang === 'vi' ? 'Đã lưu sự kiện thành công!' : 'Event saved successfully!',
-        `"${savedEvent.title}" (${savedEvent.startDate}${savedEvent.allDay ? ' · Cả ngày' : ` lúc ${savedEvent.startTime}`})`
+        `"${eventWithLink.title}" (${eventWithLink.startDate}${eventWithLink.allDay ? ' · Cả ngày' : ` lúc ${eventWithLink.startTime}`})`
       );
     }
-  }, [user, getFirestoreSyncUid, productivity.updateTask, isLiveSyncEnabled, lang]);
+  }, [events, user, getFirestoreSyncUid, productivity.updateTask, isLiveSyncEnabled, lang]);
 
   const handleDeleteEvent = useCallback((eventId: string) => {
     // Task-derived calendar events are owned by the productivity store, not by
@@ -596,6 +677,8 @@ export default function App() {
     }
 
     const target = events.find((e) => e.id === eventId);
+    const googleId = target ? getGoogleEventId(target) : getGoogleEventId(eventId);
+
     setEvents((prev) => prev.filter((e) => e.id !== eventId));
     if (selectedEventForDetail?.id === eventId) {
       setSelectedEventForDetail(null);
@@ -606,6 +689,26 @@ export default function App() {
         .then(({ deleteEventFromFirestore }) => deleteEventFromFirestore(firestoreUid, eventId))
         .catch(console.warn);
     }
+
+    if (googleId) {
+      // Queue delete optimistically so an in-flight pull never resurrects it, then delete immediately if online
+      enqueueGoogleSyncOp(
+        {
+          kind: 'delete',
+          googleEventId: googleId,
+          localId: eventId,
+          timestamp: Date.now(),
+        },
+        user?.uid
+      );
+      getAccessToken()
+        .then(async (token) => {
+          if (!token) return;
+          await flushGoogleSyncOutbox(token, user?.uid);
+        })
+        .catch(() => {});
+    }
+
     if (isLiveSyncEnabled) playSyncPulse();
     notifySuccess(
       lang === 'vi' ? 'Đã xóa sự kiện!' : 'Event deleted!',
@@ -1223,19 +1326,44 @@ export default function App() {
 
       let syncNotice: string | null = null;
 
-      // 2. If Google Calendar access token exists, fetch & merge events safely
+      // 2. If Google Calendar access token exists, flush pending outbox ops FIRST, then pull authoritatively
       const token = await getAccessToken();
       if (token) {
         try {
+          const { linkedIds } = await flushGoogleSyncOutbox(token, user?.uid);
           const gEvents = await fetchGoogleCalendarEvents(token);
-          if (gEvents && gEvents.length > 0) {
-            setEvents((prev) => {
-              const merged = mergeSyncedGoogleEvents(gEvents, prev);
-              try {
-                accountStorage.setItem('gcal_events', JSON.stringify(merged), user?.uid);
-              } catch {}
-              return merged;
+          const { windowStart, windowEnd } = getDefaultGoogleSyncWindow();
+          const pendingDeletedIds = getGoogleSyncPendingDeletes(user?.uid);
+
+          const firestoreUid = getFirestoreSyncUid(user);
+          let removedIdsForFirestore: string[] = [];
+
+          setEvents((prev) => {
+            const withNewLinks =
+              Object.keys(linkedIds).length > 0
+                ? prev.map((ev) => (linkedIds[ev.id] ? { ...ev, googleEventId: linkedIds[ev.id] } : ev))
+                : prev;
+            const merged = mergeSyncedGoogleEvents(gEvents || [], withNewLinks, {
+              windowStart,
+              windowEnd,
+              pendingDeletedIds,
             });
+            const mergedIds = new Set(merged.map((m) => m.id));
+            removedIdsForFirestore = withNewLinks
+              .filter((e) => !mergedIds.has(e.id) && (e.id.startsWith('gcal-') || Boolean(e.googleEventId)))
+              .map((e) => e.id);
+            try {
+              accountStorage.setItem('gcal_events', JSON.stringify(merged), user?.uid);
+            } catch {}
+            return merged;
+          });
+
+          if (firestoreUid && removedIdsForFirestore.length > 0) {
+            import('./services/firestoreSync')
+              .then(({ deleteEventFromFirestore }) =>
+                Promise.all(removedIdsForFirestore.map((id) => deleteEventFromFirestore(firestoreUid, id)))
+              )
+              .catch(() => undefined);
           }
         } catch (gcalErr: any) {
           console.warn('Google Calendar sync notice during Live Sync:', gcalErr);
@@ -1333,15 +1461,46 @@ export default function App() {
     };
   }, [isLiveSyncEnabled, runLiveSyncCheck, lang]);
 
-  // Automatic Live Sync check on page reload / load or entering workspace with 1.8s calm delay
+  // Automatic Live Sync check on page reload, returning to ZENOX (focus/visibility), and every 60s
+  const lastAutoGoogleSyncAtRef = useRef<number>(0);
+
   useEffect(() => {
-    if (user && isLiveSyncEnabled) {
-      const timer = setTimeout(() => {
-        runLiveSyncCheck({ userInitiated: false });
-      }, 1800);
-      return () => clearTimeout(timer);
-    }
-  }, [user?.uid, isLiveSyncEnabled]);
+    if (!user || !isLiveSyncEnabled) return;
+
+    const triggerThrottledSync = (delayMs: number = 0) => {
+      const now = Date.now();
+      if (now - lastAutoGoogleSyncAtRef.current < 8000) return;
+      lastAutoGoogleSyncAtRef.current = now;
+      if (delayMs > 0) {
+        return window.setTimeout(() => runLiveSyncCheck({ userInitiated: false }), delayMs);
+      }
+      runLiveSyncCheck({ userInitiated: false });
+      return undefined;
+    };
+
+    const initialTimer = triggerThrottledSync(1800);
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        triggerThrottledSync(0);
+      }
+    };
+
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        triggerThrottledSync(0);
+      }
+    }, 60000);
+
+    return () => {
+      if (initialTimer) window.clearTimeout(initialTimer);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.clearInterval(intervalId);
+    };
+  }, [user?.uid, isLiveSyncEnabled, runLiveSyncCheck]);
 
   const handleSyncGoogleCalendar = async (explicitToken?: string) => {
     setIsSyncing(true);
@@ -1353,15 +1512,39 @@ export default function App() {
         setIsCloudSyncOpen(true);
         return;
       }
+      const { linkedIds } = await flushGoogleSyncOutbox(token, user?.uid);
       const gEvents = await fetchGoogleCalendarEvents(token);
-      if (gEvents && gEvents.length > 0) {
-        setEvents((prev) => {
-          const merged = mergeSyncedGoogleEvents(gEvents, prev);
-          try {
-            accountStorage.setItem('gcal_events', JSON.stringify(merged), user?.uid);
-          } catch {}
-          return merged;
+      const { windowStart, windowEnd } = getDefaultGoogleSyncWindow();
+      const pendingDeletedIds = getGoogleSyncPendingDeletes(user?.uid);
+      const firestoreUid = getFirestoreSyncUid(user);
+      let removedIdsForFirestore: string[] = [];
+
+      setEvents((prev) => {
+        const withNewLinks =
+          Object.keys(linkedIds).length > 0
+            ? prev.map((ev) => (linkedIds[ev.id] ? { ...ev, googleEventId: linkedIds[ev.id] } : ev))
+            : prev;
+        const merged = mergeSyncedGoogleEvents(gEvents || [], withNewLinks, {
+          windowStart,
+          windowEnd,
+          pendingDeletedIds,
         });
+        const mergedIds = new Set(merged.map((m) => m.id));
+        removedIdsForFirestore = withNewLinks
+          .filter((e) => !mergedIds.has(e.id) && (e.id.startsWith('gcal-') || Boolean(e.googleEventId)))
+          .map((e) => e.id);
+        try {
+          accountStorage.setItem('gcal_events', JSON.stringify(merged), user?.uid);
+        } catch {}
+        return merged;
+      });
+
+      if (firestoreUid && removedIdsForFirestore.length > 0) {
+        import('./services/firestoreSync')
+          .then(({ deleteEventFromFirestore }) =>
+            Promise.all(removedIdsForFirestore.map((id) => deleteEventFromFirestore(firestoreUid, id)))
+          )
+          .catch(() => undefined);
       }
       const now = new Date();
       const timeStr = now.toLocaleTimeString(lang === 'vi' ? 'vi-VN' : 'en-US', {
@@ -1635,7 +1818,7 @@ export default function App() {
   }
 
   return (
-    <div key={user?.uid || "zenox_guest"} className="flex h-dvh w-screen overflow-hidden bg-slate-50 dark:bg-[#070204] dark:vortex-canvas text-slate-800 dark:text-slate-100 font-sans antialiased">
+    <div key={user?.uid || "zenox_guest"} className="flex h-dvh w-full max-w-full overflow-hidden bg-slate-50 dark:bg-[#070204] dark:vortex-canvas text-slate-800 dark:text-slate-100 font-sans antialiased">
 
       {/* Global Interactive Notification Toast Container */}
       <LoginModal
@@ -1717,6 +1900,9 @@ export default function App() {
           lang={lang}
           onToggleLang={toggleLang}
           isLoggedInGoogle={Boolean(user)}
+          isGoogleAccount={Boolean(user && 'authMethod' in user && user.authMethod === 'google')}
+          hasCloudSync={Boolean(getFirestoreSyncUid(user))}
+          onLogout={handleGoogleSignOut}
           isSyncing={isSyncing}
           syncState={syncState}
           isLiveSyncEnabled={isLiveSyncEnabled}
@@ -1732,8 +1918,8 @@ export default function App() {
         />
 
         {/* Viewport Content */}
-        <main className="flex-1 overflow-y-auto p-3 pb-24 sm:p-5 sm:pb-24 lg:p-6 min-w-0">
-          <div key={view} className="view-slide-down-smooth h-full flex flex-col min-w-0">
+        <main className="flex-1 overflow-y-auto overflow-x-hidden w-full min-w-0 touch-pan-y p-3 pb-24 sm:p-5 sm:pb-24 lg:p-6">
+          <div key={view} className="view-slide-down-smooth h-full w-full flex flex-col min-w-0">
           {view === 'month' ||
           view === 'week' ||
           view === 'day' ||
@@ -2081,13 +2267,18 @@ export default function App() {
                     setEvents((prev) => prev.filter((e) => !isWorkoutEvent(e)));
 
                     try {
+                      for (const ev of workoutEventsToRemove) {
+                        const gId = getGoogleEventId(ev);
+                        if (gId) {
+                          enqueueGoogleSyncOp(
+                            { kind: 'delete', googleEventId: gId, localId: ev.id, timestamp: Date.now() },
+                            user?.uid
+                          );
+                        }
+                      }
                       const token = await getAccessToken();
                       if (token) {
-                        for (const ev of workoutEventsToRemove) {
-                          if (ev.id.startsWith('gcal-')) {
-                            await deleteGoogleCalendarEvent(token, ev.id.slice(5)).catch(() => {});
-                          }
-                        }
+                        await flushGoogleSyncOutbox(token, user?.uid);
                       }
                     } catch (e) {
                       console.warn('GCal delete error:', e);

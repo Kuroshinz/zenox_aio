@@ -663,7 +663,7 @@ export const HealthView: React.FC<HealthViewProps> = ({
   );
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-y-auto bg-slate-50 dark:bg-transparent p-3 sm:p-5 lg:p-8 select-none">
+    <div className="flex-1 flex flex-col h-full w-full min-w-0 overflow-y-auto overflow-x-hidden bg-slate-50 dark:bg-transparent p-3 sm:p-5 lg:p-8 select-none">
       {/* ZENOX Brand Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 mb-4 sm:mb-6">
         <div className="min-w-0">
@@ -703,7 +703,7 @@ export const HealthView: React.FC<HealthViewProps> = ({
       </div>
 
       {/* Multitasking Sub-Tabs Sticky Bar (3x2 grid on iPhone, capsule bar on desktop) */}
-      <div className="sticky top-0 z-20 pt-1 pb-2.5 sm:pt-2 sm:pb-3 mb-4 sm:mb-6 bg-slate-50/85 dark:bg-[#070204]/85 backdrop-blur-xl -mx-3 px-3 sm:mx-0 sm:px-0 sm:bg-transparent sm:dark:bg-transparent sm:backdrop-blur-none">
+      <div className="sticky top-0 z-20 pt-1 pb-2.5 sm:pt-2 sm:pb-3 mb-4 sm:mb-6 bg-slate-50/90 dark:bg-[#070204]/90 backdrop-blur-xl w-full max-w-full rounded-b-2xl sm:rounded-none sm:bg-transparent sm:dark:bg-transparent sm:backdrop-blur-none">
         <div className="p-1.5 rounded-2xl sm:rounded-full bg-slate-200/70 dark:bg-white/[0.05] backdrop-blur-2xl border border-slate-200 dark:border-white/[0.12] shadow-lg grid grid-cols-3 sm:inline-flex items-center gap-1 sm:gap-1.5 w-full sm:w-auto">
           {[
             { id: 'overview', label: lang === 'vi' ? 'Tổng quan' : 'Overview', icon: HeartPulse },
@@ -1003,14 +1003,14 @@ export const HealthView: React.FC<HealthViewProps> = ({
               </div>
             </div>
           ) : (
-            <div className="bg-gradient-to-r from-blue-900/20 via-indigo-950/20 to-transparent border border-rose-500/30 rounded-3xl p-4 sm:p-5 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shrink-0 min-h-fit">
-              <div className="flex items-center gap-3">
+            <div className="bg-gradient-to-r from-blue-900/20 via-indigo-950/20 to-transparent border border-rose-500/30 rounded-3xl p-4 sm:p-5 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shrink-0 min-h-fit min-w-0">
+              <div className="flex items-start sm:items-center gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-2xl bg-rose-500/20 text-rose-400 flex items-center justify-center shrink-0">
                   <Compass className="w-5 h-5" />
                 </div>
-                <div>
-                  <h4 className="font-bold text-white text-sm">Chưa kích hoạt đại lộ trình chu kỳ ZENOX</h4>
-                  <p className="text-xs text-white/60 mt-0.5">
+                <div className="min-w-0">
+                  <h4 className="font-bold text-white text-sm leading-snug">Chưa kích hoạt đại lộ trình chu kỳ ZENOX</h4>
+                  <p className="text-xs text-white/60 mt-0.5 leading-relaxed">
                     Tạo lộ trình phân kỳ nhiều giai đoạn (Bulk, Mini-cut, Cut) tối ưu hóa theo chiều cao và cân nặng cá nhân của bạn.
                   </p>
                 </div>
@@ -1018,7 +1018,7 @@ export const HealthView: React.FC<HealthViewProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveSubTab('roadmap')}
-                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold transition-all shadow-md shrink-0 cursor-pointer flex items-center gap-1.5"
+                className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold transition-all shadow-md shrink-0 cursor-pointer flex items-center justify-center gap-1.5 w-full sm:w-auto"
               >
                 <Zap className="w-3.5 h-3.5" />
                 <span>Khởi Tạo Lộ Trình Ngay</span>
@@ -1027,18 +1027,18 @@ export const HealthView: React.FC<HealthViewProps> = ({
           )}
 
           {/* Overview Training Journey & Phase Day Counter Heatmap */}
-          <div className="bg-white dark:bg-[#070205] backdrop-blur-xl rounded-2xl border border-slate-200 dark:border-white/10 p-4 sm:p-5 mb-6 shadow-xs space-y-4">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-200 dark:border-white/[0.08] pb-3.5">
-              <div className="flex items-center gap-3.5">
-                <div className="px-3.5 py-2 rounded-2xl bg-gradient-to-br from-rose-600 to-orange-500 text-white shadow-md shrink-0 text-center">
+          <div className="bg-white dark:bg-[#070205] backdrop-blur-xl rounded-2xl border border-slate-200 dark:border-white/10 p-4 sm:p-5 mb-6 shadow-xs space-y-4 min-w-0">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-200 dark:border-white/[0.08] pb-3.5 min-w-0">
+              <div className="flex items-start sm:items-center gap-3 min-w-0">
+                <div className="px-3 py-2 rounded-2xl bg-gradient-to-br from-rose-600 to-orange-500 text-white shadow-md shrink-0 text-center">
                   <div className="text-[9px] font-bold uppercase tracking-wider opacity-90">
                     Hành trình
                   </div>
-                  <div className="text-lg sm:text-xl font-black font-mono leading-tight">
+                  <div className="text-base sm:text-xl font-black font-mono leading-tight">
                     {journeyHeatmap.dayNumber > 0 ? `Ngày ${journeyHeatmap.dayNumber}` : 'Chưa bắt đầu'}
                   </div>
                 </div>
-                <div>
+                <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                       Hành Trình Tập Luyện (Từ Ngày 1 → Nay)
