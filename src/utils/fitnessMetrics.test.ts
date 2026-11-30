@@ -18,6 +18,8 @@ import {
   calculate1RM,
   calculateBarbellPlates,
   calculateDailyHealthScore,
+  assessCtgBodyComposition,
+  computePhaseMacroTargets,
   VIETNAMESE_FOOD_CATALOG,
   BALANCED_MEAL_COMBOS,
   generateCtgPeriodizedRoadmap,
@@ -905,6 +907,41 @@ const journeyWithoutCustom = calculatePhaseJourneyHeatmap({
 });
 assert(journeyWithoutCustom.startDate === '2026-11-29', 'Without trainingStartDate or logs, journey start defaults to today rather than roadmap phase');
 assert(journeyWithoutCustom.phaseDayNumber === 29, 'Roadmap phase day still tracks independently');
+
+// CTG Assessment & Cutting Fat Consistency Tests
+const ctgCutEval = assessCtgBodyComposition({ sex: 'male', heightCm: 172, weightKg: 82, bodyfatPct: 26 });
+assert(ctgCutEval.plan === 'cut', 'Male > 20% BF must recommend cut');
+assert(ctgCutEval.bodyfatBand === 'Mỡ cao', 'Male 26% BF must classify as Mỡ cao');
+
+const ctgBulkEval = assessCtgBodyComposition({ sex: 'male', heightCm: 175, weightKg: 62, bodyfatPct: 14 });
+assert(ctgBulkEval.plan === 'lean_bulk', 'Male <= 20% BF with FFMI < 19 must recommend lean_bulk');
+
+const cutMacro = computePhaseMacroTargets({ phaseType: 'cut', targetKcal: 1900, lbmKg: 60 });
+assert(cutMacro.fat <= 50 && cutMacro.fat >= 30, `Cut fat should stay lean (30-50g), got ${cutMacro.fat}`);
+assert((cutMacro.fat * 9) / cutMacro.targetKcal <= 0.23, 'Cut fat kcal share must stay <= 23%');
+assert(
+  cutMacro.protein * 4 + cutMacro.carbs * 4 + cutMacro.fat * 9 === cutMacro.targetKcal,
+  'Phase macro calories must match targetKcal exactly'
+);
+
+const cutSimple = macroTargets(1800, 75, 'cut', { overrides: {} } as any);
+assert(cutSimple.fat <= 45, `macroTargets cut fat should be ~20% kcal (<=45g at 1800 kcal), got ${cutSimple.fat}`);
+
+const roadCut = generateCtgPeriodizedRoadmap({
+  sex: 'male',
+  heightCm: 172,
+  currentWeightKg: 82,
+  currentBodyFatPct: 26,
+  targetFfmi: 21,
+  targetBodyFatPct: 14,
+});
+for (const ph of roadCut.phases) {
+  const macroSum = ph.macros.protein * 4 + ph.macros.carbs * 4 + ph.macros.fat * 9;
+  assert(macroSum === ph.targetKcal, `Phase ${ph.name} macroSum (${macroSum}) must equal targetKcal (${ph.targetKcal})`);
+  if (ph.phaseType === 'cut' || ph.phaseType === 'minicut' || ph.phaseType === 'final_cut') {
+    assert(ph.macros.fat <= 50, `Cutting phase ${ph.name} fat (${ph.macros.fat}g) must stay <= 50g`);
+  }
+}
 
 console.log('All fitness metrics & world-class nutrition tests passed successfully!');
 

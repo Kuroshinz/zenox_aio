@@ -66,6 +66,8 @@ import {
   MESOCYCLE_PHASES,
   generateCtgPeriodizedRoadmap,
   calculatePhaseNutrition,
+  assessCtgBodyComposition,
+  computePhaseMacroTargets,
   parseVnDate,
 } from '../../../utils/fitnessMetrics';
 export { parseVnDate };
@@ -325,13 +327,37 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
     );
   };
 
+  const ctgAssessment = useMemo(
+    () =>
+      assessCtgBodyComposition({
+        sex: profile.sex || 'male',
+        heightCm: profile.heightCm || 172,
+        weightKg: currentWeight || 68,
+        bodyfatPct: currentBf || 18,
+      }),
+    [profile.sex, profile.heightCm, currentWeight, currentBf]
+  );
+
+  const getCarbCyclingMacros = (phase: CtgRoadmapPhase, type: 'training' | 'rest') => {
+    const isCutting = phase.phaseType === 'cut' || phase.phaseType === 'minicut' || phase.phaseType === 'final_cut';
+    const isTraining = type === 'training';
+    const protein = phase.macros.protein;
+    const carbs = isTraining
+      ? phase.macros.carbs + (isCutting ? 35 : 40)
+      : Math.max(isCutting ? 40 : 50, phase.macros.carbs - 35);
+    const fat = isTraining
+      ? Math.max(25, phase.macros.fat - 5)
+      : isCutting
+      ? phase.macros.fat
+      : phase.macros.fat + 5;
+    const kcal = protein * 4 + carbs * 4 + fat * 9;
+    return { kcal, protein, carbs, fat };
+  };
+
   const handleApplyCarbCyclingDay = (type: 'training' | 'rest') => {
     if (!activePhase) return;
     const isTraining = type === 'training';
-    const kcal = isTraining ? activePhase.targetKcal + 180 : Math.max(1200, activePhase.targetKcal - 180);
-    const carbs = isTraining ? activePhase.macros.carbs + 45 : Math.max(40, activePhase.macros.carbs - 45);
-    const fat = isTraining ? Math.max(25, activePhase.macros.fat - 8) : activePhase.macros.fat + 8;
-    const protein = activePhase.macros.protein;
+    const { kcal, protein, carbs, fat } = getCarbCyclingMacros(activePhase, type);
 
     if (onUpdateNutritionSettings) {
       const goalKey: Goal = activePhase.phaseType === 'bulk' ? 'bulk' : activePhase.phaseType === 'maintain' ? 'maintain' : 'cut';
@@ -1025,8 +1051,19 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
 
                       {carbCyclingMode === 'standard' ? (
                         <>
-                          <div className="text-right font-mono text-base font-black text-white">
-                            {activePhase.targetKcal.toLocaleString('vi-VN')} kcal/ngày
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10px] font-mono text-white/50">
+                              {(() => {
+                                const tot = Math.max(1, activePhase.macros.protein * 4 + activePhase.macros.carbs * 4 + activePhase.macros.fat * 9);
+                                const pPct = Math.round((activePhase.macros.protein * 4 * 100) / tot);
+                                const cPct = Math.round((activePhase.macros.carbs * 4 * 100) / tot);
+                                const fPct = Math.max(0, 100 - pPct - cPct);
+                                return `${pPct}%P · ${cPct}%C · ${fPct}%F`;
+                              })()}
+                            </span>
+                            <span className="font-mono text-base font-black text-white">
+                              {activePhase.targetKcal.toLocaleString('vi-VN')} kcal/ngày
+                            </span>
                           </div>
                           <div className="grid grid-cols-3 gap-1.5 text-center text-xs pt-1">
                             <div className="p-2 rounded-xl bg-rose-500/15 border border-rose-500/20 text-rose-300 font-mono font-bold">
@@ -1042,38 +1079,55 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
                               {activePhase.macros.fat}g
                             </div>
                           </div>
+                          <div className="mt-2 p-2 rounded-xl bg-white/[0.03] border border-white/[0.07] text-[10px] text-white/70 space-y-0.5">
+                            <div className="flex items-center justify-between font-semibold text-white/90">
+                              <span>Đánh giá CTG: {ctgAssessment.planLabelVi}</span>
+                              <span className="font-mono text-emerald-400">
+                                LBM {ctgAssessment.lbmKg}kg · FFMI {ctgAssessment.ffmi} ({ctgAssessment.ffmiBand})
+                              </span>
+                            </div>
+                            <div className="text-white/55 leading-snug">{ctgAssessment.rationaleVi}</div>
+                          </div>
                         </>
                       ) : (
                         <div className="space-y-2 pt-1 font-mono text-[11px]">
-                          <div className="p-2 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-between">
-                            <div>
-                              <div className="text-[9px] font-sans font-bold text-amber-400 uppercase">Ngày Tập (Refeed)</div>
-                              <span className="font-bold text-white">{(activePhase.targetKcal + 180).toLocaleString('vi-VN')} kcal</span>
-                              <span className="text-[10px] text-white/50 ml-1.5">({activePhase.macros.protein}P · {activePhase.macros.carbs + 45}C · {Math.max(25, activePhase.macros.fat - 8)}F)</span>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => handleApplyCarbCyclingDay('training')}
-                              className="px-2 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[10px] font-bold cursor-pointer transition-colors"
-                            >
-                              Áp dụng
-                            </button>
-                          </div>
+                          {(() => {
+                            const trainM = getCarbCyclingMacros(activePhase, 'training');
+                            const restM = getCarbCyclingMacros(activePhase, 'rest');
+                            return (
+                              <>
+                                <div className="p-2 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-between">
+                                  <div>
+                                    <div className="text-[9px] font-sans font-bold text-amber-400 uppercase">Ngày Tập (Training)</div>
+                                    <span className="font-bold text-white">{trainM.kcal.toLocaleString('vi-VN')} kcal</span>
+                                    <span className="text-[10px] text-white/50 ml-1.5">({trainM.protein}P · {trainM.carbs}C · {trainM.fat}F)</span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleApplyCarbCyclingDay('training')}
+                                    className="px-2 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[10px] font-bold cursor-pointer transition-colors"
+                                  >
+                                    Áp dụng
+                                  </button>
+                                </div>
 
-                          <div className="p-2 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-between">
-                            <div>
-                              <div className="text-[9px] font-sans font-bold text-blue-400 uppercase">Ngày Nghỉ (Rest)</div>
-                              <span className="font-bold text-white">{Math.max(1200, activePhase.targetKcal - 180).toLocaleString('vi-VN')} kcal</span>
-                              <span className="text-[10px] text-white/50 ml-1.5">({activePhase.macros.protein}P · {Math.max(40, activePhase.macros.carbs - 45)}C · {activePhase.macros.fat + 8}F)</span>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => handleApplyCarbCyclingDay('rest')}
-                              className="px-2 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-bold cursor-pointer transition-colors"
-                            >
-                              Áp dụng
-                            </button>
-                          </div>
+                                <div className="p-2 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-between">
+                                  <div>
+                                    <div className="text-[9px] font-sans font-bold text-blue-400 uppercase">Ngày Nghỉ (Rest)</div>
+                                    <span className="font-bold text-white">{restM.kcal.toLocaleString('vi-VN')} kcal</span>
+                                    <span className="text-[10px] text-white/50 ml-1.5">({restM.protein}P · {restM.carbs}C · {restM.fat}F)</span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleApplyCarbCyclingDay('rest')}
+                                    className="px-2 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-bold cursor-pointer transition-colors"
+                                  >
+                                    Áp dụng
+                                  </button>
+                                </div>
+                              </>
+                            );
+                          })()}
                         </div>
                       )}
                     </div>
@@ -2080,7 +2134,31 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
               </div>
 
               <div className="space-y-1">
-                <label className="text-white/60 font-semibold">Tổng Kcal mỗi ngày</label>
+                <div className="flex items-center justify-between">
+                  <label className="text-white/60 font-semibold">Tổng Kcal mỗi ngày</label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const solved = computePhaseMacroTargets({
+                        phaseType: editingPhase.phaseType,
+                        targetKcal: editingPhase.targetKcal,
+                        lbmKg: editingPhase.startLbmKg || ctgAssessment.lbmKg,
+                      });
+                      setEditingPhase({
+                        ...editingPhase,
+                        targetKcal: solved.targetKcal,
+                        macros: {
+                          protein: solved.protein,
+                          carbs: solved.carbs,
+                          fat: solved.fat,
+                        },
+                      });
+                    }}
+                    className="text-[11px] font-semibold text-emerald-400 hover:text-emerald-300 cursor-pointer"
+                  >
+                    Chuẩn hóa Macro theo Kcal
+                  </button>
+                </div>
                 <input
                   type="number"
                   step={20}

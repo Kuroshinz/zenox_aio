@@ -300,7 +300,7 @@ export interface MacroTargets {
 }
 
 /**
- * Protein 1.8-2.0 g/kg, fat 25% of kcal, carbs fill the rest.
+ * Protein 1.8-2.0 g/kg, fat 20% of kcal during cut (capped 30-55g) or 25% for maintain/bulk, carbs fill the rest.
  */
 export function macroTargets(
   kcal: number,
@@ -314,7 +314,10 @@ export function macroTargets(
     ((override.protein ?? 0) > 0 || (override.carbs ?? 0) > 0 || (override.fat ?? 0) > 0 || (override.kcal ?? 0) > 0)
   ) {
     const p = override.protein ?? Math.round(weightKg * (goal === 'cut' ? 2.0 : 1.8));
-    const f = override.fat ?? Math.round((kcal * 0.25) / 9);
+    const defaultFat = goal === 'cut'
+      ? Math.max(30, Math.min(55, Math.round((kcal * 0.2) / 9)))
+      : Math.round((kcal * 0.25) / 9);
+    const f = override.fat ?? defaultFat;
     const c = override.carbs ?? Math.max(0, Math.round((kcal - p * 4 - f * 9) / 4));
     const totalKcal = override.kcal || Math.round(p * 4 + c * 4 + f * 9);
     return {
@@ -331,7 +334,9 @@ export function macroTargets(
   }
 
   const protein = Math.round(weightKg * (goal === 'cut' ? 2.0 : 1.8));
-  const fat = Math.round((kcal * 0.25) / 9);
+  const fat = goal === 'cut'
+    ? Math.max(30, Math.min(55, Math.round((kcal * 0.2) / 9)))
+    : Math.round((kcal * 0.25) / 9);
   const carbs = Math.max(0, Math.round((kcal - protein * 4 - fat * 9) / 4));
 
   return {
@@ -1507,50 +1512,177 @@ function addWeeksToDate(date: Date, weeks: number): Date {
   return d;
 }
 
+export interface CtgBodyAssessment {
+  lbmKg: number;
+  ffmi: number;
+  ffmiBand: string;
+  bodyfatBand: string;
+  plan: 'cut' | 'lean_bulk' | 'maintain';
+  planLabelVi: string;
+  rationaleVi: string;
+  projection: {
+    targetWeightKg: number;
+    targetBodyfatPct: number;
+  } | null;
+}
+
+/**
+ * Assessment model extracted from CTG Fitness (/chon-lo-trinh/):
+ * Evaluates LBM, FFMI band, Body Fat band, and recommends Cut / Lean Bulk / Maintain.
+ */
+export function assessCtgBodyComposition(params: {
+  sex: Sex;
+  heightCm: number;
+  weightKg: number;
+  bodyfatPct: number;
+}): CtgBodyAssessment {
+  const isFemale = params.sex === 'female';
+  const ref = isFemale
+    ? { targetFfmi: 16, idealBodyfatPct: 25, highFatPct: 30 }
+    : { targetFfmi: 19, idealBodyfatPct: 15, highFatPct: 20 };
+
+  const ffmiBands = isFemale
+    ? [{ max: 16, label: 'Ít cơ' }, { max: 20, label: 'Lý tưởng' }, { max: 22, label: 'Sát giới hạn' }]
+    : [{ max: 19, label: 'Ít cơ' }, { max: 23, label: 'Lý tưởng' }, { max: 25, label: 'Sát giới hạn' }];
+
+  const bfBands = isFemale
+    ? [{ max: 18, label: 'Thấp-Khô' }, { max: 30, label: 'Lý tưởng' }, { max: 40, label: 'Mỡ cao' }]
+    : [{ max: 10, label: 'Thấp-Khô' }, { max: 20, label: 'Lý tưởng' }, { max: 30, label: 'Mỡ cao' }];
+
+  const pickBand = (bands: { max: number; label: string }[], fallback: string, val: number) => {
+    for (const b of bands) {
+      if (val < b.max) return b.label;
+    }
+    return fallback;
+  };
+
+  const safeW = Math.max(30, params.weightKg || 65);
+  const safeH = Math.max(120, params.heightCm || 170);
+  const safeBf = Math.max(4, Math.min(60, params.bodyfatPct || 18));
+  const hM = safeH / 100;
+  const lbmKg = Math.round(safeW * (1 - safeBf / 100) * 10) / 10;
+  const ffmiVal = Math.round((lbmKg / (hM * hM)) * 10) / 10;
+  const ffmiBand = pickBand(ffmiBands, 'Chất ngoại sinh', ffmiVal);
+  const bodyfatBand = pickBand(bfBands, 'Béo phì', safeBf);
+
+  if (safeBf > ref.highFatPct) {
+    const targetWeightKg = Math.round((lbmKg / (1 - ref.idealBodyfatPct / 100)) * 10) / 10;
+    const needsBulkAfter = ffmiVal < ref.targetFfmi;
+    return {
+      lbmKg,
+      ffmi: ffmiVal,
+      ffmiBand,
+      bodyfatBand,
+      plan: 'cut',
+      planLabelVi: 'Cắt mỡ',
+      rationaleVi:
+        `Tỷ lệ mỡ ${safeBf}% đang cao hơn ngưỡng ${ref.highFatPct}%. Ưu tiên cắt mỡ về khoảng ${ref.idealBodyfatPct}% — tương đương ${targetWeightKg.toFixed(1)}kg nếu giữ nguyên khối cơ.` +
+        (needsBulkAfter ? ` Sau đó nên chuyển sang tăng cơ vì FFMI ${ffmiVal.toFixed(1)} vẫn dưới mức ${ref.targetFfmi}.` : ''),
+      projection: { targetWeightKg, targetBodyfatPct: ref.idealBodyfatPct },
+    };
+  }
+
+  if (ffmiVal < ref.targetFfmi) {
+    const muscleNeeded = (ref.targetFfmi - ffmiVal) * (hM * hM);
+    const fatGain = muscleNeeded * 0.5;
+    const targetWeightKg = Math.round((safeW + muscleNeeded + fatGain) * 10) / 10;
+    const totalFatAfter = safeW - lbmKg + fatGain;
+    const targetBodyfatPct = Math.round((totalFatAfter / targetWeightKg) * 1000) / 10;
+    return {
+      lbmKg,
+      ffmi: ffmiVal,
+      ffmiBand,
+      bodyfatBand,
+      plan: 'lean_bulk',
+      planLabelVi: 'Tăng cơ (Lean Bulk)',
+      rationaleVi: `Tỷ lệ mỡ ${safeBf}% ở mức ổn định, nhưng FFMI ${ffmiVal.toFixed(1)} dưới mức ${ref.targetFfmi}. Cần thêm khoảng ${muscleNeeded.toFixed(1)}kg cơ — tăng chậm lên ~${targetWeightKg.toFixed(1)}kg là hợp lý.`,
+      projection: { targetWeightKg, targetBodyfatPct },
+    };
+  }
+
+  return {
+    lbmKg,
+    ffmi: ffmiVal,
+    ffmiBand,
+    bodyfatBand,
+    plan: 'maintain',
+    planLabelVi: 'Duy trì / Recomp',
+    rationaleVi: `Tỷ lệ mỡ ${safeBf}% và FFMI ${ffmiVal.toFixed(1)} đều ở vùng tốt. Duy trì và tinh chỉnh dần (vừa giảm mỡ vừa lên cơ).`,
+    projection: null,
+  };
+}
+
+/**
+ * Unified, exact-kcal macro solver used across CTG Roadmap & Nutrition phases.
+ * Guarantees low, consistent fat during cutting (<= 22% kcal, LBM-anchored) and exact P*4+C*4+F*9 === targetKcal.
+ */
+export function computePhaseMacroTargets(params: {
+  phaseType: 'cut' | 'bulk' | 'minicut' | 'maintain' | 'final_cut' | 'recomp';
+  targetKcal: number;
+  lbmKg: number;
+}): { targetKcal: number; protein: number; carbs: number; fat: number } {
+  const safeLbm = Math.max(25, params.lbmKg || 50);
+  const rawKcal = Math.max(1100, Math.round(params.targetKcal || 1800));
+
+  let protein: number;
+  let fat: number;
+
+  if (params.phaseType === 'minicut') {
+    protein = Math.round(safeLbm * 2.45);
+    const fatCapByPct = Math.round((rawKcal * 0.2) / 9);
+    fat = Math.max(28, Math.min(45, Math.round(safeLbm * 0.5), fatCapByPct));
+  } else if (params.phaseType === 'cut' || params.phaseType === 'final_cut') {
+    protein = Math.round(safeLbm * 2.25);
+    const fatCapByPct = Math.round((rawKcal * 0.22) / 9);
+    fat = Math.max(30, Math.min(50, Math.round(safeLbm * 0.55), fatCapByPct));
+  } else if (params.phaseType === 'recomp') {
+    protein = Math.round(safeLbm * 2.2);
+    fat = Math.max(36, Math.min(60, Math.round(safeLbm * 0.72)));
+  } else if (params.phaseType === 'bulk') {
+    protein = Math.round(safeLbm * 2.1);
+    fat = Math.max(45, Math.min(85, Math.round(safeLbm * 0.95)));
+  } else {
+    protein = Math.round(safeLbm * 2.05);
+    fat = Math.max(40, Math.min(72, Math.round(safeLbm * 0.85)));
+  }
+
+  const remKcal = Math.max(200, rawKcal - protein * 4 - fat * 9);
+  const carbs = Math.round(remKcal / 4);
+  const exactKcal = protein * 4 + carbs * 4 + fat * 9;
+
+  return { targetKcal: exactKcal, protein, carbs, fat };
+}
+
 export function calculatePhaseNutrition(
   sex: Sex,
   heightCm: number,
   avgWeightKg: number,
-  phaseType: 'cut' | 'bulk' | 'minicut' | 'maintain' | 'final_cut'
+  phaseType: 'cut' | 'bulk' | 'minicut' | 'maintain' | 'final_cut',
+  lbmKg?: number
 ): { targetKcal: number; protein: number; carbs: number; fat: number } {
-  const bmrEst =
-    sex === 'female'
-      ? 10 * avgWeightKg + 6.25 * heightCm - 5 * 25 - 161
-      : 10 * avgWeightKg + 6.25 * heightCm - 5 * 25 + 5;
-  const tdeeEst = bmrEst * 1.45; // moderate training activity
+  const safeWeight = Math.max(30, avgWeightKg || 65);
+  const estLbm = lbmKg && lbmKg > 15 ? lbmKg : safeWeight * (sex === 'female' ? 0.77 : 0.84);
+  const bmrEst = Math.round(370 + 21.6 * estLbm);
+  const tdeeEst = bmrEst * 1.48; // moderate training activity aligned with Katch-McArdle roadmap
 
-  let targetKcal: number;
-  let pPerKg: number;
-  let fPerKg: number;
-
+  let rawTargetKcal: number;
   if (phaseType === 'bulk') {
-    targetKcal = Math.round(tdeeEst + 280);
-    pPerKg = 1.8;
-    fPerKg = 1.05;
+    rawTargetKcal = Math.round(tdeeEst * 1.1);
   } else if (phaseType === 'minicut') {
-    targetKcal = Math.round(tdeeEst * 0.72);
-    pPerKg = 2.5;
-    fPerKg = 0.5;
+    rawTargetKcal = Math.max(bmrEst, Math.round(tdeeEst * 0.72));
   } else if (phaseType === 'cut') {
-    targetKcal = Math.round(tdeeEst * 0.78);
-    pPerKg = 2.3;
-    fPerKg = 0.55;
+    rawTargetKcal = Math.max(bmrEst, Math.round(tdeeEst * 0.8));
   } else if (phaseType === 'final_cut') {
-    targetKcal = Math.round(tdeeEst * 0.82);
-    pPerKg = 2.3;
-    fPerKg = 0.55;
+    rawTargetKcal = Math.max(bmrEst, Math.round(tdeeEst * 0.85));
   } else {
-    targetKcal = Math.round(tdeeEst);
-    pPerKg = 2.0;
-    fPerKg = 0.8;
+    rawTargetKcal = Math.round(tdeeEst);
   }
 
-  const protein = Math.round(avgWeightKg * pPerKg);
-  const fat = Math.round(avgWeightKg * fPerKg);
-  const remKcal = Math.max(120, targetKcal - protein * 4 - fat * 9);
-  const carbs = Math.round(remKcal / 4);
-
-  return { targetKcal, protein, carbs, fat };
+  return computePhaseMacroTargets({
+    phaseType,
+    targetKcal: rawTargetKcal,
+    lbmKg: estLbm,
+  });
 }
 
 /**
@@ -1770,13 +1902,20 @@ export function generateCtgPeriodizedRoadmap(
     }
 
     if (B > 0) {
-      const Le = Math.round(b() * HE[T]);
-      const st = Math.round(b() * WE[T]);
+      const phaseMacroType =
+        T === 'bulk' || T === 'minicut' || T === 'cut' || T === 'maintain' || T === 'recomp'
+          ? T
+          : 'maintain';
+      const solved = computePhaseMacroTargets({
+        phaseType: phaseMacroType,
+        targetKcal: Math.round(A),
+        lbmKg: b(),
+      });
       const Ze = {
-        caloGoal: Math.round(A),
-        protein: Le,
-        fat: st,
-        carb: Math.max(0, Math.round((A - Le * 4 - st * 9) / 4)),
+        caloGoal: solved.targetKcal,
+        protein: solved.protein,
+        fat: solved.fat,
+        carb: solved.carbs,
         pct: Ne,
       };
       C.push({
