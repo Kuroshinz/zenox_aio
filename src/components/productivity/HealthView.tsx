@@ -33,6 +33,7 @@ import {
   CtgProfile,
   CtgRoadmapPhase,
   Exercise,
+  Goal,
   HealthDayLog,
   HealthProfile,
   HealthSource,
@@ -443,9 +444,16 @@ export const HealthView: React.FC<HealthViewProps> = ({
   const currentIn = effectiveLog.caloriesIn || 0;
   const netEnergy = currentIn > 0 ? currentIn - totalBurned : null;
 
-  const targetCalories = calorieTarget(estimatedTdee, ctgProfile.goal);
-  const targets = macroTargets(targetCalories, effectiveWeight, ctgProfile.goal, nutritionSettings);
-  const targetProteinG = targets.protein;
+  const activePhaseGoal: Goal = ctgActivePhase
+    ? ctgActivePhase.phaseType === 'bulk'
+      ? 'bulk'
+      : ctgActivePhase.phaseType === 'maintain'
+      ? 'maintain'
+      : 'cut'
+    : ctgProfile.goal;
+  const targetCalories = ctgActivePhase?.targetKcal || calorieTarget(estimatedTdee, activePhaseGoal);
+  const targets = macroTargets(targetCalories, effectiveWeight, activePhaseGoal, nutritionSettings);
+  const targetProteinG = ctgActivePhase?.macros.protein || targets.protein;
 
   const dailyEnergyBalance = useMemo(
     () =>

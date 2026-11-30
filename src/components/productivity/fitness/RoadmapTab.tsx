@@ -302,15 +302,19 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
   // Actions
   const handleApplyAdjustment = (calorieDelta: number, reason: string) => {
     if (!activePhase || !activeRoadmap) return;
-    const newKcal = Math.max(1200, activePhase.targetKcal + calorieDelta);
-    const carbDelta = Math.round(calorieDelta / 4);
-    const newCarbs = Math.max(50, activePhase.macros.carbs + carbDelta);
+    const rawNewKcal = Math.max(1200, activePhase.targetKcal + calorieDelta);
+    const solved = computePhaseMacroTargets({
+      phaseType: activePhase.phaseType,
+      targetKcal: rawNewKcal,
+      lbmKg: activePhase.startLbmKg || ctgAssessment.lbmKg,
+    });
     const updatedPhase: CtgRoadmapPhase = {
       ...activePhase,
-      targetKcal: newKcal,
+      targetKcal: solved.targetKcal,
       macros: {
-        ...activePhase.macros,
-        carbs: newCarbs,
+        protein: solved.protein,
+        carbs: solved.carbs,
+        fat: solved.fat,
       },
       note: `Đã tự động điều chỉnh ${calorieDelta > 0 ? '+' : ''}${calorieDelta} kcal: ${reason}`,
     };
@@ -323,7 +327,7 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
     handleApplySinglePhase(updatedPhase);
     notifySuccess(
       'Đã áp dụng điều chỉnh tuần!',
-      `Khẩu phần giai đoạn "${activePhase.name}" đã cập nhật thành ${newKcal.toLocaleString('vi-VN')} kcal/ngày.`
+      `Khẩu phần giai đoạn "${activePhase.name}" đã cập nhật thành ${solved.targetKcal.toLocaleString('vi-VN')} kcal/ngày (${solved.protein}P · ${solved.carbs}C · ${solved.fat}F).`
     );
   };
 

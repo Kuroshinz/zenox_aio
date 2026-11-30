@@ -2309,8 +2309,15 @@ export default function App() {
 
     const effectiveWeight = todayLog?.weightKg || productivity.ctgProfile?.targetWeightKg || 65;
     const estimatedTdee = tdee(productivity.ctgProfile, effectiveWeight);
-    const targetKcal = phase?.targetKcal || calorieTarget(estimatedTdee, productivity.ctgProfile.goal);
-    const targets = macroTargets(targetKcal, effectiveWeight, productivity.ctgProfile.goal, productivity.nutritionSettings);
+    const phaseGoal = phase
+      ? phase.phaseType === 'bulk'
+        ? 'bulk'
+        : phase.phaseType === 'maintain'
+        ? 'maintain'
+        : 'cut'
+      : productivity.ctgProfile.goal;
+    const targetKcal = phase?.targetKcal || calorieTarget(estimatedTdee, phaseGoal);
+    const targets = macroTargets(targetKcal, effectiveWeight, phaseGoal, productivity.nutritionSettings);
     const targetProtein = phase?.macros.protein || targets.protein;
 
     return {
