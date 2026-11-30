@@ -5,6 +5,7 @@
 
 export const HOUR_HEIGHT = 56; // 56px corresponds to 60 minutes
 export const MIN_EVENT_DURATION = 15; // minimum event duration in minutes
+export const LAST_MINUTE_OF_DAY = 24 * 60 - 1;
 
 /**
  * Converts "HH:mm" to total minutes from 00:00.
@@ -71,6 +72,20 @@ export function calculateNewTime(
   return minutesToTimeString(newMinutes);
 }
 
+export function moveTaskTimeRange(startTime: string, endTime: string, deltaY: number) {
+  const durationMinutes = timeStringToMinutes(endTime) - timeStringToMinutes(startTime);
+  const deltaMinutes = snapDeltaMinutes((deltaY / HOUR_HEIGHT) * 60);
+  const start = Math.max(0, Math.min(
+    LAST_MINUTE_OF_DAY - durationMinutes,
+    timeStringToMinutes(startTime) + deltaMinutes
+  ));
+  return {
+    startTime: minutesToTimeString(start),
+    endTime: minutesToTimeString(start + durationMinutes),
+    durationMinutes,
+  };
+}
+
 /**
  * Computes resized end time when dragging the bottom edge handle.
  */
@@ -80,7 +95,8 @@ export function computeResizedEndTime(
   deltaY: number,
   hourHeight: number = HOUR_HEIGHT,
   step: number = 15,
-  minDuration: number = MIN_EVENT_DURATION
+  minDuration: number = MIN_EVENT_DURATION,
+  latestEnd: number = 24 * 60
 ): { endTime: string; durationMinutes: number } {
   const startMins = timeStringToMinutes(startTime);
   const initialEndMins = timeStringToMinutes(initialEndTime);
@@ -91,9 +107,9 @@ export function computeResizedEndTime(
   if (newEndMins - startMins < minDuration) {
     newEndMins = startMins + minDuration;
   }
-  newEndMins = Math.min(24 * 60, newEndMins);
+  newEndMins = Math.min(latestEnd, newEndMins);
 
-  const durationMinutes = Math.max(minDuration, newEndMins - startMins);
+  const durationMinutes = newEndMins - startMins;
   return {
     endTime: minutesToTimeString(newEndMins),
     durationMinutes,

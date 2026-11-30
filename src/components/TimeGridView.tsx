@@ -171,14 +171,20 @@ export const TimeGridView: React.FC<TimeGridViewProps> = ({
 
   useEffect(() => {
     if (isInteracting || dragCreation?.isCreating) {
+      const handlePointerCancel = () => {
+        onCancelDnD?.();
+        setDragCreation(null);
+      };
       window.addEventListener('pointermove', handleGlobalPointerMove);
       window.addEventListener('pointerup', handleGlobalPointerUp);
+      window.addEventListener('pointercancel', handlePointerCancel);
       return () => {
         window.removeEventListener('pointermove', handleGlobalPointerMove);
         window.removeEventListener('pointerup', handleGlobalPointerUp);
+        window.removeEventListener('pointercancel', handlePointerCancel);
       };
     }
-  }, [isInteracting, dragCreation?.isCreating, handleGlobalPointerMove, handleGlobalPointerUp]);
+  }, [isInteracting, dragCreation?.isCreating, handleGlobalPointerMove, handleGlobalPointerUp, onCancelDnD]);
 
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden bg-white dark:bg-gray-900 select-none">

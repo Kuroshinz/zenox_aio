@@ -5,6 +5,8 @@ import {
   yCoordToTimeString,
   calculateNewTime,
   computeResizedEndTime,
+  LAST_MINUTE_OF_DAY,
+  moveTaskTimeRange,
   formatLiveDuration,
 } from './dndUtils';
 
@@ -35,6 +37,14 @@ assert(yCoordToTimeString(56, 56, 15) === '01:00', '56px on 56px/h is 01:00');
 const movedTime = calculateNewTime('10:00', 56, 56, 15);
 assert(movedTime === '11:00', `10:00 + 56px should be 11:00, got ${movedTime}`);
 
+const movedTask = moveTaskTimeRange('21:00', '22:30', 3 * 56);
+assert(movedTask.startTime === '22:29', 'a late task starts early enough to keep its duration');
+assert(movedTask.endTime === '23:59' && movedTask.durationMinutes === 90,
+  'a late task keeps its duration and stays within the same day');
+const earlyTask = moveTaskTimeRange('01:00', '02:30', -3 * 56);
+assert(earlyTask.startTime === '00:00' && earlyTask.endTime === '01:30',
+  'an early task keeps its duration at the start of the day');
+
 // 5. computeResizedEndTime
 const resized = computeResizedEndTime('09:00', '10:00', 28, 56, 15, 15);
 assert(resized.endTime === '10:30', `Expected 10:30, got ${resized.endTime}`);
@@ -44,6 +54,10 @@ assert(resized.durationMinutes === 90, `Expected 90m duration, got ${resized.dur
 const shrunk = computeResizedEndTime('09:00', '10:00', -120, 56, 15, 15);
 assert(shrunk.endTime === '09:15', `Expected min duration 09:15, got ${shrunk.endTime}`);
 assert(shrunk.durationMinutes === 15, `Expected 15m duration, got ${shrunk.durationMinutes}`);
+
+const resizedTask = computeResizedEndTime('22:30', '23:00', 2 * 56, 56, 15, 15, LAST_MINUTE_OF_DAY);
+assert(resizedTask.endTime === '23:59' && resizedTask.durationMinutes === 89,
+  'resizing a task near midnight keeps a valid same-day end and duration');
 
 // 6. formatLiveDuration
 assert(formatLiveDuration(45, 'vi') === '45p', 'vi 45p');

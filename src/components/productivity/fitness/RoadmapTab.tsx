@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Share2,
   User,
@@ -57,7 +57,6 @@ import {
 } from '../../../types/productivity';
 import { SEED_CTG_PERIODIZED_ROADMAP } from '../../../data/productivitySeed';
 import {
-  ffmi,
   leanMassKg,
   fatMassKg,
   tdee,
@@ -65,10 +64,13 @@ import {
   macroTargets,
   MESOCYCLE_PHASES,
   generateCtgPeriodizedRoadmap,
+  estimateCtgRoadmapEnergy,
   calculatePhaseNutrition,
   assessCtgBodyComposition,
   computePhaseMacroTargets,
   parseVnDate,
+  formatDateString,
+  parseAnyDateStr,
 } from '../../../utils/fitnessMetrics';
 export { parseVnDate };
 import { notifySuccess } from '../../../utils/notify';
@@ -76,6 +78,7 @@ import { CtgTrajectoryChart } from './CtgTrajectoryChart';
 import { CtgWeeklyAdvisor } from './CtgWeeklyAdvisor';
 import { CtgCalendarSyncModal } from './CtgCalendarSyncModal';
 import { CtgCheckinExportModal } from './CtgCheckinExportModal';
+import { CtgRoadmapPreview } from './CtgRoadmapPreview';
 import { CalendarEvent } from '../../../types/calendar';
 import { PlannedSession } from '../../../types/productivity';
 
@@ -177,6 +180,7 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
   const [wizHeight, setWizHeight] = useState<string>(String(profile.heightCm || 172));
   const [wizWeight, setWizWeight] = useState<string>(String(profile.targetWeightKg || 68));
   const [wizBodyFat, setWizBodyFat] = useState<string>(String(profile.targetBodyFatPct || 18));
+  const [wizStartDate, setWizStartDate] = useState(() => formatDateString(new Date()));
   const [wizTargetBfPct, setWizTargetBfPct] = useState<number>(profile.sex === 'female' ? 20.0 : 12.0);
   const [wizTargetFfmi, setWizTargetFfmi] = useState<number>(profile.sex === 'female' ? 19.5 : 22.0);
   const [wizSteps, setWizSteps] = useState<number>(profile.stepGoal || 8000);
@@ -234,18 +238,17 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
   const currentLbm = Math.round(currentWeight * (1 - currentBf / 100) * 10) / 10;
   const currentFfmi = Math.round(((currentLbm / (curHeightM * curHeightM)) + 6.1 * (1.8 - curHeightM)) * 10) / 10;
 
-  // Sync wizard default inputs when opened
-  useEffect(() => {
-    if (showWizardModal) {
-      setWizSex(profile.sex || 'male');
-      setWizHeight(String(profile.heightCm || 172));
-      setWizWeight(String(currentWeight || 68));
-      setWizBodyFat(String(currentBf || 18));
-      setWizTargetBfPct(profile.sex === 'female' ? 20.0 : 12.0);
-      setWizTargetFfmi(profile.sex === 'female' ? 19.5 : 22.0);
-      setWizardStep(0);
-    }
-  }, [showWizardModal, profile, currentWeight, currentBf]);
+  const openWizard = () => {
+    setWizSex(profile.sex || 'male');
+    setWizHeight(String(profile.heightCm || 172));
+    setWizWeight(String(currentWeight || 68));
+    setWizBodyFat(String(currentBf || 18));
+    setWizTargetBfPct(profile.sex === 'female' ? 20 : 15);
+    setWizTargetFfmi(profile.sex === 'female' ? 19.5 : 22);
+    setWizStartDate(formatDateString(new Date()));
+    setWizardStep(0);
+    setShowWizardModal(true);
+  };
 
   // Derived progress and countdown metrics for active phase
   const isBulkPhase = activePhase?.phaseType === 'bulk';
@@ -632,90 +635,53 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
     { id: 'walking', name: 'Đi bộ nhanh dốc', met: 3.8 },
   ];
 
-  // Wizard derived preview computations
-  const wizComputed = useMemo(() => {
-    const curW = Math.max(30, Math.min(250, Number(wizWeight) || currentWeight || 68));
-    const curH = Math.max(120, Math.min(220, Number(wizHeight) || profile.heightCm || 172));
-    const curBf = Math.max(4, Math.min(55, Number(wizBodyFat) || currentBf || 18));
-    const hMeter = curH / 100;
-    const hSq = hMeter * hMeter;
-    const isFemale = wizSex === 'female';
+  const curW = Number(wizWeight);
+  const curH = Number(wizHeight);
+  const curBf = Number(wizBodyFat);
+  const validBody = curH >= 120 && curH <= 220 && curW >= 30 && curW <= 250 &&
+    curBf >= 4 && curBf <= 55 && formatDateString(parseAnyDateStr(wizStartDate)) === wizStartDate;
+  const validActivity = wizSteps >= 0 && wizSteps <= 50000 &&
+    (wizTrainDays === 0 || (wizTrainDuration >= 1 && wizTrainDuration <= 300)) &&
+    wizSports.every((sport) => sport.minutes >= 1 && sport.minutes <= 300 &&
+      sport.sessionsPerWeek >= 1 && sport.sessionsPerWeek <= 14);
+  const today = formatDateString(new Date());
+  const curLbm = curW * (1 - curBf / 100);
+  const heightM = curH / 100;
+  const ffmiAdjustment = 6.1 * (1.8 - heightM);
+  const curFfmi = validBody ? curLbm / heightM ** 2 + ffmiAdjustment : 0;
+  const targetLbm = (wizTargetFfmi - ffmiAdjustment) * heightM ** 2;
+  const wizardTargetWeight = targetLbm / (1 - wizTargetBfPct / 100);
+  const energy = estimateCtgRoadmapEnergy(curW, curH, curLbm, {
+    steps: wizSteps, trainDays: wizTrainDays, trainDurationMin: wizTrainDuration, otherSports: wizSports,
+  });
 
-    const curLbm = Math.max(15, Math.round(curW * (1 - curBf / 100) * 10) / 10);
-    const curFfmi = Math.round(((curLbm / hSq) + 6.1 * (1.8 - hMeter)) * 10) / 10;
-
-    const clampedTargetBf = Math.max(isFemale ? 12 : 6, Math.min(42, Number(wizTargetBfPct) || (isFemale ? 20.0 : 12.0)));
-    const clampedTargetFfmi = Math.max(15, Math.min(isFemale ? 21.2 : 25.0, Number(wizTargetFfmi) || (isFemale ? 19.5 : 22.0)));
-    const targetLbm = Math.round(Math.max(20, (clampedTargetFfmi - 6.1 * (1.8 - hMeter)) * hSq) * 10) / 10;
-    const targetW = Math.round((targetLbm / (1 - clampedTargetBf / 100)) * 10) / 10;
-
-    const bmrKatch = Math.round(370 + 21.6 * curLbm);
-    const neatCal = Math.round(wizSteps * 0.04);
-    const eatCal = Math.round((wizTrainDays / 7) * wizTrainDuration * (0.075 * curW));
-    const sportsCal = Math.round(wizSports.reduce((acc, s) => acc + (s.sessionsPerWeek / 7) * s.minutes * (s.met * 3.5 * curW / 200), 0));
-    const tefCal = Math.round((bmrKatch + neatCal + eatCal + sportsCal) * 0.1);
-    const tdeeCal = bmrKatch + neatCal + eatCal + sportsCal + tefCal;
-
-    const nowD = new Date();
-    const todayStr = `${String(nowD.getDate()).padStart(2, '0')}/${String(nowD.getMonth() + 1).padStart(2, '0')}/${nowD.getFullYear()}`;
-
-    const simulatedRoadmap = generateCtgPeriodizedRoadmap({
-      sex: wizSex,
-      heightCm: curH,
-      currentWeightKg: curW,
-      currentBodyFatPct: curBf,
-      targetFfmi: clampedTargetFfmi,
-      targetWeightKg: targetW,
-      targetBodyFatPct: clampedTargetBf,
-      steps: wizSteps,
-      trainDays: wizTrainDays,
-      trainDurationMin: wizTrainDuration,
-      startDate: todayStr,
+  const wizardRoadmap = useMemo(() => {
+    if (!showWizardModal || wizardStep !== 3 || !validBody || !validActivity) return null;
+    return generateCtgPeriodizedRoadmap({
+      sex: wizSex, heightCm: curH, currentWeightKg: curW, currentBodyFatPct: curBf,
+      targetFfmi: wizTargetFfmi, targetBodyFatPct: wizTargetBfPct, steps: wizSteps,
+      trainDays: wizTrainDays, trainDurationMin: wizTrainDuration, otherSports: wizSports, startDate: wizStartDate,
     });
+  }, [showWizardModal, wizardStep, validBody, validActivity, wizSex, curH, curW, curBf,
+    wizTargetFfmi, wizTargetBfPct, wizSteps, wizTrainDays, wizTrainDuration, wizSports, wizStartDate]);
 
-    const totalWeeks = simulatedRoadmap.totalWeeks || simulatedRoadmap.phases.reduce((s, p) => s + (p.weeks || 4), 0);
-
-    return {
-      curW,
-      curH,
-      curBf,
-      curLbm,
-      curFfmi,
-      clampedTargetBf,
-      clampedTargetFfmi,
-      targetLbm,
-      targetW,
-      tdeeCal,
-      simulatedRoadmap,
-      totalWeeks,
-    };
-  }, [wizSex, wizHeight, wizWeight, wizBodyFat, wizTargetBfPct, wizTargetFfmi, wizSteps, wizTrainDays, wizTrainDuration, wizSports, currentWeight, currentBf, profile.heightCm]);
-
-  const handleCommitWizardRoadmap = () => {
-    const { simulatedRoadmap, curW, targetW, clampedTargetFfmi } = wizComputed;
-    const newRoadmap: CtgPeriodizedRoadmap = {
-      ...simulatedRoadmap,
-      id: `ctg-rm-${Date.now()}`,
-      title: `Lộ Trình Chu Kỳ: ${curW}kg → ${targetW}kg (FFMI ${clampedTargetFfmi})`,
-      createdAt: Date.now(),
-      activePhaseId: simulatedRoadmap.phases[0]?.id || 'none',
-    };
-
-    onSaveCtgRoadmap?.(newRoadmap);
-    onUpdateCtgPeriodizedRoadmap?.(newRoadmap);
-    if (onSetActiveRoadmapPhase && newRoadmap.phases[0]) {
-      onSetActiveRoadmapPhase(newRoadmap.phases[0].id);
+  const handleCommitWizardRoadmap = (activate: boolean) => {
+    const last = wizardRoadmap?.phases.at(-1);
+    if (!wizardRoadmap || !last || (activate && wizStartDate > today)) return;
+    const newRoadmap = { ...wizardRoadmap, title: 'Lộ trình ' + curW + ' kg → ' + last.targetWeightKg + ' kg' };
+    if (activate) {
+      onUpdateCtgPeriodizedRoadmap?.(newRoadmap);
+      const phase = newRoadmap.phases.find((item) => item.id === newRoadmap.activePhaseId) ?? newRoadmap.phases[0];
+      handleApplySinglePhase(phase);
+    } else {
+      onSaveCtgRoadmap?.({
+        ...newRoadmap,
+        activePhaseId: undefined,
+        phases: newRoadmap.phases.map((phase) => ({ ...phase, isCurrent: false })),
+      });
+      notifySuccess('Đã lưu lộ trình', 'Bạn có thể kích hoạt sau trong thư viện lộ trình.');
     }
-
-    if (newRoadmap.phases[0]) {
-      handleApplySinglePhase(newRoadmap.phases[0]);
-    }
-
     setShowWizardModal(false);
-    notifySuccess(
-      'Kích hoạt lộ trình chu kỳ thành công!',
-      `Đã thiết lập ${newRoadmap.phases.length} giai đoạn chu kỳ sóng tối ưu theo khoa học thể hình ZENOX.`
-    );
   };
 
   return (
@@ -759,7 +725,7 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
             <button
               type="button"
-              onClick={() => setShowWizardModal(true)}
+              onClick={openWizard}
               className="px-6 py-3.5 rounded-2xl bg-linear-to-r from-rose-600 via-rose-500 to-red-600 hover:from-rose-500 hover:to-red-500 text-white text-sm font-black transition-all cursor-pointer shadow-[0_4px_20px_rgba(244,63,94,0.4)] flex items-center gap-2"
             >
               <Sparkles className="w-4 h-4 text-white" />
@@ -834,7 +800,7 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={() => setShowWizardModal(true)}
+                  onClick={openWizard}
                   className="px-3.5 py-2 rounded-xl bg-linear-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 text-white text-xs font-bold transition-all cursor-pointer shadow-md flex items-center gap-1.5"
                   title="Mở Wizard thiết lập lại lộ trình chu kỳ"
                 >
@@ -1571,20 +1537,21 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
       {/* MODAL 1: BỘ TẠO LỘ TRÌNH CHU KỲ ZENOX (WIZARD 4 BƯỚC) */}
       {showWizardModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-fadeIn">
-          <div className="bg-[#0b0307] border border-rose-500/30 w-full max-w-2xl rounded-3xl shadow-2xl p-6 sm:p-8 space-y-6 animate-scaleUp max-h-[90vh] overflow-y-auto">
+          <div role="dialog" aria-modal="true" aria-labelledby="ctg-roadmap-wizard-title" className="bg-[#0b0307] border border-rose-500/30 w-full max-w-2xl rounded-3xl shadow-2xl p-6 sm:p-8 space-y-6 animate-scaleUp max-h-[90vh] overflow-y-auto">
             {/* Header Wizard */}
             <div className="flex items-center justify-between border-b border-white/10 pb-4">
               <div>
                 <span className="text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-rose-500/20 text-rose-400 border border-rose-500/30">
                   ZENOX Periodization Engine
                 </span>
-                <h3 className="text-xl font-black text-white mt-1 tracking-tight">
+                <h3 id="ctg-roadmap-wizard-title" className="text-xl font-black text-white mt-1 tracking-tight">
                   Lập Lộ Trình Chu Kỳ Thể Hình ZENOX
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setShowWizardModal(false)}
+                aria-label="Đóng trình tạo lộ trình"
                 className="p-2 rounded-xl text-white/50 hover:text-white hover:bg-white/10 cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -1595,12 +1562,15 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
             <div className="grid grid-cols-4 gap-2 text-center text-xs font-bold">
               {[
                 { idx: 0, label: '1. Thể trạng' },
-                { idx: 1, label: '2. Mục tiêu' },
-                { idx: 2, label: '3. Vận động' },
-                { idx: 3, label: '4. Mô phỏng' },
+                { idx: 1, label: '2. Hoạt động' },
+                { idx: 2, label: '3. Mục tiêu' },
+                { idx: 3, label: '4. Báo cáo' },
               ].map((s) => (
-                <div
+                <button
+                  type="button"
                   key={s.idx}
+                  aria-current={wizardStep === s.idx ? 'step' : undefined}
+                  disabled={s.idx >= wizardStep}
                   onClick={() => setWizardStep(s.idx)}
                   className={`py-2 rounded-xl border cursor-pointer transition-all ${
                     wizardStep === s.idx
@@ -1611,7 +1581,7 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
                   }`}
                 >
                   {s.label}
-                </div>
+                </button>
               ))}
             </div>
 
@@ -1623,7 +1593,7 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
                   <div className="grid grid-cols-2 gap-3">
                     <button
                       type="button"
-                      onClick={() => setWizSex('male')}
+                      onClick={() => { setWizSex('male'); setWizTargetBfPct(15); setWizTargetFfmi(22); }}
                       className={`py-3 rounded-2xl border font-bold text-center cursor-pointer transition-all ${
                         wizSex === 'male'
                           ? 'bg-rose-600 text-white border-rose-400 shadow-md'
@@ -1634,7 +1604,7 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setWizSex('female')}
+                      onClick={() => { setWizSex('female'); setWizTargetBfPct(20); setWizTargetFfmi(19.5); }}
                       className={`py-3 rounded-2xl border font-bold text-center cursor-pointer transition-all ${
                         wizSex === 'female'
                           ? 'bg-rose-600 text-white border-rose-400 shadow-md'
@@ -1648,27 +1618,33 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="space-y-1.5">
-                    <label className="text-white/60 font-semibold">Chiều cao (cm)</label>
+                    <label htmlFor="ctg-wizard-height" className="text-white/60 font-semibold">Chiều cao (cm)</label>
                     <input
+                      id="ctg-wizard-height"
                       type="number"
+                      min={120} max={220} step="any"
                       value={wizHeight}
                       onChange={(e) => setWizHeight(e.target.value)}
                       className="w-full px-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white font-mono font-bold focus:outline-none focus:border-rose-500"
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-white/60 font-semibold">Cân nặng hiện tại (kg)</label>
+                    <label htmlFor="ctg-wizard-weight" className="text-white/60 font-semibold">Cân nặng hiện tại (kg)</label>
                     <input
+                      id="ctg-wizard-weight"
                       type="number"
+                      min={30} max={250} step="any"
                       value={wizWeight}
                       onChange={(e) => setWizWeight(e.target.value)}
                       className="w-full px-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white font-mono font-bold focus:outline-none focus:border-rose-500"
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-white/60 font-semibold">% Mỡ ước chừng (không bắt buộc chính xác)</label>
+                    <label htmlFor="ctg-wizard-fat" className="text-white/60 font-semibold">Mỡ cơ thể ước tính (%)</label>
                     <input
+                      id="ctg-wizard-fat"
                       type="number"
+                      min={4} max={55} step="any"
                       value={wizBodyFat}
                       onChange={(e) => setWizBodyFat(e.target.value)}
                       placeholder="VD: ~18"
@@ -1677,20 +1653,27 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
                   </div>
                 </div>
 
+                <label className="block space-y-1.5 text-white/70">
+                  <span>Ngày bắt đầu lộ trình</span>
+                  <input type="date" value={wizStartDate} onChange={(e) => setWizStartDate(e.target.value)}
+                    className="block w-full rounded-xl border border-white/10 bg-white/5 px-4 py-2.5 text-white scheme-dark" />
+                </label>
+                {!validBody && <p className="text-amber-300">Nhập chiều cao 120–220 cm, cân nặng 30–250 kg, mỡ cơ thể 4–55% và ngày bắt đầu.</p>}
+
                 {/* Instant Computation preview */}
                 <div className="p-4 rounded-2xl bg-white/5 border border-white/5 flex items-center justify-between font-mono">
                   <div>
                     <span className="text-[10px] uppercase text-white/40 block font-sans">Khối nạc LBM</span>
-                    <span className="text-lg font-bold text-indigo-300">{wizComputed.curLbm} kg</span>
+                    <span className="text-lg font-bold text-indigo-300">{validBody ? curLbm.toFixed(1) : '—'} kg</span>
                   </div>
                   <div>
                     <span className="text-[10px] uppercase text-white/40 block font-sans">Chỉ số FFMI</span>
-                    <span className="text-lg font-bold text-emerald-400">{wizComputed.curFfmi}</span>
+                    <span className="text-lg font-bold text-emerald-400">{validBody ? curFfmi.toFixed(1) : '—'}</span>
                   </div>
                   <div>
-                    <span className="text-[10px] uppercase text-white/40 block font-sans">Đánh giá cơ nạc</span>
+                    <span className="text-[10px] uppercase text-white/40 block font-sans">Khối mỡ</span>
                     <span className="text-xs font-bold text-white font-sans">
-                      {wizComputed.curFfmi < 19 ? 'Ít cơ' : wizComputed.curFfmi < 23 ? 'Lý tưởng' : 'Cận giới hạn'}
+                      {validBody ? (curW - curLbm).toFixed(1) + ' kg' : '—'}
                     </span>
                   </div>
                 </div>
@@ -1699,17 +1682,166 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
                   <button
                     type="button"
                     onClick={() => setWizardStep(1)}
-                    className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold cursor-pointer transition-colors flex items-center gap-2"
+                    disabled={!validBody}
+                    className="disabled:opacity-40 disabled:cursor-not-allowed px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold cursor-pointer transition-colors flex items-center gap-2"
                   >
-                    <span>Tiếp tục: Đặt mục tiêu</span>
+                    <span>Tiếp tục: Hoạt động</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
                 </div>
               </div>
             )}
 
-            {/* BƯỚC 1: MỤC TIÊU THỂ HÌNH */}
+            {/* BƯỚC 1: MỨC VẬN ĐỘNG & TDEE */}
             {wizardStep === 1 && (
+              <div className="space-y-4 animate-fadeIn text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="space-y-1.5">
+                    <label htmlFor="ctg-wizard-steps" className="text-white/60 font-semibold">Số bước trung bình/ngày</label>
+                    <input
+                      id="ctg-wizard-steps"
+                      type="number"
+                      min={0} max={50000}
+                      value={wizSteps}
+                      onChange={(e) => setWizSteps(Number(e.target.value))}
+                      className="w-full px-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white font-mono font-bold focus:outline-none focus:border-rose-500"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label htmlFor="ctg-wizard-training-days" className="text-white/60 font-semibold">Số buổi tập kháng lực/tuần</label>
+                    <select
+                      id="ctg-wizard-training-days"
+                      value={wizTrainDays}
+                      onChange={(e) => setWizTrainDays(Number(e.target.value))}
+                      className="w-full px-4 py-2.5 rounded-xl bg-[#14060b] border border-white/10 text-white font-mono font-bold focus:outline-none focus:border-rose-500 cursor-pointer"
+                    >
+                      {[0, 1, 2, 3, 4, 5, 6, 7].map((d) => (
+                        <option key={d} value={d}>
+                          {d} buổi/tuần
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label htmlFor="ctg-wizard-duration" className="text-white/60 font-semibold">Thời lượng mỗi buổi (phút)</label>
+                    <input
+                      id="ctg-wizard-duration"
+                      type="number"
+                      min={1} max={300} disabled={wizTrainDays === 0}
+                      value={wizTrainDuration}
+                      onChange={(e) => setWizTrainDuration(Number(e.target.value))}
+                      className="w-full px-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white font-mono font-bold focus:outline-none focus:border-rose-500"
+                    />
+                  </div>
+                </div>
+
+                {/* Thể thao phụ */}
+                <div className="p-4 rounded-2xl bg-white/5 border border-white/5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <label className="text-white/80 font-bold">Môn thể thao phụ bổ trợ (Tùy chọn)</label>
+                    <span className="text-[10px] text-white/40">Tự động cộng calo MET</span>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={wizSelectedSport}
+                      onChange={(e) => setWizSelectedSport(e.target.value)}
+                      className="flex-1 px-3 py-2 rounded-xl bg-[#14060b] border border-white/10 text-white text-xs cursor-pointer"
+                    >
+                      {COMMON_SPORTS.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} (MET {s.met})
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const found = COMMON_SPORTS.find((s) => s.id === wizSelectedSport) || COMMON_SPORTS[0];
+                        setWizSports((prev) => [
+                          ...prev,
+                          { id: String(Date.now()), name: found.name, met: found.met, minutes: 45, sessionsPerWeek: 2 },
+                        ]);
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition-colors cursor-pointer"
+                    >
+                      + Thêm môn
+                    </button>
+                  </div>
+
+                  {wizSports.length > 0 && (
+                    <div className="space-y-1.5 pt-1">
+                      {wizSports.map((s) => (
+                        <div key={s.id} className="flex items-center justify-between p-2 rounded-xl bg-black/40 text-xs">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="basis-full font-semibold text-white">{s.name}</span>
+                            <label className="text-white/70">
+                              <input type="number" min={1} max={14} value={s.sessionsPerWeek}
+                                onChange={(e) => setWizSports((list) => list.map((item) =>
+                                  item.id === s.id ? { ...item, sessionsPerWeek: Number(e.target.value) } : item))}
+                                className="mr-1 w-14 rounded border border-white/15 bg-white/5 px-1 py-1 text-white" />
+                              buổi/tuần
+                            </label>
+                            <label className="text-white/70">
+                              <input type="number" min={1} max={300} value={s.minutes}
+                                onChange={(e) => setWizSports((list) => list.map((item) =>
+                                  item.id === s.id ? { ...item, minutes: Number(e.target.value) } : item))}
+                                className="mr-1 w-16 rounded border border-white/15 bg-white/5 px-1 py-1 text-white" />
+                              phút/buổi
+                            </label>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setWizSports((prev) => prev.filter((x) => x.id !== s.id))}
+                            className="text-rose-400 hover:text-rose-300 p-1 cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {wizTrainDays === 0 && <p className="text-amber-300">Với 0 buổi tập kháng lực, mô hình không dự báo tăng khối nạc.</p>}
+                {!validActivity && <p className="text-amber-300">Kiểm tra số bước, thời lượng và số buổi của từng hoạt động.</p>}
+                <section className="space-y-3 rounded-2xl border border-white/10 bg-white/5 p-4">
+                  <h4 className="font-semibold text-white">Tiêu hao năng lượng ước tính</h4>
+                  <dl className="grid grid-cols-2 gap-2 text-white/70 sm:grid-cols-3">
+                    {[
+                      ['BMR', energy.bmr], ['Đi bộ', energy.steps], ['Tập kháng lực', energy.resistance],
+                      ['Môn khác', energy.other], ['Tiêu hóa', energy.tef], ['TDEE', energy.tdee],
+                    ].map(([label, kcal]) => (
+                      <div key={label}>
+                        <dt>{label}</dt>
+                        <dd className="font-semibold text-white">{kcal.toLocaleString('vi-VN')} kcal</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </section>
+
+                <div className="pt-2 flex justify-between">
+                  <button
+                    type="button"
+                    onClick={() => setWizardStep(0)}
+                    className="px-4 py-2.5 rounded-xl border border-white/10 text-white/60 hover:text-white cursor-pointer"
+                  >
+                    Quay lại
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWizardStep(2)} disabled={!validActivity}
+                    className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold cursor-pointer transition-colors flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    <span>Tiếp tục: Mục tiêu</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* BƯỚC 2: MỤC TIÊU THỂ HÌNH */}
+            {wizardStep === 2 && (
               <div className="space-y-4 animate-fadeIn text-xs">
                 <div className="p-4 rounded-2xl bg-white/5 border border-white/5 space-y-3">
                   <div className="flex items-center justify-between">
@@ -1757,130 +1889,12 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
                 <div className="grid grid-cols-2 gap-3 font-mono">
                   <div className="p-3.5 rounded-2xl bg-white/5 border border-white/5">
                     <span className="text-[10px] uppercase text-white/40 block font-sans">Cân Nặng Đích Đến</span>
-                    <span className="text-xl font-extrabold text-white">{wizComputed.targetW} kg</span>
+                    <span className="text-xl font-extrabold text-white">{wizardTargetWeight.toFixed(1)} kg</span>
                   </div>
                   <div className="p-3.5 rounded-2xl bg-emerald-500/15 border border-emerald-500/25">
                     <span className="text-[10px] uppercase text-emerald-400 block font-sans">Khối Nạc Đích Đến</span>
-                    <span className="text-xl font-extrabold text-emerald-300">{wizComputed.targetLbm} kg LBM</span>
+                    <span className="text-xl font-extrabold text-emerald-300">{targetLbm.toFixed(1)} kg LBM</span>
                   </div>
-                </div>
-
-                <div className="pt-2 flex justify-between">
-                  <button
-                    type="button"
-                    onClick={() => setWizardStep(0)}
-                    className="px-4 py-2.5 rounded-xl border border-white/10 text-white/60 hover:text-white cursor-pointer"
-                  >
-                    Quay lại
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setWizardStep(2)}
-                    className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold cursor-pointer transition-colors flex items-center gap-2"
-                  >
-                    <span>Tiếp tục: Mức vận động</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* BƯỚC 2: MỨC VẬN ĐỘNG & TDEE */}
-            {wizardStep === 2 && (
-              <div className="space-y-4 animate-fadeIn text-xs">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="space-y-1.5">
-                    <label className="text-white/60 font-semibold">Số bước chân/ngày (NEAT)</label>
-                    <input
-                      type="number"
-                      step={500}
-                      value={wizSteps}
-                      onChange={(e) => setWizSteps(Number(e.target.value))}
-                      className="w-full px-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white font-mono font-bold focus:outline-none focus:border-rose-500"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-white/60 font-semibold">Số buổi gym/tuần (EAT)</label>
-                    <select
-                      value={wizTrainDays}
-                      onChange={(e) => setWizTrainDays(Number(e.target.value))}
-                      className="w-full px-4 py-2.5 rounded-xl bg-[#14060b] border border-white/10 text-white font-mono font-bold focus:outline-none focus:border-rose-500 cursor-pointer"
-                    >
-                      {[2, 3, 4, 5, 6].map((d) => (
-                        <option key={d} value={d}>
-                          {d} buổi/tuần
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-white/60 font-semibold">Thời lượng tập (phút)</label>
-                    <input
-                      type="number"
-                      step={5}
-                      value={wizTrainDuration}
-                      onChange={(e) => setWizTrainDuration(Number(e.target.value))}
-                      className="w-full px-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white font-mono font-bold focus:outline-none focus:border-rose-500"
-                    />
-                  </div>
-                </div>
-
-                {/* Thể thao phụ */}
-                <div className="p-4 rounded-2xl bg-white/5 border border-white/5 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <label className="text-white/80 font-bold">Môn thể thao phụ bổ trợ (Tùy chọn)</label>
-                    <span className="text-[10px] text-white/40">Tự động cộng calo MET</span>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <select
-                      value={wizSelectedSport}
-                      onChange={(e) => setWizSelectedSport(e.target.value)}
-                      className="flex-1 px-3 py-2 rounded-xl bg-[#14060b] border border-white/10 text-white text-xs cursor-pointer"
-                    >
-                      {COMMON_SPORTS.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name} (MET {s.met})
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const found = COMMON_SPORTS.find((s) => s.id === wizSelectedSport) || COMMON_SPORTS[0];
-                        setWizSports((prev) => [
-                          ...prev,
-                          { id: String(Date.now()), name: found.name, met: found.met, minutes: 45, sessionsPerWeek: 2 },
-                        ]);
-                      }}
-                      className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition-colors cursor-pointer"
-                    >
-                      + Thêm môn
-                    </button>
-                  </div>
-
-                  {wizSports.length > 0 && (
-                    <div className="space-y-1.5 pt-1">
-                      {wizSports.map((s) => (
-                        <div key={s.id} className="flex items-center justify-between p-2 rounded-xl bg-black/40 text-xs">
-                          <span>{s.name} ({s.sessionsPerWeek} buổi x {s.minutes}p)</span>
-                          <button
-                            type="button"
-                            onClick={() => setWizSports((prev) => prev.filter((x) => x.id !== s.id))}
-                            className="text-rose-400 hover:text-rose-300 p-1 cursor-pointer"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* TDEE Summary */}
-                <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-between font-mono">
-                  <span className="text-xs text-rose-300 font-sans font-semibold">TDEE Ước tính mô hình ZENOX:</span>
-                  <span className="text-xl font-black text-white">{wizComputed.tdeeCal.toLocaleString('vi-VN')} kcal/ngày</span>
                 </div>
 
                 <div className="pt-2 flex justify-between">
@@ -1896,69 +1910,22 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
                     onClick={() => setWizardStep(3)}
                     className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold cursor-pointer transition-colors flex items-center gap-2"
                   >
-                    <span>Xem mô phỏng chu kỳ</span>
+                    <span>Xem báo cáo</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
                 </div>
               </div>
             )}
 
-            {/* BƯỚC 3: XEM TRƯỚC MÔ PHỎNG & KÍCH HOẠT */}
-            {wizardStep === 3 && (
-              <div className="space-y-4 animate-fadeIn text-xs">
-                <div className="p-4 rounded-2xl bg-white/5 border border-white/5 space-y-2">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-white uppercase text-[10px] tracking-wider">
-                      Kết Quả Mô Phỏng Chu Kỳ Sóng ZENOX
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-mono text-[10px] font-bold">
-                      {wizComputed.simulatedRoadmap.phases.length} Giai Đoạn · ~{wizComputed.totalWeeks} Tuần
-                    </span>
-                  </div>
-                  <div className="text-xs text-white/60">
-                    Lộ trình: <strong className="text-white">{wizComputed.curW}kg ({wizComputed.curBf}%)</strong> → <strong className="text-white">{wizComputed.targetW}kg ({wizComputed.clampedTargetBf}%)</strong> | Đích FFMI: <strong className="text-emerald-400">{wizComputed.clampedTargetFfmi}</strong>
-                  </div>
-                </div>
-
-                {/* Danh sách các phase xem trước */}
-                <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                  {wizComputed.simulatedRoadmap.phases.map((p, idx) => (
-                    <div key={idx} className="p-3 rounded-2xl bg-black/40 border border-white/5 flex items-center justify-between text-xs">
-                      <div className="space-y-0.5">
-                        <div className="font-bold text-white flex items-center gap-1.5">
-                          <span>#{idx + 1}. {p.name}</span>
-                          <span className="text-[10px] text-white/40 font-mono">({p.weeks} tuần)</span>
-                        </div>
-                        <div className="text-[11px] font-mono text-white/50">
-                          {p.startWeightKg}kg → {p.targetWeightKg}kg · {p.startBodyFatPct}% → {p.targetBodyFatPct}% mỡ
-                        </div>
-                      </div>
-                      <div className="text-right font-mono">
-                        <div className="font-bold text-white">{p.targetKcal} kcal</div>
-                        <div className="text-[10px] text-rose-300/80">{p.macros.protein}P · {p.macros.carbs}C · {p.macros.fat}F</div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="pt-2 flex justify-between">
-                  <button
-                    type="button"
-                    onClick={() => setWizardStep(2)}
-                    className="px-4 py-2.5 rounded-xl border border-white/10 text-white/60 hover:text-white cursor-pointer"
-                  >
-                    Quay lại
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleCommitWizardRoadmap}
-                    className="px-6 py-3 rounded-2xl bg-linear-to-r from-rose-600 via-rose-500 to-red-600 hover:from-rose-500 hover:to-red-500 text-white font-black text-sm cursor-pointer shadow-lg shadow-rose-600/30 transition-all flex items-center gap-2"
-                  >
-                    <Check className="w-4 h-4" />
-                    <span>Kích Hoạt Lộ Trình Này Ngay</span>
-                  </button>
-                </div>
-              </div>
+            {wizardStep === 3 && wizardRoadmap && (
+              <CtgRoadmapPreview
+                roadmap={wizardRoadmap}
+                targetBodyFatPct={wizTargetBfPct}
+                canActivate={wizStartDate <= today && Boolean(onUpdateCtgPeriodizedRoadmap)}
+                onBack={() => setWizardStep(2)}
+                onSave={onSaveCtgRoadmap && (() => handleCommitWizardRoadmap(false))}
+                onActivate={() => handleCommitWizardRoadmap(true)}
+              />
             )}
           </div>
         </div>
@@ -1990,6 +1957,7 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
                 const phaseCount = rm.phases?.length || 0;
                 const firstP = rm.phases?.[0];
                 const lastP = rm.phases?.[phaseCount - 1];
+                const startsLater = Boolean(firstP && formatDateString(parseAnyDateStr(firstP.startDate)) > today);
 
                 return (
                   <div
@@ -2031,15 +1999,21 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
                         {!isActive && (
                           <button
                             type="button"
+                            disabled={startsLater || !firstP}
+                            title={startsLater ? `Có thể kích hoạt từ ${firstP?.startDate}` : undefined}
                             onClick={() => {
-                              onSwitchCtgRoadmap?.(rm.id);
-                              onUpdateCtgPeriodizedRoadmap?.(rm);
-                              if (rm.phases?.[0]) {
-                                handleApplySinglePhase(rm.phases[0]);
-                              }
+                              if (startsLater || !firstP) return;
+                              const phase = rm.phases.find((item) => item.id === rm.activePhaseId)
+                                ?? rm.phases.find((item) =>
+                                  formatDateString(parseAnyDateStr(item.startDate)) <= today &&
+                                  today < formatDateString(parseAnyDateStr(item.endDate)))
+                                ?? lastP ?? firstP;
+                              if (onSwitchCtgRoadmap) onSwitchCtgRoadmap(rm.id);
+                              else onUpdateCtgPeriodizedRoadmap?.(rm);
+                              handleApplySinglePhase(phase);
                               setShowRoadmapManagerModal(false);
                             }}
-                            className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs cursor-pointer transition-colors"
+                            className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                           >
                             Kích hoạt
                           </button>

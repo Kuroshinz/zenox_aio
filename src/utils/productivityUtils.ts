@@ -15,7 +15,7 @@ import {
 } from '../types/productivity';
 import { CalendarEvent } from '../types/calendar';
 import { formatDateString } from './calendarUtils';
-import { timeStringToMinutes } from './dndUtils';
+import { LAST_MINUTE_OF_DAY, minutesToTimeString, timeStringToMinutes } from './dndUtils';
 
 // ---------------------------------------------------------------------------
 // Tasks & Goals
@@ -101,7 +101,9 @@ export function taskToCalendarEvent(
   if (!task.dueDate || !task.startTime) return null;
 
   const startM = timeStringToMinutes(task.startTime);
-  const endM = task.endTime ? timeStringToMinutes(task.endTime) : startM + 60;
+  const suppliedEnd = task.endTime ? timeStringToMinutes(task.endTime) : 0;
+  if (!Number.isFinite(startM) || startM >= LAST_MINUTE_OF_DAY) return null;
+  const endM = Math.min(LAST_MINUTE_OF_DAY, suppliedEnd > startM ? suppliedEnd : startM + 60);
 
   return {
     id: `task-${task.id}`,
@@ -110,7 +112,7 @@ export function taskToCalendarEvent(
     startDate: task.dueDate,
     startTime: task.startTime,
     endDate: task.dueDate,
-    endTime: endM <= startM ? task.startTime : task.endTime || '10:00',
+    endTime: minutesToTimeString(endM),
     allDay: false,
     calendarId: task.categoryId || 'tasks',
     color: categoryColor,

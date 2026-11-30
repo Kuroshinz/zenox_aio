@@ -430,6 +430,8 @@ export interface CtgRoadmapPhase {
   startFfmi: number;
   targetFfmi: number;
   targetKcal: number;
+  estimatedBmrKcal?: number;
+  estimatedTdeeKcal?: number;
   macros: {
     protein: number;
     carbs: number;

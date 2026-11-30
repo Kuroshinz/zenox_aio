@@ -125,6 +125,10 @@ assert(mirrored !== null, 'timed task produces an event');
 assert(mirrored!.id === 'task-task-1', 'event id is prefixed to avoid collisions');
 assert(mirrored!.startDate === '2026-10-30' && mirrored!.startTime === '09:00', 'event keeps date and time');
 assert(mirrored!.color === '#8E24AA', 'event uses the category colour');
+const missingEnd = taskToCalendarEvent({ ...baseTask, startTime: '14:15', endTime: undefined }, '#000');
+assert(missingEnd?.endTime === '15:15', 'missing task end defaults to one hour after its start');
+const lateTask = taskToCalendarEvent({ ...baseTask, startTime: '23:30', endTime: '00:00' }, '#000');
+assert(lateTask?.endTime === '23:59', 'a legacy invalid end time is corrected within the same day');
 assert(taskToCalendarEvent({ ...baseTask, startTime: undefined }, '#000') === null,
   'undated-time task is not mirrored');
 

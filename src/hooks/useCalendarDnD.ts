@@ -6,6 +6,8 @@ import {
   timeStringToMinutes,
   minutesToTimeString,
   HOUR_HEIGHT,
+  LAST_MINUTE_OF_DAY,
+  moveTaskTimeRange,
 } from '../utils/dndUtils';
 import { playNotificationSound } from '../utils/sound';
 
@@ -18,7 +20,7 @@ export function useCalendarDnD(
   onUpdateEvent: (event: CalendarEvent) => void,
   lang: 'vi' | 'en' = 'vi'
 ) {
-  const [dndState, setDndState] = useState<DnDState>({
+  const [dndState, setRenderedDnDState] = useState<DnDState>({
     isDragging: false,
     isResizing: false,
     eventId: null,
@@ -36,7 +38,10 @@ export function useCalendarDnD(
 
   // Ref to hold current state for event listeners
   const stateRef = useRef(dndState);
-  stateRef.current = dndState;
+  const setDndState = useCallback((next: DnDState) => {
+    stateRef.current = next;
+    setRenderedDnDState(next);
+  }, []);
 
   const startDrag = useCallback((event: CalendarEvent, clientX: number, clientY: number) => {
     const duration =
@@ -58,7 +63,7 @@ export function useCalendarDnD(
       originalEndTime: event.endTime,
       originalDate: event.startDate,
     });
-  }, []);
+  }, [setDndState]);
 
   const startResize = useCallback((event: CalendarEvent, clientY: number) => {
     const duration =
@@ -80,7 +85,7 @@ export function useCalendarDnD(
       originalEndTime: event.endTime,
       originalDate: event.startDate,
     });
-  }, []);
+  }, [setDndState]);
 
   const updatePointerMove = useCallback(
     (clientY: number, targetDate?: string) => {
@@ -89,8 +94,17 @@ export function useCalendarDnD(
       if (!state.initialEvent) return;
 
       const deltaY = clientY - state.dragStartY;
+      const isProductivityTask = state.initialEvent.id.startsWith('task-');
 
       if (state.isDragging) {
+        if (isProductivityTask) {
+          const range = moveTaskTimeRange(state.originalStartTime, state.originalEndTime, deltaY);
+          setDndState({
+            ...state,
+            currentPreview: { date: targetDate || state.originalDate, ...range },
+          });
+          return;
+        }
         const newStart = calculateNewTime(state.originalStartTime, deltaY, HOUR_HEIGHT, 15);
         const originalDuration =
           timeStringToMinutes(state.originalEndTime) -
@@ -98,15 +112,15 @@ export function useCalendarDnD(
         const newEndMins = timeStringToMinutes(newStart) + originalDuration;
         const newEnd = minutesToTimeString(Math.min(24 * 60, newEndMins));
 
-        setDndState((prev) => ({
-          ...prev,
+        setDndState({
+          ...state,
           currentPreview: {
-            date: targetDate || prev.originalDate,
+            date: targetDate || state.originalDate,
             startTime: newStart,
             endTime: newEnd,
             durationMinutes: originalDuration,
           },
-        }));
+        });
       } else if (state.isResizing) {
         const resized = computeResizedEndTime(
           state.originalStartTime,
@@ -114,20 +128,21 @@ export function useCalendarDnD(
           deltaY,
           HOUR_HEIGHT,
           15,
-          15
+          15,
+          isProductivityTask ? LAST_MINUTE_OF_DAY : undefined
         );
-        setDndState((prev) => ({
-          ...prev,
+        setDndState({
+          ...state,
           currentPreview: {
-            date: prev.originalDate,
-            startTime: prev.originalStartTime,
+            date: state.originalDate,
+            startTime: state.originalStartTime,
             endTime: resized.endTime,
             durationMinutes: resized.durationMinutes,
           },
-        }));
+        });
       }
     },
-    []
+    [setDndState]
   );
 
   const cancelDnD = useCallback(() => {
@@ -143,7 +158,7 @@ export function useCalendarDnD(
       originalEndTime: '',
       originalDate: '',
     });
-  }, []);
+  }, [setDndState]);
 
   const finishDnD = useCallback((): CalendarEvent | null => {
     const state = stateRef.current;

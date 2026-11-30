@@ -312,7 +312,9 @@ export function subscribeProductivitySnapshot(
   const snapRef = doc(getDb(), 'users', userId, 'productivity', 'snapshot');
   return onSnapshot(
     snapRef,
+    { includeMetadataChanges: true },
     (snap) => {
+      if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
       if (!snap.exists()) {
         onSync(null);
         return;
@@ -541,7 +543,10 @@ export async function hydrateLocalAccountFromFirestore(
       ];
       for (const [snapKey, storageKey] of mapping) {
         if (d[snapKey] !== undefined) {
-          accountStorage.setItem(storageKey, JSON.stringify(d[snapKey]), targetUid);
+          const value = snapKey === 'tasks' && Array.isArray(d.tasks)
+            ? mergeTasksForHydration(accountStorage.getItem(storageKey, targetUid), d.tasks)
+            : d[snapKey];
+          accountStorage.setItem(storageKey, JSON.stringify(value), targetUid);
         }
       }
       accountStorage.setItem('gcal_prod_cloud_ts', String(remote.productivity.updatedAt), targetUid);
@@ -679,6 +684,29 @@ function mergeArrayByKey<T extends Record<string, any>>(
     }
   }
   return Array.from(map.values());
+}
+
+export function mergeTasksForHydration(
+  storedTasks: string | null,
+  remoteTasks: ProductivitySnapshotData['tasks']
+): ProductivitySnapshotData['tasks'] {
+  try {
+    const localTasks: unknown = storedTasks ? JSON.parse(storedTasks) : null;
+    if (Array.isArray(localTasks)) {
+      return mergeArrayByKey(localTasks, remoteTasks, 'id');
+    }
+  } catch {
+    // Recover the tasks from the cloud if the stored copy is malformed.
+  }
+  return remoteTasks;
+}
+
+export function serializeProductivitySnapshot(snapshot: unknown): string {
+  return JSON.stringify(snapshot, (_key, value: unknown) => {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return value;
+    const record = value as Record<string, unknown>;
+    return Object.fromEntries(Object.keys(record).sort().map((key) => [key, record[key]]));
+  });
 }
 
 /**

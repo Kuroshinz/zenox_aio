@@ -23,6 +23,7 @@ import {
   VIETNAMESE_FOOD_CATALOG,
   BALANCED_MEAL_COMBOS,
   generateCtgPeriodizedRoadmap,
+  estimateCtgRoadmapEnergy,
   calculatePhaseNutrition,
   calculateCronometerNutrientScores,
   calculateMuscleVolumeLandmarks,
@@ -221,6 +222,35 @@ assert(
 );
 const lastPhaseMale = customRoadmapMale.phases[customRoadmapMale.phases.length - 1];
 assert(lastPhaseMale.targetLbmKg > customRoadmapMale.phases[0].startLbmKg, 'Net LBM should increase significantly');
+
+const noActivity = { steps: 0, trainDays: 0, trainDurationMin: 0 };
+const sports = [{ met: 7, minutes: 45, sessionsPerWeek: 3 }];
+const idleEnergy = estimateCtgRoadmapEnergy(78, 180, 62.4, noActivity);
+const activeEnergy = estimateCtgRoadmapEnergy(78, 180, 62.4, {
+  steps: 9000, trainDays: 4, trainDurationMin: 60, otherSports: sports,
+});
+assert(idleEnergy.steps === 0 && idleEnergy.resistance === 0, 'Explicit zeroes must not use activity defaults');
+assert(activeEnergy.other > 0 && activeEnergy.tdee > idleEnergy.tdee, 'Sports contribute to TDEE');
+
+const roadmapInputs = {
+  sex: 'male' as const, heightCm: 180, currentWeightKg: 78, currentBodyFatPct: 20,
+  targetFfmi: 22, targetBodyFatPct: 15, startDate: '2027-03-14',
+};
+const idleRoadmap = generateCtgPeriodizedRoadmap({ ...roadmapInputs, ...noActivity });
+const activeRoadmap = generateCtgPeriodizedRoadmap({
+  ...roadmapInputs, steps: 9000, trainDays: 4, trainDurationMin: 60, otherSports: sports,
+});
+assert(activeRoadmap.phases[0].startDate === '14/03/2027', 'The chosen local start date is preserved');
+assert(!idleRoadmap.phases.some((phase) => phase.phaseType === 'bulk'), 'No resistance training means no lean-mass gain phases');
+assert(activeRoadmap.phases.some((phase) => phase.phaseType === 'bulk'), 'Resistance training affects simulated phases');
+assert(
+  (activeRoadmap.phases[0].estimatedTdeeKcal ?? 0) > (idleRoadmap.phases[0].estimatedTdeeKcal ?? 0),
+  'The model uses the selected activity when estimating phase energy',
+);
+assert(
+  activeRoadmap.phases.slice(1).every((phase, index) => phase.startDate === activeRoadmap.phases[index].endDate),
+  'Simulated phases remain contiguous after choosing a start date',
+);
 
 // Test female generation
 const customRoadmapFemale = generateCtgPeriodizedRoadmap({

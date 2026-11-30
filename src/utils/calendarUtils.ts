@@ -243,6 +243,7 @@ export function deduplicateEvents(events: CalendarEvent[]): CalendarEvent[] {
 
   // Pass 1: detect timed events to eliminate duplicate all-day course placeholders
   for (const ev of candidates) {
+    if (ev.id.startsWith('task-')) continue;
     if (!ev.allDay && ev.startTime && ev.endTime) {
       const normTitle = normalizeEventTitle(ev.title);
       timedByDateAndTitle.add(`${ev.startDate}_${normTitle}`);
@@ -251,8 +252,14 @@ export function deduplicateEvents(events: CalendarEvent[]): CalendarEvent[] {
 
   const exactDeduped: CalendarEvent[] = [];
   const seenExact = new Set<string>();
+  const seenTaskIds = new Set<string>();
 
   for (const ev of candidates) {
+    if (ev.id.startsWith('task-')) {
+      if (!seenTaskIds.has(ev.id)) exactDeduped.push(ev);
+      seenTaskIds.add(ev.id);
+      continue;
+    }
     const normTitle = normalizeEventTitle(ev.title);
 
     // If an all-day event duplicates a timed event on the same day, drop the all-day placeholder
@@ -275,7 +282,7 @@ export function deduplicateEvents(events: CalendarEvent[]): CalendarEvent[] {
   // e.g. "Gym 16:00 - 18:00" and "Gym 16:00 - 17:00" on the same day -> keep the Google Calendar or longer one
   const byDateAndTitle = new Map<string, CalendarEvent[]>();
   for (const ev of exactDeduped) {
-    if (ev.allDay) continue;
+    if (ev.allDay || ev.id.startsWith('task-')) continue;
     const normTitle = normalizeEventTitle(ev.title);
     const groupKey = `${ev.startDate}_${normTitle}`;
     const list = byDateAndTitle.get(groupKey) || [];

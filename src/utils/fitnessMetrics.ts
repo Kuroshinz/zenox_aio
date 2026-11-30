@@ -1479,7 +1479,25 @@ export interface GenerateCtgRoadmapParams {
   steps?: number;
   trainDays?: number;
   trainDurationMin?: number;
+  otherSports?: readonly { met: number; minutes: number; sessionsPerWeek: number }[];
   startDate?: string;
+}
+
+export function estimateCtgRoadmapEnergy(
+  weightKg: number,
+  heightCm: number,
+  leanKg: number,
+  activity: Pick<GenerateCtgRoadmapParams, 'steps' | 'trainDays' | 'trainDurationMin' | 'otherSports'>,
+) {
+  const metCalories = (met: number, minutes: number) => met * 3.5 * weightKg / 200 * minutes;
+  const bmr = Math.round(370 + 21.6 * leanKg);
+  const steps = Math.round(0.00057 * weightKg * (activity.steps ?? 8000) * (0.415 * heightCm / 100));
+  const resistance = Math.round(metCalories(6, (activity.trainDays ?? 4) * (activity.trainDurationMin ?? 60) / 7));
+  const other = Math.round((activity.otherSports ?? []).reduce(
+    (total, sport) => total + metCalories(sport.met, sport.minutes * sport.sessionsPerWeek / 7), 0,
+  ));
+  const tef = Math.round(bmr * 0.1);
+  return { bmr, steps, resistance, other, tef, tdee: bmr + steps + resistance + other + tef };
 }
 
 function formatVnDateStr(d: Date): string {
@@ -1776,28 +1794,6 @@ export function generateCtgPeriodizedRoadmap(
   const Gm = { male: 5, female: 12 };
   const Ul = { male: 15, female: 23 };
 
-  const hw = (lbm: number) => Math.round(370 + 21.6 * lbm);
-  const XW = (met: number, dur: number, wt: number) => (met * 3.5 * wt / 200) * dur;
-  const QW = (steps: number, wt: number, ht: number) => Math.round(57e-5 * wt * steps * (0.415 * ht / 100));
-
-  function Dje(e: { steps?: number; trainDays?: number; trainDurationMin?: number; weightKg: number; heightCm: number }) {
-    return {
-      steps: QW(e.steps || 8000, e.weightKg, e.heightCm),
-      gym: Math.round(XW(6, ((e.trainDays || 4) * (e.trainDurationMin || 60)) / 7, e.weightKg)),
-      other: 0,
-    };
-  }
-
-  function eV(e: { lbmKg: number; steps?: number; trainDays?: number; trainDurationMin?: number; weightKg: number; heightCm: number }) {
-    const tBmr = hw(e.lbmKg);
-    return { bmr: tBmr, ...Dje(e), tef: Math.round(tBmr * 0.1) };
-  }
-
-  function Oje(e: { lbmKg: number; steps?: number; trainDays?: number; trainDurationMin?: number; weightKg: number; heightCm: number }) {
-    const t = eV(e);
-    return t.bmr + t.steps + t.gym + t.other + t.tef;
-  }
-
   const VE = (h: number) => Math.pow(h * 0.01, 2);
   const KE = (lbm: number, h: number) => {
     const n = h * 0.01, r = VE(h);
@@ -1812,12 +1808,12 @@ export function generateCtgPeriodizedRoadmap(
   const c = targetBfPct;
   const u = Math.max(Gm[r], Math.min(45, c));
   const f = Ul[r];
-  const d = zje(4 * 60);
+  const d = zje((params.trainDays ?? 4) * (params.trainDurationMin ?? 60));
 
   let v = 0, y = false, x = false;
   const b = () => p * (1 - g / 100);
   const w = () => KE(b(), heightCm);
-  const _ = () => ({ bmr: hw(b()), tdee: Oje({ weightKg: p, heightCm, lbmKg: b() }) });
+  const _ = () => estimateCtgRoadmapEnergy(p, heightCm, b(), params);
   const j = (F: number) => (5e-4 * F) / 52;
 
   let k = w() >= l - 0.02 ? 0 : null;
@@ -1983,10 +1979,12 @@ export function generateCtgPeriodizedRoadmap(
   const O: RawPhase[] = [];
   for (const F of C) {
     const T = O[O.length - 1];
-    if (T && T.label === F.label) {
+    if (T && T.label === F.label && T.block === F.block) {
       T.weeks += F.weeks;
       T.mergedCount = (T.mergedCount ?? 1) + 1;
       T.macros = F.macros;
+      T.prescriptionBmr = F.prescriptionBmr;
+      T.prescriptionTdee = F.prescriptionTdee;
       T.endW = F.endW;
       T.endBF = F.endBF;
       T.endLBM = F.endLBM;
@@ -2027,6 +2025,8 @@ export function generateCtgPeriodizedRoadmap(
       startFfmi: pRaw.startFFMI,
       targetFfmi: pRaw.endFFMI,
       targetKcal: pRaw.macros.caloGoal,
+      estimatedBmrKcal: pRaw.prescriptionBmr,
+      estimatedTdeeKcal: pRaw.prescriptionTdee,
       macros: {
         protein: pRaw.macros.protein,
         carbs: pRaw.macros.carb,

@@ -12,7 +12,12 @@ import {
   isSyncableCalendarEvent,
   mergeCloudAndLocalEvents,
   mergeProductivitySnapshots,
+  mergeTasksForHydration,
+  serializeProductivitySnapshot,
 } from './firestoreSync';
+import { moveTaskTimeRange } from '../utils/dndUtils';
+import { buildTaskEvents } from '../utils/productivityUtils';
+import { deduplicateEvents } from '../utils/calendarUtils';
 import {
   decodeFirestoreFields,
   encodeFirestoreFields,
@@ -190,6 +195,61 @@ test('encodeSyncBundleToken and decodeSyncBundleToken roundtrip Unicode Vietname
   assert.equal(decoded?.events[0].title, 'Lịch họp tiếng Việt');
   assert.equal(decoded?.productivity.tasks[0].title, 'Tập ngực + Vai');
   assert.ok(formatCloudSyncErrorMessage(new Error('Permission denied on the service.')).includes('403'));
+});
+
+test('a moved or resized task survives reload and Web/iPhone reconciliation by task revision', () => {
+  const web = emptySnapshot();
+  web.tasks = [{
+    id: 't-shared',
+    title: 'Study',
+    categoryId: 'work',
+    status: 'todo',
+    priority: 'medium',
+    subtasks: [],
+    createdAt: 1000,
+    dueDate: '2026-11-29',
+    startTime: '21:00',
+    endTime: '22:00',
+  }];
+  const task = web.tasks[0];
+  const range = moveTaskTimeRange(task.startTime!, task.endTime!, 3 * 56);
+  const iphone = emptySnapshot();
+  iphone.tasks = [{
+    ...task,
+    dueDate: '2026-11-30',
+    startTime: range.startTime,
+    endTime: range.endTime,
+    updatedAt: 2000,
+  }];
+  const storedTasks = JSON.stringify(iphone.tasks);
+  const afterSignIn = mergeTasksForHydration(storedTasks, web.tasks);
+  assert.deepEqual(afterSignIn, iphone.tasks);
+  assert.deepEqual(mergeTasksForHydration('{', web.tasks), web.tasks);
+
+  const merged = mergeProductivitySnapshots(web, { ...iphone, tasks: afterSignIn });
+  const [movedEvent] = buildTaskEvents(merged.tasks, new Map());
+  assert.equal(movedEvent.startDate, '2026-11-30');
+  assert.equal(movedEvent.startTime, '22:59');
+  assert.equal(movedEvent.endTime, '23:59');
+  assert.equal(isSyncableCalendarEvent(movedEvent), false);
+
+  const resized = { ...merged, tasks: [{ ...merged.tasks[0], endTime: '23:44', updatedAt: 3000 }] };
+  const [resizedEvent] = buildTaskEvents(mergeProductivitySnapshots(iphone, resized).tasks, new Map());
+  assert.equal(resizedEvent.endTime, '23:44');
+  const sameSlot = makeEvent({ ...resizedEvent, id: 'gcal-study', type: 'event' });
+  const separateTask = { ...resizedEvent, id: 'task-t-other' };
+  assert.deepEqual(
+    deduplicateEvents([sameSlot, resizedEvent, separateTask, resizedEvent]).map((event) => event.id),
+    ['gcal-study', 'task-t-shared', 'task-t-other']
+  );
+});
+
+test('snapshot comparison ignores Firestore object field order and keeps task timing edits', () => {
+  const first = { tasks: [{ id: 't', startTime: '10:00', endTime: '11:00' }], updatedAt: undefined };
+  const reordered = { tasks: [{ endTime: '11:00', startTime: '10:00', id: 't' }] };
+  assert.equal(serializeProductivitySnapshot(first), serializeProductivitySnapshot(reordered));
+  reordered.tasks[0].endTime = '11:30';
+  assert.notEqual(serializeProductivitySnapshot(first), serializeProductivitySnapshot(reordered));
 });
 
 test('mergeCloudAndLocalEvents keeps unconfirmed uploads out of confirmedCloudIds so failed uploads never wipe locals', () => {

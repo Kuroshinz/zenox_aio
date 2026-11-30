@@ -816,6 +816,18 @@ export default function App() {
     );
   }, [user, getFirestoreSyncUid, productivity.updateTask]);
 
+  const handleCalendarScheduleChange = useCallback((event: CalendarEvent) => {
+    if (event.id.startsWith('task-')) {
+      productivity.updateTask(event.id.slice('task-'.length), {
+        dueDate: event.startDate,
+        startTime: event.startTime,
+        endTime: event.endTime,
+      });
+      return;
+    }
+    handleSaveEvent(event);
+  }, [handleSaveEvent, productivity.updateTask]);
+
   // 9. Drag & Drop and Resizing Engine
   const {
     dndState,
@@ -828,7 +840,7 @@ export default function App() {
     redo,
     canUndo,
     canRedo,
-  } = useCalendarDnD(handleSaveEvent, lang);
+  } = useCalendarDnD(handleCalendarScheduleChange, lang);
 
   // 10. Firebase Auth & Realtime Firestore sync subscription (always keep listener active after reload)
   useEffect(() => {
@@ -1004,33 +1016,54 @@ export default function App() {
   const prodCloudTsRef = useRef<number>(0);
   const lastSavedProdHashRef = useRef<string>('');
   const pendingProdFlushTimerRef = useRef<number | null>(null);
+  const prodWriteInFlightRef = useRef<{ uid: string } | null>(null);
 
   const flushProductivityToCloud = useCallback(async () => {
     const firestoreUid = getFirestoreSyncUid(user);
     if (!firestoreUid || !user) return;
-    if (prodHydratedUidRef.current !== firestoreUid || isApplyingRemoteProdRef.current) return;
+    if (prodHydratedUidRef.current !== firestoreUid || isApplyingRemoteProdRef.current ||
+        prodWriteInFlightRef.current?.uid === firestoreUid) return;
 
-    const snap = productivitySnapshotRef.current();
-    const { hasMeaningfulProductivityData, saveProductivitySnapshot, formatCloudSyncErrorMessage } =
+    const {
+      hasMeaningfulProductivityData, saveProductivitySnapshot, formatCloudSyncErrorMessage,
+      serializeProductivitySnapshot,
+    } =
       await import('./services/firestoreSync');
+    if (prodHydratedUidRef.current !== firestoreUid || isApplyingRemoteProdRef.current ||
+        prodWriteInFlightRef.current?.uid === firestoreUid) return;
+    const snap = productivitySnapshotRef.current();
     if (!hasMeaningfulProductivityData(snap)) return;
 
-    const serialized = JSON.stringify(snap);
+    const serialized = serializeProductivitySnapshot(snap);
     if (serialized === lastSavedProdHashRef.current) return;
 
-    const now = Date.now();
-    prodCloudTsRef.current = now;
-    lastSavedProdHashRef.current = serialized;
-    accountStorage.setItem('gcal_prod_cloud_ts', String(now), user.uid);
+    const now = Math.max(Date.now(), prodCloudTsRef.current + 1);
+    const write = { uid: firestoreUid };
+    prodWriteInFlightRef.current = write;
 
     try {
       await saveProductivitySnapshot(firestoreUid, snap, now);
+      const storedTs = Number(accountStorage.getItem('gcal_prod_cloud_ts', user.uid) || '0');
+      if (now > storedTs) accountStorage.setItem('gcal_prod_cloud_ts', String(now), user.uid);
+      if (prodHydratedUidRef.current !== firestoreUid) return;
+      if (now >= prodCloudTsRef.current) {
+        prodCloudTsRef.current = now;
+        lastSavedProdHashRef.current = serialized;
+      }
       setLastSyncError(null);
       setSyncState('synced');
     } catch (err) {
-      lastSavedProdHashRef.current = '';
+      if (prodHydratedUidRef.current !== firestoreUid) return;
       setLastSyncError(formatCloudSyncErrorMessage(err, lang));
       setSyncState('error');
+    } finally {
+      if (prodWriteInFlightRef.current === write) {
+        prodWriteInFlightRef.current = null;
+        if (prodHydratedUidRef.current === firestoreUid &&
+            serializeProductivitySnapshot(productivitySnapshotRef.current()) !== serialized) {
+          void flushProductivityToCloud();
+        }
+      }
     }
   }, [user, getFirestoreSyncUid, lang]);
 
@@ -1048,54 +1081,39 @@ export default function App() {
     import('./services/firestoreSync')
       .then(({
         subscribeProductivitySnapshot,
-        saveProductivitySnapshot,
         hasMeaningfulProductivityData,
         mergeProductivitySnapshots,
         formatCloudSyncErrorMessage,
+        serializeProductivitySnapshot,
       }) => {
         if (cancelled) return;
         unsubProd = subscribeProductivitySnapshot(
           firestoreUid,
           (remote) => {
+            const firstSnapshot = prodHydratedUidRef.current !== firestoreUid;
             prodHydratedUidRef.current = firestoreUid;
             if (!remote) {
-              const snap = productivitySnapshotRef.current();
-              if (!hasMeaningfulProductivityData(snap)) {
-                return;
-              }
-              const serialized = JSON.stringify(snap);
-              const now = Date.now();
-              prodCloudTsRef.current = now;
-              lastSavedProdHashRef.current = serialized;
-              accountStorage.setItem('gcal_prod_cloud_ts', String(now), user.uid);
-              saveProductivitySnapshot(firestoreUid, snap, now).catch((err) => {
-                lastSavedProdHashRef.current = '';
-                setLastSyncError(formatCloudSyncErrorMessage(err, lang));
-                setSyncState('error');
-              });
+              if (firstSnapshot) void flushProductivityToCloud();
               return;
             }
+            const remoteHash = serializeProductivitySnapshot(remote.data);
             if (remote.updatedAt > prodCloudTsRef.current) {
               const localSnap = productivitySnapshotRef.current();
-              const localHasData = hasMeaningfulProductivityData(localSnap);
-              const targetSnap = localHasData
+              const targetSnap = hasMeaningfulProductivityData(localSnap)
                 ? mergeProductivitySnapshots(localSnap, remote.data as any)
                 : (remote.data as any);
 
-              isApplyingRemoteProdRef.current = true;
-              const nextTs = localHasData ? Math.max(Date.now(), remote.updatedAt + 1) : remote.updatedAt;
-              prodCloudTsRef.current = nextTs;
-              lastSavedProdHashRef.current = JSON.stringify(targetSnap);
-              accountStorage.setItem('gcal_prod_cloud_ts', String(nextTs), user.uid);
-              productivity.restore(targetSnap);
-              if (localHasData) {
-                saveProductivitySnapshot(firestoreUid, targetSnap, nextTs).catch(() => undefined);
+              prodCloudTsRef.current = remote.updatedAt;
+              lastSavedProdHashRef.current = remoteHash;
+              accountStorage.setItem('gcal_prod_cloud_ts', String(remote.updatedAt), user.uid);
+              if (serializeProductivitySnapshot(targetSnap) !== serializeProductivitySnapshot(localSnap)) {
+                productivity.restore(targetSnap);
+              } else {
+                void flushProductivityToCloud();
               }
-              window.setTimeout(() => {
-                isApplyingRemoteProdRef.current = false;
-              }, 300);
-            } else {
-              lastSavedProdHashRef.current = JSON.stringify(remote.data);
+            } else if (firstSnapshot) {
+              lastSavedProdHashRef.current = remoteHash;
+              void flushProductivityToCloud();
             }
             setLastSyncError(null);
           },
@@ -1113,7 +1131,7 @@ export default function App() {
       prodHydratedUidRef.current = null;
       if (unsubProd) unsubProd();
     };
-  }, [user, getFirestoreSyncUid, lang]);
+  }, [user, getFirestoreSyncUid, lang, flushProductivityToCloud]);
 
   useEffect(() => {
     const firestoreUid = getFirestoreSyncUid(user);
@@ -1148,9 +1166,11 @@ export default function App() {
     };
     document.addEventListener('visibilitychange', handleFlushOnExit);
     window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('online', handlePageHide);
     return () => {
       document.removeEventListener('visibilitychange', handleFlushOnExit);
       window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('online', handlePageHide);
     };
   }, [flushProductivityToCloud]);
 
@@ -1642,6 +1662,7 @@ export default function App() {
         mergeProductivitySnapshots,
         hasMeaningfulProductivityData,
         formatCloudSyncErrorMessage,
+        serializeProductivitySnapshot,
       } = await import('./services/firestoreSync');
 
       let remote: Awaited<ReturnType<typeof hydrateAccountSnapshotFromFirestore>>;
@@ -1694,24 +1715,37 @@ export default function App() {
           ? Math.max(Date.now(), remote.productivity.updatedAt + 1)
           : remote.productivity.updatedAt;
         prodCloudTsRef.current = nextTs;
-        lastSavedProdHashRef.current = JSON.stringify(merged);
-        accountStorage.setItem('gcal_prod_cloud_ts', String(nextTs), user.uid);
+        lastSavedProdHashRef.current = serializeProductivitySnapshot(merged);
         productivity.restore(merged);
-        if (localHasData) {
-          await saveProductivitySnapshot(firestoreUid, merged, nextTs);
-        }
-        window.setTimeout(() => {
+        try {
+          if (localHasData &&
+              lastSavedProdHashRef.current !== serializeProductivitySnapshot(remote.productivity.data)) {
+            await saveProductivitySnapshot(firestoreUid, merged, nextTs);
+            accountStorage.setItem('gcal_prod_cloud_ts', String(nextTs), user.uid);
+          } else {
+            prodCloudTsRef.current = remote.productivity.updatedAt;
+            accountStorage.setItem('gcal_prod_cloud_ts', String(remote.productivity.updatedAt), user.uid);
+          }
+        } catch (err) {
+          prodCloudTsRef.current = remote.productivity.updatedAt;
+          lastSavedProdHashRef.current = serializeProductivitySnapshot(remote.productivity.data);
+          throw err;
+        } finally {
           isApplyingRemoteProdRef.current = false;
-        }, 300);
+        }
       } else if (localHasData) {
         const merged = remote.productivity
           ? mergeProductivitySnapshots(localSnap, remote.productivity.data as any)
           : localSnap;
-        const now = Date.now();
-        prodCloudTsRef.current = now;
-        lastSavedProdHashRef.current = JSON.stringify(merged);
-        accountStorage.setItem('gcal_prod_cloud_ts', String(now), user.uid);
-        await saveProductivitySnapshot(firestoreUid, merged, now);
+        const now = Math.max(Date.now(), prodCloudTsRef.current + 1);
+        const mergedHash = serializeProductivitySnapshot(merged);
+        if (mergedHash !== serializeProductivitySnapshot(localSnap)) productivity.restore(merged);
+        if (mergedHash !== serializeProductivitySnapshot(remote.productivity?.data)) {
+          await saveProductivitySnapshot(firestoreUid, merged, now);
+          prodCloudTsRef.current = now;
+          lastSavedProdHashRef.current = mergedHash;
+        }
+        accountStorage.setItem('gcal_prod_cloud_ts', String(prodCloudTsRef.current), user.uid);
       }
 
       const nowPref = Date.now();
