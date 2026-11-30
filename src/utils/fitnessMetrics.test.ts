@@ -943,6 +943,9 @@ for (const ph of roadCut.phases) {
   }
 }
 
+const cutCycle = calculateCarbCyclingTargets(1850, 140, 210, 42, 'cut');
+assert(cutCycle.restDay.fat <= 42, `Cutting rest-day fat (${cutCycle.restDay.fat}g) must not spike above base fat`);
+
 console.log('All fitness metrics & world-class nutrition tests passed successfully!');
 
 

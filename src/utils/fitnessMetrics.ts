@@ -3293,16 +3293,17 @@ export function calculateCarbCyclingTargets(
   baseKcal: number,
   baseProtein: number,
   baseCarbs: number,
-  baseFat: number
+  baseFat: number,
+  goal: Goal = 'maintain'
 ): CarbCyclingTargets {
-  // Training Day: +10% carbs, full glycogen fueling
+  // Training Day: +15% carbs, slightly leaner fat for clean glycogen fueling
   const trainingCarbs = Math.round(baseCarbs * 1.15);
-  const trainingFat = Math.round(baseFat * 0.95);
+  const trainingFat = Math.max(25, Math.round(baseFat * (goal === 'cut' ? 0.92 : 0.95)));
   const trainingKcal = baseProtein * 4 + trainingCarbs * 4 + trainingFat * 9;
 
-  // Rest Day: -20% carbs, +10% healthy fat for hormonal recovery
+  // Rest Day: -20% carbs; during cutting keep fat flat (no +10% fat spike)
   const restCarbs = Math.round(baseCarbs * 0.8);
-  const restFat = Math.round(baseFat * 1.1);
+  const restFat = goal === 'cut' ? baseFat : Math.round(baseFat * 1.08);
   const restKcal = baseProtein * 4 + restCarbs * 4 + restFat * 9;
 
   // Refeed Day: +50% carbs, ultra-low fat (<25g-30g), maintenance kcal to restore leptin

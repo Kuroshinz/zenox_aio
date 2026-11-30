@@ -283,15 +283,35 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
     return 'maintain';
   }, [ctgActivePhase, profile.goal]);
 
-  // Carb Cycling Strategy Mode (Chuẩn ZENOX)
+  // Carb Cycling Strategy Mode (Chuẩn ZENOX / CTG)
   const [carbCyclingMode, setCarbCyclingMode] = useState<'training' | 'rest' | 'refeed'>('training');
   const userTdee = tdee(profile, userWeightKg);
-  const targetKcal = calorieTarget(userTdee, profile.goal, nutritionSettings.tdeeOffset);
-  const baseTargets = macroTargets(targetKcal, userWeightKg, profile.goal, nutritionSettings);
+  const fallbackTargetKcal = calorieTarget(userTdee, activeGoal, nutritionSettings.tdeeOffset);
+  const manualOverride = nutritionSettings?.overrides?.[activeGoal];
+  const hasManualOverride = Boolean(
+    manualOverride &&
+      ((manualOverride.protein ?? 0) > 0 ||
+        (manualOverride.carbs ?? 0) > 0 ||
+        (manualOverride.fat ?? 0) > 0 ||
+        (manualOverride.kcal ?? 0) > 0)
+  );
+  const targetKcal = !hasManualOverride && ctgActivePhase ? ctgActivePhase.targetKcal : fallbackTargetKcal;
+  const baseTargets = useMemo(() => {
+    if (!hasManualOverride && ctgActivePhase) {
+      return {
+        kcal: ctgActivePhase.targetKcal,
+        protein: ctgActivePhase.macros.protein,
+        carbs: ctgActivePhase.macros.carbs,
+        fat: ctgActivePhase.macros.fat,
+        manual: false,
+      };
+    }
+    return macroTargets(fallbackTargetKcal, userWeightKg, activeGoal, nutritionSettings);
+  }, [hasManualOverride, ctgActivePhase, fallbackTargetKcal, userWeightKg, activeGoal, nutritionSettings]);
 
   const cyclingTargets = useMemo(
-    () => calculateCarbCyclingTargets(baseTargets.kcal, baseTargets.protein, baseTargets.carbs, baseTargets.fat),
-    [baseTargets]
+    () => calculateCarbCyclingTargets(baseTargets.kcal, baseTargets.protein, baseTargets.carbs, baseTargets.fat, activeGoal),
+    [baseTargets, activeGoal]
   );
 
   const targets = useMemo(() => {
@@ -1331,7 +1351,9 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
               Tiến Độ Đa Lượng (Macros Breakdown)
             </h3>
             <span className="text-[10px] text-gray-400">
-              Protein {profile.goal === 'cut' ? '2.1g/kg' : '1.8g/kg'} · Fat 25% kcal
+              {ctgActivePhase
+                ? `Theo giai đoạn: ${ctgActivePhase.name} · ${activeGoal === 'cut' ? 'Fat ≤ 22% kcal' : 'Fat ~25% kcal'}`
+                : `Protein ${activeGoal === 'cut' ? '2.0g/kg' : '1.8g/kg'} · ${activeGoal === 'cut' ? 'Fat 20% kcal' : 'Fat 25% kcal'}`}
             </span>
           </div>
 
