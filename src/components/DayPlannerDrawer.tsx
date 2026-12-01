@@ -37,6 +37,26 @@ export const DayPlannerDrawer: React.FC<DayPlannerDrawerProps> = ({
   onAddEventClick,
   lang,
 }) => {
+  const dayEvents = useMemo(() => {
+    if (!isOpen) return [];
+    return events
+      .filter((ev) => doesEventOccurOnDate(ev, selectedDateStr))
+      .sort((a, b) => {
+        if (a.allDay && !b.allDay) return -1;
+        if (!a.allDay && b.allDay) return 1;
+        return (a.startTime || '00:00').localeCompare(b.startTime || '00:00');
+      });
+  }, [isOpen, events, selectedDateStr]);
+
+  const totalMinutes = useMemo(() => {
+    return dayEvents.reduce((acc, ev) => {
+      if (ev.allDay) return acc + 8 * 60;
+      const s = timeStringToMinutes(ev.startTime);
+      const e = timeStringToMinutes(ev.endTime);
+      return acc + Math.max(15, e - s);
+    }, 0);
+  }, [dayEvents]);
+
   if (!isOpen) return null;
 
   const dateObj = new Date(selectedDateStr + 'T00:00:00');
@@ -55,25 +75,6 @@ export const DayPlannerDrawer: React.FC<DayPlannerDrawerProps> = ({
     next.setDate(next.getDate() + 1);
     onSelectDate(formatDateString(next));
   };
-
-  const dayEvents = useMemo(() => {
-    return events
-      .filter((ev) => doesEventOccurOnDate(ev, selectedDateStr))
-      .sort((a, b) => {
-        if (a.allDay && !b.allDay) return -1;
-        if (!a.allDay && b.allDay) return 1;
-        return (a.startTime || '00:00').localeCompare(b.startTime || '00:00');
-      });
-  }, [events, selectedDateStr]);
-
-  const totalMinutes = useMemo(() => {
-    return dayEvents.reduce((acc, ev) => {
-      if (ev.allDay) return acc + 8 * 60;
-      const s = timeStringToMinutes(ev.startTime);
-      const e = timeStringToMinutes(ev.endTime);
-      return acc + Math.max(15, e - s);
-    }, 0);
-  }, [dayEvents]);
 
   const displayHours = Array.from({ length: 18 }, (_, i) => i + 6); // 06:00 -> 23:00
 

@@ -113,6 +113,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
 
   const timersRef = useRef<number[]>([]);
   const errorBannerRef = useRef<HTMLDivElement | null>(null);
+  const googleAttemptRef = useRef(0);
 
   const clearHandshakeTimers = () => {
     timersRef.current.forEach((id) => window.clearTimeout(id));
@@ -367,8 +368,6 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     ensureCleanEmptyCalendar(pendingUser.uid, pendingUser.email);
     startCinematicAuthHandshake(pendingUser, false);
   };
-
-  const googleAttemptRef = useRef(0);
 
   const handleCancelGoogleSignIn = () => {
     googleAttemptRef.current += 1;
