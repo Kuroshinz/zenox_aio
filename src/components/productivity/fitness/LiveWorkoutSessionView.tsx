@@ -28,7 +28,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import {
-  PlannedSession,
+  SetLog,
   Exercise,
   MuscleGroup,
   WorkoutSession,
@@ -44,25 +44,8 @@ import {
   calculateMesocycleWeekPlan,
   getSwapCandidatesForExercise,
 } from '../../../utils/fitnessMetrics';
-
-export interface ActiveSessionState {
-  planned: PlannedSession;
-  startedAt: number;
-  prescriptions: PlannedSession['prescriptions'];
-  sets: Record<
-    string,
-    {
-      weightKg: number;
-      reps: number;
-      completed: boolean;
-      setType?: 'normal' | 'warmup' | 'dropset' | 'failure';
-      rpe?: number;
-      rir?: number;
-      isPr?: boolean;
-    }
-  >;
-  notes?: string;
-}
+import { usePersistentState } from '../../../hooks/usePersistentState';
+import { isValidWorkoutSet, previousWorkoutSets, type ActiveSessionState } from '../../../utils/workoutTracking';
 
 export interface LiveWorkoutSessionViewProps {
   activeSession: ActiveSessionState;
@@ -73,8 +56,9 @@ export interface LiveWorkoutSessionViewProps {
   onUpdateSet: (exerciseId: string, setIndex: number, weightKg: number, reps: number) => void;
   onToggleSet: (exerciseId: string, setIndex: number, restSeconds: number) => void;
   onCycleSetType: (exerciseId: string, setIndex: number) => void;
-  onUpdateRpe: (exerciseId: string, setIndex: number, rpe: number) => void;
+  onUpdateRir: (exerciseId: string, setIndex: number, rir: number) => void;
   onCopyPrevSet: (exerciseId: string, setIndex: number) => void;
+  onApplyPreviousWorkoutSet: (exerciseId: string, setIndex: number, set: SetLog) => void;
   onApplyQuickScale: (
     exerciseId: string,
     setIndex: number,
@@ -93,7 +77,7 @@ export interface LiveWorkoutSessionViewProps {
   onOpenPlateCalculator: (weightKg: number) => void;
   onAdjustRestTimer: (deltaSeconds: number) => void;
   onSkipRestTimer: () => void;
-  onSetRestTimerTotal: (seconds: number) => void;
+  onStartRestPreset: (seconds: number) => void;
   activeMesoWeek?: number;
   customExercises?: Exercise[];
   lang?: 'vi' | 'en';
@@ -108,8 +92,9 @@ export const LiveWorkoutSessionView: React.FC<LiveWorkoutSessionViewProps> = ({
   onUpdateSet,
   onToggleSet,
   onCycleSetType,
-  onUpdateRpe,
+  onUpdateRir,
   onCopyPrevSet,
+  onApplyPreviousWorkoutSet,
   onApplyQuickScale,
   onAddSet,
   onRemoveSet,
@@ -123,7 +108,7 @@ export const LiveWorkoutSessionView: React.FC<LiveWorkoutSessionViewProps> = ({
   onOpenPlateCalculator,
   onAdjustRestTimer,
   onSkipRestTimer,
-  onSetRestTimerTotal,
+  onStartRestPreset,
   activeMesoWeek = 1,
   customExercises = [],
   lang = 'vi',
@@ -135,6 +120,13 @@ export const LiveWorkoutSessionView: React.FC<LiveWorkoutSessionViewProps> = ({
   const [isHeaderExpanded, setIsHeaderExpanded] = useState(false);
   const [isFocusMode, setIsFocusMode] = useState(false);
   const [selectedSetByEx, setSelectedSetByEx] = useState<Record<string, number>>({});
+  const [previousScope, setPreviousScope] = usePersistentState<'exercise' | 'routine'>('gcal_workout_previous_scope', 'exercise');
+  const previousByExercise = useMemo(() => previousWorkoutSets(workoutSessions, {
+    exerciseIds: activeSession.prescriptions.map((item) => item.exerciseId),
+    plannedSessionId: previousScope === 'routine' ? activeSession.planned.id : undefined,
+    before: activeSession.startedAt,
+    date: activeSession.date,
+  }), [workoutSessions, activeSession.prescriptions, activeSession.planned.id, activeSession.startedAt, activeSession.date, previousScope]);
 
   const mesoPlan = useMemo(() => {
     return calculateMesocycleWeekPlan(activeMesoWeek);
@@ -393,16 +385,13 @@ export const LiveWorkoutSessionView: React.FC<LiveWorkoutSessionViewProps> = ({
 
           {/* Quick Rest Presets */}
           <div className="flex items-center justify-between text-xs pt-1 border-t border-white/5">
-            <span className="text-white/50">Cài đặt đồng hồ nghỉ chuẩn:</span>
+            <span className="text-white/50">Bắt đầu nghỉ:</span>
             <div className="flex items-center gap-1 font-mono text-[11px]">
-              {[60, 90, 120, 180].map((s) => (
+              {[30, 60, 90, 120, 180, 300].map((s) => (
                 <button
                   key={s}
                   type="button"
-                  onClick={() => {
-                    onSetRestTimerTotal(s);
-                    onAdjustRestTimer(s);
-                  }}
+                  onClick={() => onStartRestPreset(s)}
                   className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-white/80 hover:text-white cursor-pointer"
                 >
                   {s}s
@@ -414,6 +403,14 @@ export const LiveWorkoutSessionView: React.FC<LiveWorkoutSessionViewProps> = ({
       )}
 
       {/* 3. EXERCISE CARDS WORKSTATION (With scroll-mt-24 so titles are never cut off!) */}
+      <label className="flex flex-wrap items-center gap-2 text-xs text-white/70">
+        <span>Hiệp lần trước</span>
+        <select value={previousScope} onChange={(event) => setPreviousScope(event.target.value === 'routine' ? 'routine' : 'exercise')}
+          className="rounded-lg border border-white/15 bg-[#14060b] px-2.5 py-2 font-semibold text-white">
+          <option value="exercise">Lần gần nhất của từng bài</option>
+          <option value="routine">Lần gần nhất của giáo án này</option>
+        </select>
+      </label>
       <div className="space-y-5">
         {activeSession.prescriptions.map((pres, pIdx) => {
           const ex = getExercise(pres.exerciseId);
@@ -623,7 +620,7 @@ export const LiveWorkoutSessionView: React.FC<LiveWorkoutSessionViewProps> = ({
                 {Array.from({ length: pres.sets }).map((_, sIdx) => {
                   const setKey = `${pres.exerciseId}-${sIdx}`;
                   const setItem = activeSession.sets[setKey] || {
-                    weightKg: curPr?.weightKg || 40,
+                    weightKg: 0,
                     reps: parseInt(pres.reps) || 10,
                     completed: false,
                     setType: sIdx === 0 && pres.sets > 3 ? 'warmup' : 'normal',
@@ -634,6 +631,10 @@ export const LiveWorkoutSessionView: React.FC<LiveWorkoutSessionViewProps> = ({
                   const isPr = curPr ? setItem.weightKg > curPr.weightKg : false;
                   const e1rm = Math.round(setItem.weightKg * (1 + setItem.reps / 30));
                   const isTargetRow = selectedSetByEx[pres.exerciseId] === sIdx && !setItem.completed;
+                  const history = previousByExercise.get(pres.exerciseId);
+                  const previousSet = history?.sets.get(sIdx);
+                  const previousRir = previousSet?.rir ?? (previousSet?.rpe === undefined ? undefined : Math.max(0, 10 - previousSet.rpe));
+                  const rir = setItem.rir ?? Math.max(0, 10 - (setItem.rpe ?? pres.rpe));
 
                   return (
                     <div
@@ -676,9 +677,6 @@ export const LiveWorkoutSessionView: React.FC<LiveWorkoutSessionViewProps> = ({
                         <span className="text-[10px] text-white/50 font-mono hidden md:inline">
                           {setItem.setType === 'warmup' ? 'Warmup' : setItem.setType === 'dropset' ? 'Dropset' : setItem.setType === 'failure' ? 'Fail' : 'Working'}
                         </span>
-                        <span className="text-[10px] text-white/45 font-mono truncate md:hidden">
-                          {curPr ? `Trước: ${curPr.weightKg}k×${curPr.reps}` : 'Mới'}
-                        </span>
                       </div>
 
                       {/* Mobile row 1 right: E1RM + Hoàn thành button */}
@@ -690,6 +688,7 @@ export const LiveWorkoutSessionView: React.FC<LiveWorkoutSessionViewProps> = ({
                         <button
                           type="button"
                           onClick={() => onToggleSet(pres.exerciseId, sIdx, pres.restSeconds)}
+                          disabled={!setItem.completed && !isValidWorkoutSet(setItem)}
                           className={`px-3 py-2 md:p-2.5 rounded-xl font-bold text-xs cursor-pointer transition-all flex items-center justify-center gap-1 ${setItem.completed
                             ? 'bg-emerald-600 text-white hover:bg-emerald-500 shadow-md shadow-emerald-950/50'
                             : 'bg-white/10 hover:bg-emerald-600 hover:text-white text-white/75'
@@ -701,9 +700,20 @@ export const LiveWorkoutSessionView: React.FC<LiveWorkoutSessionViewProps> = ({
                         </button>
                       </div>
 
-                      {/* 2. Lần Trước (Desktop column) */}
-                      <div className="hidden md:block md:col-span-2 text-center text-xs font-mono text-white/40">
-                        {curPr ? `${curPr.weightKg}k × ${curPr.reps}` : '--'}
+                      {/* 2. Lần trước */}
+                      <div className="col-span-12 md:col-span-2 text-left md:text-center text-xs text-white/55">
+                        {previousSet ? (
+                          <button type="button" disabled={setItem.completed}
+                            onClick={() => onApplyPreviousWorkoutSet(pres.exerciseId, sIdx, previousSet)}
+                            aria-label={`Điền hiệp ${sIdx + 1} từ lần trước: ${previousSet.weightKg} kg, ${previousSet.reps} reps${previousRir === undefined ? '' : `, RIR ${previousRir}`}`}
+                            className="inline-flex min-h-8 flex-wrap items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-white hover:bg-white/10 disabled:opacity-50">
+                            <Copy className="h-3 w-3" />
+                            <span>{previousSet.weightKg} kg × {previousSet.reps}{previousRir === undefined ? '' : ` · RIR ${previousRir}`}</span>
+                            <span className="text-[10px] text-white/60">{history?.date}</span>
+                          </button>
+                        ) : (
+                          <span>Chưa có hiệp trước</span>
+                        )}
                       </div>
 
                       {/* 3. Mức Tạ (KG) */}
@@ -781,9 +791,23 @@ export const LiveWorkoutSessionView: React.FC<LiveWorkoutSessionViewProps> = ({
                         </div>
                       </div>
 
-                      {/* 5. 1RM Dự kiến (Desktop column) */}
-                      <div className="hidden md:block md:col-span-2 text-center font-mono text-xs">
-                        <span className="text-white/60 font-bold">~{e1rm} kg</span>
+                      <div className="col-span-12 md:col-span-2 flex items-center justify-between md:flex-col gap-1 text-center font-mono text-xs">
+                        <label className="flex items-center justify-center gap-1 text-white/65" title="Số lần lặp bạn còn có thể thực hiện">
+                          <span>RIR</span>
+                          <select
+                            aria-label={`RIR hiệp ${sIdx + 1} • ${ex?.name ?? pres.exerciseId}`}
+                            value={rir}
+                            disabled={setItem.completed}
+                            onChange={(event) => onUpdateRir(pres.exerciseId, sIdx, Number(event.target.value))}
+                            className="rounded-lg bg-black/40 border border-white/10 py-1 px-1 text-white disabled:opacity-70"
+                          >
+                            {Array.from({ length: 11 }, (_, value) => value)
+                              .concat(Number.isInteger(rir) ? [] : [rir])
+                              .sort((a, b) => a - b)
+                              .map((value) => <option key={value} value={value}>{value}</option>)}
+                          </select>
+                        </label>
+                        <span className="hidden md:inline text-white/60 font-bold">~{e1rm} kg</span>
                         {isPr && (
                           <span className="ml-1 text-[9px] px-1 py-0.2 rounded bg-amber-500/20 text-amber-300 font-bold">
                             PR

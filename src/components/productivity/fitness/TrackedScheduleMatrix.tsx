@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
   Calendar,
+  ChevronLeft,
+  ChevronRight,
   Dumbbell,
   CheckCircle2,
   Flame,
@@ -25,15 +27,25 @@ import {
   MUSCLE_LABEL,
   MUSCLE_COLOR,
 } from '../../../types/productivity';
-import { exerciseById, todayString } from '../../../utils/fitnessMetrics';
+import { addDays, exerciseById, shortDate, startOfWeek, todayString } from '../../../utils/fitnessMetrics';
+import { minutesToHHmm, timeToMinutes } from '../../../utils/calendarUtils';
+import {
+  WORKOUT_WEEKDAYS as DAYS_OF_WEEK,
+  isPlannedWorkoutCompleted,
+  plannedWorkoutDates,
+} from '../../../utils/workoutTracking';
+
+export { WORKOUT_WEEKDAYS as DAYS_OF_WEEK, dayOfWeekToIndex } from '../../../utils/workoutTracking';
 
 export interface TrackedScheduleMatrixProps {
   plannedSessions: PlannedSession[];
   workoutSessions: WorkoutSession[];
   activePhase?: CtgRoadmapPhase | null;
-  onStartSession: (session: PlannedSession) => void;
-  onScheduleToCalendar?: (session: PlannedSession) => void;
-  onQuickLog?: (session: PlannedSession) => void;
+  onStartSession: (session: PlannedSession, date: string) => void;
+  onScheduleToCalendar?: (session: PlannedSession, date: string) => void;
+  onQuickLog?: (session: PlannedSession, date: string) => void;
+  onMoveSessionForWeek?: (session: PlannedSession, weekStart: string, date: string | null) => void;
+  onOpenWeeklyScheduler?: (weekStart: string) => void;
   onSelectSplit?: (split: RoutineSplitTemplate) => void;
   currentSplit?: RoutineSplitTemplate;
   onOpenSyncStudio?: () => void;
@@ -44,31 +56,14 @@ export interface TrackedScheduleMatrixProps {
   lang?: 'vi' | 'en';
 }
 
-export const DAYS_OF_WEEK = [
-  { dayIndex: 0, label: 'Thứ 2', short: 'T2' },
-  { dayIndex: 1, label: 'Thứ 3', short: 'T3' },
-  { dayIndex: 2, label: 'Thứ 4', short: 'T4' },
-  { dayIndex: 3, label: 'Thứ 5', short: 'T5' },
-  { dayIndex: 4, label: 'Thứ 6', short: 'T6' },
-  { dayIndex: 5, label: 'Thứ 7', short: 'T7' },
-  { dayIndex: 6, label: 'Chủ Nhật', short: 'CN' },
-];
-
-export function dayOfWeekToIndex(dayOfWeek?: string): number {
-  if (!dayOfWeek) return 0;
-  const normalized = dayOfWeek.trim().toLowerCase();
-  const found = DAYS_OF_WEEK.find(
-    (d) => d.label.toLowerCase() === normalized || d.short.toLowerCase() === normalized
-  );
-  return found ? found.dayIndex : 0;
-}
-
 export const TrackedScheduleMatrix: React.FC<TrackedScheduleMatrixProps> = ({
   plannedSessions,
   workoutSessions,
   onStartSession,
   onScheduleToCalendar,
   onQuickLog,
+  onMoveSessionForWeek,
+  onOpenWeeklyScheduler,
   onSelectSplit,
   currentSplit,
   onOpenSyncStudio,
@@ -80,58 +75,45 @@ export const TrackedScheduleMatrix: React.FC<TrackedScheduleMatrixProps> = ({
   const today = todayString();
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [weekOffset, setWeekOffset] = useState(0);
+  const [movingSessionId, setMovingSessionId] = useState<string | null>(null);
+  const monday = addDays(startOfWeek(today), weekOffset * 7);
 
   // 1. Current Week Dates (Monday -> Sunday)
   const weekDays = useMemo(() => {
-    const now = new Date();
-    const day = now.getDay();
-    const diff = now.getDate() - day + (day === 0 ? -6 : 1);
-    const monday = new Date(now);
-    monday.setDate(diff);
-
+    const schedule = plannedWorkoutDates(plannedSessions, monday, addDays);
     return DAYS_OF_WEEK.map((d, idx) => {
-      const dt = new Date(monday);
-      dt.setDate(monday.getDate() + idx);
-      const y = dt.getFullYear();
-      const m = String(dt.getMonth() + 1).padStart(2, '0');
-      const dayNum = String(dt.getDate()).padStart(2, '0');
-      const dateStr = `${y}-${m}-${dayNum}`;
+      const dateStr = addDays(monday, idx);
+      const dayPlanned = schedule.filter((item) => item.date === dateStr).map((item) => item.session);
 
-      // Match all planned sessions for this day (supports dayOfWeek or dayIndex)
-      const dayPlanned = plannedSessions.filter((p) => {
-        if (p.dayOfWeek) {
-          return dayOfWeekToIndex(p.dayOfWeek) === d.dayIndex;
-        }
-        return p.dayIndex === d.dayIndex;
-      });
-
-      const planned = dayPlanned[0];
       const completed = workoutSessions.filter((w) => w.date === dateStr);
+      const completedPlans = new Set(dayPlanned.filter((plan) =>
+        isPlannedWorkoutCompleted(plan, dateStr, completed, dayPlanned)).map((plan) => plan.id));
+      const planned = dayPlanned.find((plan) => !completedPlans.has(plan.id));
       const isToday = dateStr === today;
       const isPast = dateStr < today;
 
       return {
         ...d,
         dateStr,
-        dayNum: dt.getDate(),
+        dayNum: Number(dateStr.slice(-2)),
         isToday,
         isPast,
         planned,
         dayPlanned,
         completed,
+        completedPlans,
         isCompleted: completed.length > 0,
       };
     });
-  }, [plannedSessions, workoutSessions, today]);
+  }, [plannedSessions, workoutSessions, today, monday]);
 
   const todaySchedule = weekDays.find((d) => d.isToday);
 
   // 2. Weekly Tracked.gg KPIs
   const weeklyMetrics = useMemo(() => {
-    const scheduledDays = weekDays.filter((d) => d.dayPlanned.length > 0);
-    const completedScheduled = scheduledDays.filter((d) => d.isCompleted);
-    const total = scheduledDays.length || plannedSessions.length;
-    const completed = completedScheduled.length;
+    const total = weekDays.reduce((sum, day) => sum + day.dayPlanned.length, 0);
+    const completed = weekDays.reduce((sum, day) => sum + day.completedPlans.size, 0);
     const percentage = total > 0 ? Math.min(100, Math.round((completed / total) * 100)) : 0;
 
     const weekDateSet = new Set(weekDays.map((d) => d.dateStr));
@@ -157,7 +139,7 @@ export const TrackedScheduleMatrix: React.FC<TrackedScheduleMatrixProps> = ({
       totalPrs,
       workoutsDoneCount: thisWeekWorkouts.length,
     };
-  }, [weekDays, plannedSessions.length, workoutSessions]);
+  }, [weekDays, workoutSessions]);
 
   // 3. Muscle Recovery & Readiness Index
   const muscleRecovery = useMemo(() => {
@@ -253,19 +235,22 @@ export const TrackedScheduleMatrix: React.FC<TrackedScheduleMatrixProps> = ({
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                  Tracked Workouts
-                </span>
                 <span className="text-[11px] text-white/50 font-mono">{splitLabel}</span>
               </div>
               <h3 className="text-base sm:text-lg font-black text-white mt-0.5">
-                Lịch Tập Tuần &amp; Split Studio
+                Lịch tập tuần
               </h3>
             </div>
           </div>
 
           {/* Primary CRUD + Calendar Actions */}
           <div className="flex items-center gap-2 flex-wrap">
+            {onOpenWeeklyScheduler && weekOffset >= 0 && plannedSessions.length > 0 && (
+              <button type="button" onClick={() => onOpenWeeklyScheduler(monday)}
+                className="flex min-h-9 items-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-400/10 px-3 text-xs font-bold text-emerald-200 hover:bg-emerald-400/20">
+                <Calendar className="size-3.5" aria-hidden="true" /> Xếp lịch tuần
+              </button>
+            )}
             {onAddSessionForDay && (
               <button
                 type="button"
@@ -326,6 +311,18 @@ export const TrackedScheduleMatrix: React.FC<TrackedScheduleMatrixProps> = ({
               </button>
             )}
           </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2" aria-label="Chọn tuần tập">
+          <button type="button" aria-label="Tuần trước" onClick={() => { setWeekOffset((n) => n - 1); setMovingSessionId(null); }}
+            className="rounded-lg border border-white/15 p-2 text-white hover:bg-white/10"><ChevronLeft className="h-4 w-4" /></button>
+          <span className="min-w-24 text-center text-sm font-semibold text-white" aria-live="polite">
+            {shortDate(monday)} – {shortDate(addDays(monday, 6))}
+          </span>
+          <button type="button" aria-label="Tuần sau" onClick={() => { setWeekOffset((n) => n + 1); setMovingSessionId(null); }}
+            className="rounded-lg border border-white/15 p-2 text-white hover:bg-white/10"><ChevronRight className="h-4 w-4" /></button>
+          {weekOffset !== 0 && <button type="button" onClick={() => { setWeekOffset(0); setMovingSessionId(null); }}
+            className="rounded-lg border border-white/15 px-3 py-2 text-xs font-semibold text-white hover:bg-white/10">Tuần này</button>}
         </div>
 
         {/* 2. Tracked.gg Telemetry KPI Strip */}
@@ -472,6 +469,8 @@ export const TrackedScheduleMatrix: React.FC<TrackedScheduleMatrixProps> = ({
                       <div className="space-y-2">
                         {d.dayPlanned.map((session) => {
                           const isConfirming = confirmDeleteId === session.id;
+                          const isSessionDone = d.completedPlans.has(session.id);
+                          const confirmedSlot = session.weekSlots?.[monday];
                           return (
                             <div
                               key={session.id}
@@ -536,28 +535,54 @@ export const TrackedScheduleMatrix: React.FC<TrackedScheduleMatrixProps> = ({
                                 {session.prescriptions.length} bài ·{' '}
                                 {session.prescriptions.reduce((acc, p) => acc + p.sets, 0)} sets
                               </div>
+                              {confirmedSlot && (
+                                <div className="font-mono text-xs font-semibold text-emerald-300">
+                                  {confirmedSlot.startTime}–{minutesToHHmm(timeToMinutes(confirmedSlot.startTime) + confirmedSlot.durationMinutes)}
+                                </div>
+                              )}
+                              {onMoveSessionForWeek && !isSessionDone && (
+                                movingSessionId === session.id ? (
+                                  <div className="space-y-1">
+                                    <select aria-label={`Dời ${session.title} trong tuần`} value={d.dateStr} onChange={(event) => {
+                                      onMoveSessionForWeek(session, monday, event.target.value);
+                                      setMovingSessionId(null);
+                                    }} className="w-full rounded-md border border-white/15 bg-slate-950 px-1 py-1.5 text-xs text-white">
+                                      {weekDays.map((day) => <option key={day.dateStr} value={day.dateStr}>{day.label} · {shortDate(day.dateStr)}</option>)}
+                                    </select>
+                                    {session.weekMoves?.[monday] && <button type="button" onClick={() => {
+                                      onMoveSessionForWeek(session, monday, null);
+                                      setMovingSessionId(null);
+                                    }} className="text-xs text-emerald-300">Về lịch gốc</button>}
+                                  </div>
+                                ) : (
+                                  <button type="button" onClick={() => setMovingSessionId(session.id)}
+                                    className="min-h-7 rounded-md border border-white/10 px-2 text-[11px] text-white/80 hover:bg-white/10">
+                                    {session.weekMoves?.[monday] ? 'Đã dời · đổi ngày' : 'Dời trong tuần'}
+                                  </button>
+                                )
+                              )}
 
                               <div className="flex items-center justify-between pt-0.5">
-                                {isDone ? (
+                                {isSessionDone ? (
                                   <span className="inline-flex items-center gap-1 text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/30">
                                     <CheckCircle2 className="w-2.5 h-2.5" />
                                     Đã tập
                                   </span>
-                                ) : (
+                                ) : d.dateStr <= today ? (
                                   <button
                                     type="button"
-                                    onClick={() => onStartSession(session)}
+                                    onClick={() => onStartSession(session, d.dateStr)}
                                     className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 border border-emerald-500/30 cursor-pointer"
                                   >
                                     <Play className="w-2.5 h-2.5 fill-current" />
                                     <span>Tập</span>
                                   </button>
-                                )}
+                                ) : <span className="text-[10px] text-white/55">Sắp tới</span>}
 
                                 {onScheduleToCalendar && (
                                   <button
                                     type="button"
-                                    onClick={() => onScheduleToCalendar(session)}
+                                    onClick={() => onScheduleToCalendar(session, d.dateStr)}
                                     className="p-1 text-white/40 hover:text-white cursor-pointer"
                                     title="Đẩy lên Google Calendar"
                                   >
@@ -595,7 +620,7 @@ export const TrackedScheduleMatrix: React.FC<TrackedScheduleMatrixProps> = ({
         )}
 
         {/* 5. Today's Hero Workout Launchpad */}
-        {todaySchedule?.planned && !todaySchedule.isCompleted && (
+        {todaySchedule?.planned && (
           <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-500/15 via-zinc-900 to-zinc-900 border border-emerald-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start sm:items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-emerald-500 text-slate-950 flex items-center justify-center shrink-0">
@@ -629,15 +654,15 @@ export const TrackedScheduleMatrix: React.FC<TrackedScheduleMatrixProps> = ({
               {onQuickLog && (
                 <button
                   type="button"
-                  onClick={() => onQuickLog(todaySchedule.planned!)}
+                  onClick={() => onQuickLog(todaySchedule.planned!, todaySchedule.dateStr)}
                   className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white/85 text-xs font-bold cursor-pointer transition-colors"
                 >
-                  Ghi nhanh (Xong)
+                  Đánh dấu đã tập
                 </button>
               )}
               <button
                 type="button"
-                onClick={() => onStartSession(todaySchedule.planned!)}
+                onClick={() => onStartSession(todaySchedule.planned!, todaySchedule.dateStr)}
                 className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition-colors shadow-sm"
               >
                 <Play className="w-3.5 h-3.5 fill-current" />

@@ -30,6 +30,7 @@ import {
   parseDateString,
   deduplicateEvents,
   isDemoEventId,
+  isConfirmedWorkoutCalendarEvent,
   findConflictingEvents,
   resolveNonConflictingSlot,
 } from './utils/calendarUtils';
@@ -385,21 +386,22 @@ export default function App() {
     () => buildTaskEvents(productivity.tasks, colorByCategoryId),
     [productivity.tasks, colorByCategoryId]
   );
+  const workoutWeekStart = startOfWeek(todayString());
   const workoutEvents = useMemo(
     () =>
       buildWorkoutEvents(
         productivity.workoutSessions,
         productivity.plannedSessions,
-        startOfWeek(todayString())
+        workoutWeekStart
       ),
-    [productivity.workoutSessions, productivity.plannedSessions]
+    [productivity.workoutSessions, productivity.plannedSessions, workoutWeekStart]
   );
   // Check if user has real custom or imported events
   const hasRealUserEvents = useMemo(() => {
     return events.some((e) => !isDemoEventId(e.id));
   }, [events]);
 
-  const allEvents = useMemo(() => {
+  const calendarSources = useMemo(() => {
     let baseList = events;
     if (hasRealUserEvents) {
       // Filter out initial demo events when real user events exist
@@ -413,11 +415,12 @@ export default function App() {
     const realWorkoutEvents = workoutEvents.filter(
       (w) =>
         !SEED_WORKOUT_EVENT_IDS.has(w.id) &&
-        !SEED_PLANNED_EVENT_PREFIXES.some((prefix) => w.id.startsWith(prefix))
+        (isConfirmedWorkoutCalendarEvent(w) || !SEED_PLANNED_EVENT_PREFIXES.some((prefix) => w.id.startsWith(prefix)))
     );
 
-    return deduplicateEvents([...baseList, ...realTaskEvents, ...realWorkoutEvents]);
+    return [...baseList, ...realTaskEvents, ...realWorkoutEvents];
   }, [events, taskEvents, workoutEvents, hasRealUserEvents]);
+  const allEvents = useMemo(() => deduplicateEvents(calendarSources), [calendarSources]);
 
   const allEventsRef = useRef<CalendarEvent[]>(allEvents);
   allEventsRef.current = allEvents;
@@ -2976,6 +2979,7 @@ export default function App() {
                   plannedSessions={productivity.plannedSessions}
                   onAddPlannedSession={productivity.addPlannedSession}
                   onUpdatePlannedSession={productivity.updatePlannedSession}
+                  onUpdateWorkoutWeek={productivity.updateWorkoutWeek}
                   onDeletePlannedSession={productivity.deletePlannedSession}
                   onClearAllPlannedSessions={productivity.clearAllPlannedSessions}
                   workoutSessions={productivity.workoutSessions}
@@ -2992,6 +2996,7 @@ export default function App() {
                   nutritionSettings={productivity.nutritionSettings}
                   onUpdateNutritionSettings={productivity.updateNutritionSettings}
                   events={events}
+                  workoutSchedulingEvents={calendarSources}
                   onClearWorkoutEventsFromCalendar={async () => {
                     const isWorkoutEvent = (e: CalendarEvent) =>
                       e.id.startsWith('scheduled-wo-') ||

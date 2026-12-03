@@ -31,6 +31,7 @@ import {
   WeeklyCheckinRecord,
   WorkoutLog,
   WorkoutSession,
+  WorkoutWeekPlacement,
 } from '../types/productivity';
 import {
   DEFAULT_NUTRITION_SETTINGS,
@@ -59,6 +60,7 @@ import {
 } from '../utils/productivityUtils';
 import type { ProductivitySnapshotData } from '../utils/productivityBackup';
 import { generateSplitSessions } from '../utils/fitnessMetrics';
+import { applyWorkoutWeekPlacements } from '../utils/workoutTracking';
 
 const KEYS = {
   tasks: 'gcal_prod_tasks',
@@ -170,6 +172,7 @@ export interface ProductivityStore {
   plannedSessions: PlannedSession[];
   addPlannedSession: (session: PlannedSession) => void;
   updatePlannedSession: (session: PlannedSession) => void;
+  updateWorkoutWeek: (weekStart: string, placements: WorkoutWeekPlacement[]) => void;
   deletePlannedSession: (id: string) => void;
   clearAllPlannedSessions: () => void;
   workoutSessions: WorkoutSession[];
@@ -907,10 +910,15 @@ export function useProductivityStore(): ProductivityStore {
 
   const updatePlannedSession = useCallback(
     (session: PlannedSession) => {
-      setPlannedSessions((prev) => prev.map((s) => (s.id === session.id ? session : s)));
+      setPlannedSessions((prev) => prev.map((s) => (s.id === session.id ? { ...session, updatedAt: Date.now() } : s)));
     },
     [setPlannedSessions]
   );
+
+  const updateWorkoutWeek = useCallback((weekStart: string, placements: WorkoutWeekPlacement[]) => {
+    const updatedAt = Date.now();
+    setPlannedSessions((previous) => applyWorkoutWeekPlacements(previous, weekStart, placements, updatedAt));
+  }, [setPlannedSessions]);
 
   const deletePlannedSession = useCallback(
     (id: string) => {
@@ -927,9 +935,9 @@ export function useProductivityStore(): ProductivityStore {
     (input: Omit<WorkoutSession, 'id'>) => {
       const session: WorkoutSession = {
         ...input,
-        id: uid('ws'),
+        id: input.recordingKey ? `ws-${input.recordingKey}` : uid('ws'),
       };
-      setWorkoutSessions((prev) => [session, ...prev]);
+      setWorkoutSessions((prev) => prev.some((item) => item.id === session.id) ? prev : [session, ...prev]);
       return session;
     },
     [setWorkoutSessions]
@@ -1288,6 +1296,7 @@ export function useProductivityStore(): ProductivityStore {
     plannedSessions,
     addPlannedSession,
     updatePlannedSession,
+    updateWorkoutWeek,
     deletePlannedSession,
     clearAllPlannedSessions,
     workoutSessions,

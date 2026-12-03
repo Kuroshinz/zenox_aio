@@ -44,8 +44,20 @@ test('isSyncableCalendarEvent skips derived tasks, workouts, and demo events', (
   assert.equal(isSyncableCalendarEvent(makeEvent({ id: 'task-123' })), false);
   assert.equal(isSyncableCalendarEvent(makeEvent({ id: 'wo-ev-1' })), false);
   assert.equal(isSyncableCalendarEvent(makeEvent({ id: 'plan-ev-1' })), false);
+  assert.equal(isSyncableCalendarEvent(makeEvent({ id: 'plan-ev-1-2026-11-30-confirmed' })), false);
   assert.equal(isSyncableCalendarEvent(makeEvent({ id: 'ev-1730000000000-abc' })), true);
   assert.equal(isSyncableCalendarEvent(makeEvent({ id: 'usr-ev-1' })), true);
+});
+
+test('snapshot reconciliation retains confirmed workout times in the owning routine', () => {
+  const previous = { id: 'routine', title: 'Routine', weekIndex: 0, dayIndex: 0, prescriptions: [], updatedAt: 1 };
+  const weekSlots = { '2026-11-30': { date: '2026-12-01', startTime: '18:30', durationMinutes: 75 } };
+  const next = { ...previous, updatedAt: 2, weekSlots };
+  const merged = mergeProductivitySnapshots(
+    { ...emptySnapshot(), plannedSessions: [next] },
+    { ...emptySnapshot(), plannedSessions: [previous] },
+  );
+  assert.deepEqual(merged.plannedSessions?.[0].weekSlots, weekSlots);
 });
 
 test('mergeCloudAndLocalEvents updates newer remote, deletes known removed events, and queues offline locals', () => {

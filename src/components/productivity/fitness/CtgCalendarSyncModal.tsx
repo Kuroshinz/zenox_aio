@@ -17,7 +17,8 @@ import {
 } from 'lucide-react';
 import { CalendarEvent } from '../../../types/calendar';
 import { AwayBreakPeriod, CtgRoadmapPhase, PlannedSession, RoutineSplitTemplate } from '../../../types/productivity';
-import { generateSplitSessions, isDateInAwayPeriod } from '../../../utils/fitnessMetrics';
+import { addDays, generateSplitSessions, isDateInAwayPeriod, parseDateString, startOfWeek, todayString } from '../../../utils/fitnessMetrics';
+import { plannedWorkoutDates, WORKOUT_WEEKDAYS } from '../../../utils/workoutTracking';
 import {
   formatDateString,
   timeToMinutes,
@@ -228,22 +229,14 @@ export const CtgCalendarSyncModal: React.FC<CtgCalendarSyncModalProps> = ({
         : generateSplitSessions(selectedSplit);
     if (sessionsToSchedule.length === 0) return null;
 
-    const now = new Date();
-    const dayOfWeek = now.getDay();
-    const diffToMonday = now.getDate() - dayOfWeek + (dayOfWeek === 0 ? -6 : 1);
-    const monday = new Date(now);
-    monday.setDate(diffToMonday);
-    monday.setHours(0, 0, 0, 0);
-
+    const monday = startOfWeek(todayString());
     const targetDates: string[] = [];
     for (let w = 0; w < weeksCount; w++) {
-      sessionsToSchedule.forEach((session, idx) => {
-        const dayIdx = session.dayIndex !== undefined ? session.dayIndex : idx % 7;
-        const targetDate = new Date(monday);
-        targetDate.setDate(monday.getDate() + w * 7 + dayIdx);
-        targetDates.push(formatDateString(targetDate));
+      plannedWorkoutDates(sessionsToSchedule, addDays(monday, w * 7), addDays).forEach(({ date }) => {
+        if (!respectAwayMode || !isDateInAwayPeriod(date, awayMode)) targetDates.push(date);
       });
     }
+    if (targetDates.length === 0) return null;
 
     const dur = activeWindow.duration;
     const preferredMins = timeToMinutes(activeWindow.start);
@@ -280,6 +273,8 @@ export const CtgCalendarSyncModal: React.FC<CtgCalendarSyncModalProps> = ({
     weeksCount,
     activeWindow,
     effectiveExistingEvents,
+    respectAwayMode,
+    awayMode,
   ]);
 
   // Compute proposed slots whenever parameters change
@@ -297,26 +292,15 @@ export const CtgCalendarSyncModal: React.FC<CtgCalendarSyncModalProps> = ({
       return;
     }
 
-    // 2. Identify start of current week (Monday)
-    const now = new Date();
-    const dayOfWeek = now.getDay(); // 0 is Sunday, 1 is Monday...
-    const diffToMonday = now.getDate() - dayOfWeek + (dayOfWeek === 0 ? -6 : 1);
-    const monday = new Date(now);
-    monday.setDate(diffToMonday);
-    monday.setHours(0, 0, 0, 0);
+    const monday = startOfWeek(todayString());
 
     const duration = activeWindow.duration;
     const slots: ProposedSlot[] = [];
     const scheduledSoFar: CalendarEvent[] = [];
 
-    const DAY_LABELS = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ Nhật'];
-
     for (let w = 0; w < weeksCount; w++) {
-      sessionsToSchedule.forEach((session, idx) => {
-        const dayIdx = session.dayIndex !== undefined ? session.dayIndex : idx % 7;
-        const targetDate = new Date(monday);
-        targetDate.setDate(monday.getDate() + w * 7 + dayIdx);
-        const dateStr = formatDateString(targetDate);
+      plannedWorkoutDates(sessionsToSchedule, addDays(monday, w * 7), addDays).forEach(({ session, date: dateStr }, idx) => {
+        const dayIdx = (parseDateString(dateStr).getDay() + 6) % 7;
         if (respectAwayMode && isDateInAwayPeriod(dateStr, awayMode)) {
           return;
         }
@@ -343,7 +327,7 @@ export const CtgCalendarSyncModal: React.FC<CtgCalendarSyncModalProps> = ({
 
         slots.push({
           date: dateStr,
-          dayLabel: `${DAY_LABELS[dayIdx]} (Tuần ${w + 1})`,
+          dayLabel: `${WORKOUT_WEEKDAYS[dayIdx].label} (Tuần ${w + 1})`,
           sessionTitle: session.title,
           prescriptionsSummary: prescripSummary,
           preferredStartTime: resolution.preferredStartTime,

@@ -224,6 +224,10 @@ export function isDemoEventId(id: string): boolean {
   return /^ev-\d{1,3}$/.test(id) || id.startsWith('ev-welcome-');
 }
 
+export function isConfirmedWorkoutCalendarEvent(event: Pick<CalendarEvent, 'id'>): boolean {
+  return event.id.startsWith('plan-ev-') && event.id.endsWith('-confirmed');
+}
+
 export function deduplicateEvents(events: CalendarEvent[]): CalendarEvent[] {
   if (!events || events.length === 0) return [];
 
@@ -243,7 +247,7 @@ export function deduplicateEvents(events: CalendarEvent[]): CalendarEvent[] {
 
   // Pass 1: detect timed events to eliminate duplicate all-day course placeholders
   for (const ev of candidates) {
-    if (ev.id.startsWith('task-')) continue;
+    if (ev.id.startsWith('task-') || isConfirmedWorkoutCalendarEvent(ev)) continue;
     if (!ev.allDay && ev.startTime && ev.endTime) {
       const normTitle = normalizeEventTitle(ev.title);
       timedByDateAndTitle.add(`${ev.startDate}_${normTitle}`);
@@ -252,12 +256,12 @@ export function deduplicateEvents(events: CalendarEvent[]): CalendarEvent[] {
 
   const exactDeduped: CalendarEvent[] = [];
   const seenExact = new Set<string>();
-  const seenTaskIds = new Set<string>();
+  const seenDerivedIds = new Set<string>();
 
   for (const ev of candidates) {
-    if (ev.id.startsWith('task-')) {
-      if (!seenTaskIds.has(ev.id)) exactDeduped.push(ev);
-      seenTaskIds.add(ev.id);
+    if (ev.id.startsWith('task-') || isConfirmedWorkoutCalendarEvent(ev)) {
+      if (!seenDerivedIds.has(ev.id)) exactDeduped.push(ev);
+      seenDerivedIds.add(ev.id);
       continue;
     }
     const normTitle = normalizeEventTitle(ev.title);
@@ -282,7 +286,7 @@ export function deduplicateEvents(events: CalendarEvent[]): CalendarEvent[] {
   // e.g. "Gym 16:00 - 18:00" and "Gym 16:00 - 17:00" on the same day -> keep the Google Calendar or longer one
   const byDateAndTitle = new Map<string, CalendarEvent[]>();
   for (const ev of exactDeduped) {
-    if (ev.allDay || ev.id.startsWith('task-')) continue;
+    if (ev.allDay || ev.id.startsWith('task-') || isConfirmedWorkoutCalendarEvent(ev)) continue;
     const normTitle = normalizeEventTitle(ev.title);
     const groupKey = `${ev.startDate}_${normTitle}`;
     const list = byDateAndTitle.get(groupKey) || [];

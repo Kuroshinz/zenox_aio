@@ -32,7 +32,8 @@ import {
   WeeklyCheckinRecord,
 } from '../types/productivity';
 import { CalendarEvent } from '../types/calendar';
-import { findConflictingEvents, isWorkoutCalendarEvent } from './calendarUtils';
+import { findConflictingEvents, isWorkoutCalendarEvent, minutesToHHmm, timeToMinutes } from './calendarUtils';
+import { getWorkoutWeekOccurrence, isLegacyQuickWorkoutLog, isPlannedWorkoutCompleted, isValidWorkoutSet, plannedWorkoutDates } from './workoutTracking';
 
 // ---------------------------------------------------------------------------
 // Dates & Formatting
@@ -702,7 +703,9 @@ export function setsByMuscle(
 export function personalRecords(sessions: WorkoutSession[]): Record<string, { weightKg: number; reps: number }> {
   const out: Record<string, { weightKg: number; reps: number }> = {};
   for (const session of sessions) {
+    if (isLegacyQuickWorkoutLog(session)) continue;
     for (const set of session.sets) {
+      if (set.setType === 'warmup' || !isValidWorkoutSet(set)) continue;
       const current = out[set.exerciseId];
       if (!current || set.weightKg > current.weightKg) {
         out[set.exerciseId] = { weightKg: set.weightKg, reps: set.reps };
@@ -749,24 +752,29 @@ export function buildWorkoutEvents(
 
   // Completed workout sessions
   for (const w of workoutSessions) {
-    const duration = sessionDurationMin(w) || 60;
-    const startHour = new Date(w.startedAt).getHours() || 17;
-    const startMin = new Date(w.startedAt).getMinutes() || 30;
-    const startTimeStr = `${String(startHour).padStart(2, '0')}:${String(startMin).padStart(2, '0')}`;
-    const endMinutesTotal = startHour * 60 + startMin + duration;
-    const endHour = Math.min(23, Math.floor(endMinutesTotal / 60));
-    const endMin = endMinutesTotal % 60;
-    const endTimeStr = `${String(endHour).padStart(2, '0')}:${String(endMin).padStart(2, '0')}`;
+    const started = new Date(w.startedAt);
+    const finished = w.finishedAt && w.finishedAt > w.startedAt ? new Date(w.finishedAt) : null;
+    const hasDuration = finished !== null || w.sets.length > 0;
+    const hasActualDate = formatDateString(started) === w.date;
+    const startTimeStr = hasDuration ? `${String(started.getHours()).padStart(2, '0')}:${String(started.getMinutes()).padStart(2, '0')}` : '00:00';
+    const startMinute = Math.floor(w.startedAt / 60_000) * 60_000;
+    const end = finished
+      ? new Date(Math.max(finished.getTime(), startMinute + 60_000))
+      : new Date(w.startedAt + 3600000);
+    const endTimeStr = hasDuration ? `${String(end.getHours()).padStart(2, '0')}:${String(end.getMinutes()).padStart(2, '0')}` : '23:59';
+    const endDate = hasDuration ? formatDateString(end) : w.date;
 
     events.push({
       id: `wo-ev-${w.id}`,
       title: `💪 ${w.title}`,
-      description: `Đã hoàn thành ${w.sets.length} hiệp tập. Tổng khối lượng: ${setVolume(w.sets).toLocaleString()} kg.`,
+      description: w.sets.length
+        ? `Đã hoàn thành ${w.sets.length} hiệp tập. Tổng khối lượng: ${setVolume(w.sets).toLocaleString()} kg.`
+        : w.note || 'Đã tập. Chưa ghi chi tiết từng hiệp.',
       startDate: w.date,
-      startTime: startTimeStr,
-      endDate: w.date,
-      endTime: endTimeStr,
-      allDay: false,
+      startTime: hasActualDate ? startTimeStr : '00:00',
+      endDate: hasActualDate ? endDate : w.date,
+      endTime: hasActualDate ? endTimeStr : '23:59',
+      allDay: !hasDuration || !hasActualDate,
       calendarId: 'health',
       color: '#ff6025',
       type: 'event',
@@ -775,20 +783,27 @@ export function buildWorkoutEvents(
     });
   }
 
-  // Planned sessions for current week
-  for (const p of plannedSessions) {
-    const sessionDate = addDays(currentWeekStart, p.dayIndex);
-    // Don't show planned if already completed on that date
-    const alreadyDone = workoutSessions.some((w) => w.date === sessionDate && (w.sessionId === p.id || w.title.includes(p.title)));
-    if (!alreadyDone) {
+  // Confirmed times replace the current week's defaults by occurrence, including future bookings.
+  const weeks = new Set([currentWeekStart]);
+  for (const plan of plannedSessions) {
+    for (const week of Object.keys(plan.weekSlots ?? {})) {
+      if (week > currentWeekStart) weeks.add(week);
+    }
+  }
+  for (const week of [...weeks].sort()) {
+    const schedule = plannedSessions.map((plan) => ({ plan, ...getWorkoutWeekOccurrence(plan, week, addDays) }));
+    for (const { plan: p, date: sessionDate, slot } of schedule) {
+      if (!slot && week !== currentWeekStart) continue;
+      const dayPlans = schedule.filter((item) => item.date === sessionDate).map((item) => item.plan);
+      if (isPlannedWorkoutCompleted(p, sessionDate, workoutSessions, dayPlans)) continue;
       events.push({
-        id: `plan-ev-${p.id}-${sessionDate}`,
+        id: slot ? `plan-ev-${p.id}-${week}-confirmed` : `plan-ev-${p.id}-${sessionDate}`,
         title: `🏋️ Giáo án: ${p.title}`,
         description: `Lịch tập theo kế hoạch (${p.prescriptions.length} bài tập).`,
         startDate: sessionDate,
-        startTime: '17:30',
+        startTime: slot?.startTime ?? '17:30',
         endDate: sessionDate,
-        endTime: '18:45',
+        endTime: slot ? minutesToHHmm(timeToMinutes(slot.startTime) + slot.durationMinutes) : '18:45',
         allDay: false,
         calendarId: 'health',
         color: '#2f86e8',

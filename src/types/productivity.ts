@@ -494,6 +494,17 @@ export interface Prescription {
   supersetId?: string;
 }
 
+export interface WorkoutWeekSlot {
+  date: string;
+  startTime: string;
+  durationMinutes: number;
+}
+
+export interface WorkoutWeekPlacement {
+  planId: string;
+  slot: WorkoutWeekSlot;
+}
+
 export interface PlannedSession {
   id: string;
   weekIndex: number;
@@ -501,6 +512,11 @@ export interface PlannedSession {
   title: string;
   prescriptions: Prescription[];
   dayOfWeek?: string;
+  /** One-off moves keyed by the ISO date of that week's Monday. */
+  weekMoves?: Record<string, string>;
+  /** Confirmed times keyed by the ISO date of the week's Monday. */
+  weekSlots?: Record<string, WorkoutWeekSlot>;
+  updatedAt?: number;
 }
 
 export interface SetLog {
@@ -524,6 +540,8 @@ export interface WorkoutSession {
   finishedAt?: number;
   sets: SetLog[];
   note?: string;
+  /** Stable client key so finishing an interrupted draft can be retried. */
+  recordingKey?: string;
 }
 
 export type SportType =

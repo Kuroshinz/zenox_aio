@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   Dumbbell,
   Calendar,
@@ -47,7 +47,9 @@ import {
   MUSCLE_LABEL,
   MuscleGroup,
   PlannedSession,
+  WorkoutWeekPlacement,
   RoutineSplitTemplate,
+  SetLog,
   SPORT_LABEL,
   SportSession,
   SportType,
@@ -69,6 +71,8 @@ import {
   sportCalories,
   todayString,
   weeklyVolume,
+  addDays,
+  startOfWeek,
   getExerciseHistoryDrilldown,
   findSessionDetailGaps,
 } from '../../../utils/fitnessMetrics';
@@ -82,9 +86,20 @@ import { CtgCalendarSyncModal } from './CtgCalendarSyncModal';
 import { SmartWorkoutImportModal } from './SmartWorkoutImportModal';
 import { CalendarEvent } from '../../../types/calendar';
 import { getAccessToken, googleSignIn } from '../../../services/auth';
-import { accountStorage } from '../../../services/accountStorage';
+import { accountStorage, getActiveUserUid } from '../../../services/accountStorage';
+import { usePersistentState } from '../../../hooks/usePersistentState';
+import {
+  collectCompletedWorkoutSets,
+  isValidWorkoutSet,
+  isPlannedWorkoutCompleted,
+  moveWorkoutWeekDate,
+  plannedWorkoutDates,
+  type ActiveSessionState,
+} from '../../../utils/workoutTracking';
 import { notifyError, notifyWarning } from '../../../utils/notify';
 import { TrainingReadinessAutoregulator } from './TrainingReadinessAutoregulator';
+import { WeeklyWorkoutSchedulerDialog } from './WeeklyWorkoutSchedulerDialog';
+import { validateWorkoutWeek, type WorkoutSchedulingInput } from '../../../utils/weeklyWorkoutScheduler';
 import {
   triggerHaptic,
   scheduleRestTimerNotification,
@@ -108,6 +123,7 @@ interface TrainingTabProps {
   onDeleteSportSession: (id: string) => void;
   onAddPlannedSession?: (session: PlannedSession) => void;
   onUpdatePlannedSession?: (session: PlannedSession) => void;
+  onUpdateWorkoutWeek?: (weekStart: string, placements: WorkoutWeekPlacement[]) => void;
   onDeletePlannedSession?: (id: string) => void;
   onClearAllPlannedSessions?: () => void;
   onScheduleSessionToCalendar?: (title: string, date: string, color: string) => void;
@@ -115,6 +131,7 @@ interface TrainingTabProps {
   healthLogs?: HealthDayLog[];
   ctgPeriodizedRoadmap?: CtgPeriodizedRoadmap | null;
   events?: CalendarEvent[];
+  workoutSchedulingEvents?: CalendarEvent[];
   onBatchScheduleToCalendar?: (newEvents: CalendarEvent[]) => Promise<void> | void;
   onClearWorkoutEventsFromCalendar?: () => Promise<number> | number | void;
   awayMode?: AwayBreakPeriod;
@@ -148,6 +165,7 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
   onDeleteSportSession,
   onAddPlannedSession,
   onUpdatePlannedSession,
+  onUpdateWorkoutWeek,
   onDeletePlannedSession,
   onClearAllPlannedSessions,
   onScheduleSessionToCalendar,
@@ -155,6 +173,7 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
   healthLogs,
   ctgPeriodizedRoadmap,
   events = [],
+  workoutSchedulingEvents = events,
   onBatchScheduleToCalendar,
   onClearWorkoutEventsFromCalendar,
   awayMode,
@@ -163,7 +182,6 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
   const [showSportModal, setShowSportModal] = useState(false);
   const [showLibraryModal, setShowLibraryModal] = useState(false);
   const [exerciseSearch, setExerciseSearch] = useState('');
-  const [activeSessionDirty, setActiveSessionDirty] = useState(false);
   const [pendingPlanSync, setPendingPlanSync] = useState<{
     planned: PlannedSession;
     updatedPrescriptions: PlannedSession['prescriptions'];
@@ -211,29 +229,41 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
   const [pastNotes, setPastNotes] = useState('');
 
   // Active workout session tracker
-  interface ActiveSessionState {
-    planned: PlannedSession;
-    startedAt: number;
-    prescriptions: PlannedSession['prescriptions'];
-    sets: Record<
-      string,
-      {
-        weightKg: number;
-        reps: number;
-        completed: boolean;
-        setType?: 'normal' | 'warmup' | 'dropset' | 'failure';
-        rpe?: number;
-        rir?: number;
-        isPr?: boolean;
-      }
-    >;
-  }
-  const [activeSession, setActiveSession] = useState<ActiveSessionState | null>(null);
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  const [restSecondsLeft, setRestSecondsLeft] = useState<number | null>(null);
-  const [restTotal, setRestTotal] = useState(90);
+  const [activeSession, setActiveSession] = usePersistentState<ActiveSessionState | null>('gcal_active_workout', null);
+  const [storedRestTimer, setRestTimer] = usePersistentState<{
+    sessionStartedAt: number; endsAt: number; setKey?: string;
+  } | null>('gcal_workout_rest_timer', null);
+  const [clockNow, setClockNow] = useState(Date.now);
+  const [restPreset, setRestPreset] = useState<number | null>(null);
+  const finishingSession = useRef<number | null>(null);
+  const currentRest = activeSession && storedRestTimer?.sessionStartedAt === activeSession.startedAt
+    ? storedRestTimer : null;
+  const elapsedSeconds = activeSession ? Math.max(0, Math.floor((clockNow - activeSession.startedAt) / 1000)) : 0;
+  const restSecondsLeft = currentRest && currentRest.endsAt > clockNow
+    ? Math.ceil((currentRest.endsAt - clockNow) / 1000) : null;
   const [autoScheduleOnFinish, setAutoScheduleOnFinish] = useState(false); // DEFAULT FALSE to prevent unrequested calendar injection!
   const [showCalendarSyncModal, setShowCalendarSyncModal] = useState(false);
+  const [weeklyScheduler, setWeeklyScheduler] = useState<{ weekStart: string; account: string } | null>(null);
+  const currentAccount = getActiveUserUid();
+  const schedulerWeek = weeklyScheduler?.account === currentAccount ? weeklyScheduler.weekStart : null;
+  useEffect(() => {
+    if (weeklyScheduler && weeklyScheduler.account !== currentAccount) setWeeklyScheduler(null);
+  }, [weeklyScheduler, currentAccount]);
+
+  function workoutSchedulingInput(weekStart: string): WorkoutSchedulingInput {
+    const now = new Date();
+    const today = formatDateString(now);
+    return {
+      weekStart, now, plans: plannedSessions, workouts: workoutSessions, awayMode,
+      busyEvents: workoutSchedulingEvents,
+      activeWorkout: activeSession ? {
+        planId: activeSession.planned.id,
+        date: activeSession.date ?? formatDateString(new Date(activeSession.startedAt)),
+      } : undefined,
+      allowedDates: Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)).filter((date) => date >= today),
+      startTime: '06:00', endTime: '22:00', selections: [],
+    };
+  }
   const [showSmartImportModal, setShowSmartImportModal] = useState(false);
   const [hasGoogleToken, setHasGoogleToken] = useState(false);
   const [googleUserEmail, setGoogleUserEmail] = useState<string | null>(null);
@@ -464,30 +494,37 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
   };
 
   // Active session timers
+  const activeStartedAt = activeSession?.startedAt;
   useEffect(() => {
-    if (!activeSession) {
-      setElapsedSeconds(0);
-      return;
-    }
-    const interval = setInterval(() => {
-      setElapsedSeconds((s) => s + 1);
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [activeSession]);
+    if (activeStartedAt === undefined) return;
+    const tick = () => setClockNow(Date.now());
+    tick();
+    const interval = window.setInterval(tick, 1000);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, [activeStartedAt]);
 
   useEffect(() => {
-    if (restSecondsLeft === null || restSecondsLeft <= 0) return;
-    const interval = setInterval(() => {
-      setRestSecondsLeft((prev) => {
-        if (prev === null || prev <= 1) {
-          playBeep();
-          return null;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [restSecondsLeft]);
+    if (!currentRest || currentRest.endsAt > clockNow) return;
+    if (clockNow - currentRest.endsAt <= 1500 && !document.hidden) playBeep();
+    setRestTimer(null);
+  }, [clockNow, currentRest, setRestTimer]);
+
+  const stopRestTimer = () => {
+    setRestTimer(null);
+    void cancelRestTimerNotification();
+  };
+
+  const startRestTimer = (seconds: number, setKey?: string) => {
+    if (!activeSession || !Number.isFinite(seconds) || seconds <= 0) return;
+    const now = Date.now();
+    setClockNow(now);
+    setRestTimer({ sessionStartedAt: activeSession.startedAt, endsAt: now + seconds * 1000, setKey });
+    void scheduleRestTimerNotification(seconds);
+  };
 
   const handleApplyReadinessAdjustment = (adjustmentPct: number) => {
     if (adjustmentPct === 0) {
@@ -496,10 +533,10 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
     }
 
     if (adjustmentPct < 0) {
-      const todayDow = ['Chủ Nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'][new Date().getDay()];
-      const todayDayIdx = new Date().getDay() === 0 ? 6 : new Date().getDay() - 1;
+      const todayStr = todayString();
       const targetSession =
-        plannedSessions.find((p) => p.dayIndex === todayDayIdx || p.dayOfWeek === todayDow) ||
+        plannedWorkoutDates(plannedSessions, startOfWeek(todayStr), addDays)
+          .find((item) => item.date === todayStr)?.session ||
         plannedSessions[0];
       const scale = Math.max(0.5, 1 + adjustmentPct / 100);
 
@@ -515,7 +552,6 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
       }
 
       // Sync deload / recovery note onto today's Zenox Calendar when fatigue triggers volume cut
-      const todayStr = todayString();
       if (adjustmentPct <= -20 && onBatchScheduleToCalendar) {
         const res = resolveNonConflictingSlot(todayStr, '17:30', 45, events, {
           minHour: 6,
@@ -563,7 +599,12 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
     }
   };
 
-  const handleStartActiveSession = (session: PlannedSession) => {
+  const handleStartActiveSession = (session: PlannedSession, date = todayString()) => {
+    if (activeSession) {
+      setIsSessionMinimized(false);
+      return;
+    }
+    if (date > todayString()) return;
     const weekPlan = calculateMesocycleWeekPlan(activeMesoWeek);
     const initialSets: ActiveSessionState['sets'] = {};
     const effectivePrescriptions = session.prescriptions.map((p) => {
@@ -573,11 +614,10 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
     });
 
     effectivePrescriptions.forEach((p) => {
-      const lastPr = prs[p.exerciseId]?.weightKg || 40;
       const defaultReps = parseInt(p.reps) || 10;
       for (let i = 0; i < p.sets; i++) {
         initialSets[`${p.exerciseId}-${i}`] = {
-          weightKg: lastPr,
+          weightKg: 0,
           reps: defaultReps,
           completed: false,
           setType: i === 0 && p.sets > 3 ? 'warmup' : 'normal',
@@ -586,25 +626,27 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
         };
       }
     });
+    const now = Date.now();
     setActiveSession({
       planned: session,
       prescriptions: effectivePrescriptions,
-      startedAt: Date.now(),
+      startedAt: now,
+      date,
       sets: initialSets,
     });
-    setActiveSessionDirty(false);
-    setElapsedSeconds(0);
-    setRestSecondsLeft(null);
+    setClockNow(now);
+    setRestPreset(null);
+    stopRestTimer();
     setIsSessionMinimized(false);
   };
 
   const handleAddSetToExercise = (exerciseId: string) => {
     if (!activeSession) return;
-    const existingKeys = Object.keys(activeSession.sets).filter((k) => k.startsWith(`${exerciseId}-`));
-    const newIndex = existingKeys.length;
+    const prescription = activeSession.prescriptions.find((item) => item.exerciseId === exerciseId);
+    if (!prescription) return;
+    const newIndex = prescription.sets;
     const lastKey = `${exerciseId}-${newIndex - 1}`;
-    const fallbackWeight = prs[exerciseId]?.weightKg || 40;
-    const weightKg = activeSession.sets[lastKey]?.weightKg ?? fallbackWeight;
+    const weightKg = activeSession.sets[lastKey]?.weightKg ?? 0;
     const reps = activeSession.sets[lastKey]?.reps ?? 10;
 
     const nextPrescriptions = activeSession.prescriptions.map((p) =>
@@ -627,9 +669,18 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
 
   const handleRemoveSetFromExercise = (exerciseId: string, setIndex: number) => {
     if (!activeSession) return;
-    const keyToRemove = `${exerciseId}-${setIndex}`;
+    const prescription = activeSession.prescriptions.find((item) => item.exerciseId === exerciseId);
+    if (!prescription || prescription.sets <= 1 || setIndex < 0 || setIndex >= prescription.sets ||
+        activeSession.sets[`${exerciseId}-${setIndex}`]?.completed) return;
     const nextSets = { ...activeSession.sets };
-    delete nextSets[keyToRemove];
+    for (let index = setIndex; index < prescription.sets - 1; index++) {
+      const next = nextSets[`${exerciseId}-${index + 1}`];
+      if (next) nextSets[`${exerciseId}-${index}`] = next;
+      else delete nextSets[`${exerciseId}-${index}`];
+    }
+    delete nextSets[`${exerciseId}-${prescription.sets - 1}`];
+    const restKey = currentRest?.setKey;
+    if (restKey?.slice(0, restKey.lastIndexOf('-')) === exerciseId) stopRestTimer();
 
     const nextPrescriptions = activeSession.prescriptions.map((p) =>
       p.exerciseId === exerciseId ? { ...p, sets: Math.max(1, p.sets - 1) } : p
@@ -647,24 +698,23 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
     if (activeSession.prescriptions.some((p) => p.exerciseId === exerciseId)) return;
     const defaultSets = 3;
     const defaultReps = 10;
-    const lastPr = prs[exerciseId]?.weightKg || 40;
     const newSets: Record<string, { weightKg: number; reps: number; completed: boolean }> = { ...activeSession.sets };
     for (let i = 0; i < defaultSets; i++) {
       newSets[`${exerciseId}-${i}`] = {
-        weightKg: lastPr,
+        weightKg: 0,
         reps: defaultReps,
         completed: false,
       };
     }
     setActiveSession({
       ...activeSession,
+      structureChanged: true,
       prescriptions: [
         ...activeSession.prescriptions,
         { exerciseId, sets: defaultSets, reps: '10', rpe: 8, restSeconds: 90 },
       ],
       sets: newSets,
     });
-    setActiveSessionDirty(true);
     setExtraExerciseId('');
   };
 
@@ -674,29 +724,34 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
       notifyWarning('Bài tập đã tồn tại', 'Bài tập thay thế đã có sẵn trong buổi tập hiện tại.');
       return;
     }
-    const lastPr = prs[newExerciseId]?.weightKg || 40;
-    const newSets: typeof activeSession.sets = {};
-    Object.entries(activeSession.sets).forEach(([key, val]) => {
-      if (key.startsWith(`${oldExerciseId}-`)) {
-        const suffix = key.slice(oldExerciseId.length + 1);
-        newSets[`${newExerciseId}-${suffix}`] = {
+    const prescription = activeSession.prescriptions.find((item) => item.exerciseId === oldExerciseId);
+    if (!prescription) return;
+    const oldSetKeys = Array.from({ length: prescription.sets }, (_, index) => `${oldExerciseId}-${index}`);
+    if (oldSetKeys.some((key) => activeSession.sets[key]?.completed)) {
+      notifyWarning('Bài tập đã có hiệp hoàn thành', 'Thêm bài khác để giữ lại các hiệp đã ghi.');
+      return;
+    }
+    const newSets = { ...activeSession.sets };
+    oldSetKeys.forEach((key, index) => {
+      const val = newSets[key];
+      if (val) {
+        newSets[`${newExerciseId}-${index}`] = {
           ...val,
-          weightKg: lastPr,
+          weightKg: 0,
           completed: false,
           isPr: false,
         };
-      } else {
-        newSets[key] = val;
       }
+      delete newSets[key];
     });
     setActiveSession({
       ...activeSession,
+      structureChanged: true,
       prescriptions: activeSession.prescriptions.map((p) =>
         p.exerciseId === oldExerciseId ? { ...p, exerciseId: newExerciseId } : p
       ),
       sets: newSets,
     });
-    setActiveSessionDirty(true);
   };
 
   const handleMoveExerciseInActiveSession = (index: number, direction: 'up' | 'down') => {
@@ -715,9 +770,9 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
     nextPrescriptions.splice(targetIdx, 0, moved);
     setActiveSession({
       ...activeSession,
+      structureChanged: true,
       prescriptions: nextPrescriptions,
     });
-    setActiveSessionDirty(true);
   };
 
   const handleUpdateSet = (exerciseId: string, setIndex: number, weightKg: number, reps: number) => {
@@ -729,8 +784,8 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
         ...activeSession.sets,
         [key]: {
           ...(activeSession.sets[key] || { completed: false }),
-          weightKg,
-          reps,
+          weightKg: Number.isFinite(weightKg) ? Math.max(0, weightKg) : 0,
+          reps: Number.isFinite(reps) ? Math.max(0, Math.floor(reps)) : 0,
         },
       },
     });
@@ -740,9 +795,15 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
     if (!activeSession) return;
     const key = `${exerciseId}-${setIndex}`;
     const cur = activeSession.sets[key];
-    const willBeCompleted = !cur?.completed;
+    if (!cur || (!cur.completed && !isValidWorkoutSet(cur))) return;
+    const willBeCompleted = !cur.completed;
     const curPr = prs[exerciseId]?.weightKg || 0;
-    const isNewPr = willBeCompleted && cur && cur.weightKg > curPr && curPr > 0;
+    const bestInSession = activeSession.prescriptions
+      .find((item) => item.exerciseId === exerciseId)?.sets ?? 0;
+    const alreadyLifted = Array.from({ length: bestInSession }, (_, index) =>
+      activeSession.sets[`${exerciseId}-${index}`]
+    ).some((set) => set?.completed && set.setType !== 'warmup' && set.weightKg >= cur.weightKg);
+    const isNewPr = willBeCompleted && cur.setType !== 'warmup' && cur.weightKg > curPr && curPr > 0 && !alreadyLifted;
 
     setActiveSession({
       ...activeSession,
@@ -763,12 +824,9 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
       } else {
         triggerHaptic('light');
       }
-      const nextRest = restSeconds || 90;
-      setRestTotal(nextRest);
-      setRestSecondsLeft(nextRest);
-      scheduleRestTimerNotification(nextRest);
-    } else {
-      cancelRestTimerNotification();
+      startRestTimer(restPreset ?? (restSeconds || 90), key);
+    } else if (currentRest?.setKey === key) {
+      stopRestTimer();
     }
   };
 
@@ -776,33 +834,35 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
     if (!activeSession) return;
     const key = `${exerciseId}-${setIndex}`;
     const cur = activeSession.sets[key];
+    if (!cur || cur.completed) return;
     const types: ('normal' | 'warmup' | 'dropset' | 'failure')[] = ['normal', 'warmup', 'dropset', 'failure'];
-    const curIdx = types.indexOf(cur?.setType || 'normal');
+    const curIdx = types.indexOf(cur.setType || 'normal');
     const nextType = types[(curIdx + 1) % types.length];
     setActiveSession({
       ...activeSession,
       sets: {
         ...activeSession.sets,
         [key]: {
-          ...(cur || { weightKg: 40, reps: 10, completed: false }),
+          ...cur,
           setType: nextType,
         },
       },
     });
   };
 
-  const handleUpdateRpe = (exerciseId: string, setIndex: number, rpe: number) => {
+  const handleUpdateRir = (exerciseId: string, setIndex: number, rir: number) => {
     if (!activeSession) return;
     const key = `${exerciseId}-${setIndex}`;
     const cur = activeSession.sets[key];
+    if (!cur || cur.completed || !Number.isFinite(rir) || rir < 0 || rir > 10) return;
     setActiveSession({
       ...activeSession,
       sets: {
         ...activeSession.sets,
         [key]: {
-          ...(cur || { weightKg: 40, reps: 10, completed: false }),
-          rpe,
-          rir: Math.max(0, 10 - rpe),
+          ...cur,
+          rpe: 10 - rir,
+          rir,
         },
       },
     });
@@ -817,6 +877,26 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
     }
   };
 
+  const handleApplyPreviousWorkoutSet = (exerciseId: string, setIndex: number, previous: SetLog) => {
+    const key = `${exerciseId}-${setIndex}`;
+    setActiveSession((session) => {
+      const current = session?.sets[key];
+      if (!session || !current || current.completed || !isValidWorkoutSet(previous)) return session;
+      const rir = previous.rir ?? (previous.rpe === undefined ? undefined : Math.max(0, 10 - previous.rpe));
+      const rpe = previous.rpe ?? (rir === undefined ? undefined : Math.max(0, 10 - rir));
+      return {
+        ...session,
+        sets: {
+          ...session.sets,
+          [key]: {
+            ...current, weightKg: previous.weightKg, reps: previous.reps,
+            ...(rpe === undefined ? {} : { rpe, rir }),
+          },
+        },
+      };
+    });
+  };
+
   const handleApplyQuickScale = (
     exerciseId: string,
     setIndex: number,
@@ -829,8 +909,9 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
     const safeIdx = Math.max(0, Math.min(setIndex, setCount - 1));
     const key = `${exerciseId}-${safeIdx}`;
     const cur = activeSession.sets[key];
+    if (!cur || cur.completed) return;
 
-    let refWeight = cur?.weightKg || prs[exerciseId]?.weightKg || 40;
+    let refWeight = cur.weightKg || prs[exerciseId]?.weightKg || 0;
     if (targetSetType === 'dropset' && safeIdx > 0) {
       const prevSet = activeSession.sets[`${exerciseId}-${safeIdx - 1}`];
       if (prevSet && prevSet.weightKg > refWeight) {
@@ -846,21 +927,19 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
       }
       if (maxWorking > 0) {
         refWeight = maxWorking;
-      } else if (prs[exerciseId]?.weightKg && cur?.setType === 'warmup') {
+      } else if (prs[exerciseId]?.weightKg && cur.setType === 'warmup') {
         refWeight = prs[exerciseId].weightKg;
       }
     }
 
-    const newWeight = Math.max(2.5, Math.round(refWeight * factor * 2) / 2);
+    const newWeight = Math.max(0, Math.round(refWeight * factor * 2) / 2);
     setActiveSession({
       ...activeSession,
       sets: {
         ...activeSession.sets,
         [key]: {
-          ...(cur || { weightKg: 40, reps: 10, completed: false }),
+          ...cur,
           weightKg: newWeight,
-          reps: cur?.reps || 10,
-          completed: false,
           ...(targetSetType ? { setType: targetSetType } : {}),
         },
       },
@@ -886,43 +965,27 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
   };
 
   const handleFinishActiveSession = () => {
-    if (!activeSession) return;
-    const today = todayString();
-    const sets = Object.entries(activeSession.sets)
-      .filter(([_, s]) => s.completed)
-      .map(([key, s], idx) => {
-        const [exerciseId, setIdx] = key.split('-');
-        return {
-          id: `s-${Date.now()}-${idx}`,
-          exerciseId,
-          setIndex: parseInt(setIdx) || 0,
-          weightKg: s.weightKg,
-          reps: s.reps,
-          rpe: s.rpe || 8,
-          rir: s.rir ?? (s.rpe ? 10 - s.rpe : 2),
-          setType: s.setType || 'normal',
-          isPr: s.isPr,
-        };
-      });
-
-    const burnedKcal = activeWorkoutStats.kcal || 250;
+    if (!activeSession || finishingSession.current === activeSession.startedAt) return;
+    const sets = collectCompletedWorkoutSets(activeSession);
+    if (sets.length === 0) return;
+    finishingSession.current = activeSession.startedAt;
+    const today = activeSession.date ?? formatDateString(new Date(activeSession.startedAt));
+    const recordingKey = `live-${activeSession.startedAt}-${activeSession.planned.id}`;
+    if (workoutSessions.some((item) => item.recordingKey === recordingKey)) {
+      setActiveSession(null);
+      stopRestTimer();
+      return;
+    }
+    const burnedKcal = gymCalories(sets, userWeightKg);
 
     onLogWorkoutSession({
       date: today,
+      recordingKey,
       sessionId: activeSession.planned.id,
       title: activeSession.planned.title,
       startedAt: activeSession.startedAt,
       finishedAt: Date.now(),
-      sets: sets.length > 0 ? sets : activeSession.prescriptions.flatMap((p, pIdx) =>
-        Array.from({ length: p.sets }, (_, sIdx) => ({
-          id: `s-${Date.now()}-${pIdx}-${sIdx}`,
-          exerciseId: p.exerciseId,
-          setIndex: sIdx,
-          weightKg: 40,
-          reps: 10,
-          rpe: p.rpe,
-        }))
-      ),
+      sets,
       note: `Tập trực tiếp với đồng hồ nghỉ: ${Math.round(elapsedSeconds / 60)} phút, hoàn thành ${sets.length} hiệp, đốt ~${burnedKcal} kcal.`,
     });
 
@@ -942,39 +1005,26 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
       onScheduleSessionToCalendar(activeSession.planned.title, today, '#E11D48');
     }
 
-    if (activeSessionDirty && onUpdatePlannedSession) {
+    if (activeSession.structureChanged && onUpdatePlannedSession) {
       setPendingPlanSync({
         planned: activeSession.planned,
         updatedPrescriptions: activeSession.prescriptions,
       });
     }
-    setActiveSessionDirty(false);
     setActiveSession(null);
-    setRestSecondsLeft(null);
+    stopRestTimer();
     setScheduledBanner(`Xuất sắc! Đã hoàn thành buổi tập "${activeSession.planned.title}" (+${burnedKcal} kcal tiêu hao)!`);
     setTimeout(() => setScheduledBanner(null), 4000);
     notifySuccess('Xuất sắc! Hoàn thành buổi tập!', `Đã hoàn thành "${activeSession.planned.title}" (+${burnedKcal} kcal tiêu hao)!`);
   };
 
   const activeWorkoutStats = useMemo(() => {
-    if (!activeSession) return { volumeKg: 0, kcal: 0, completedCount: 0, totalCount: 0 };
-    const completedSets = Object.values(activeSession.sets).filter((s) => s.completed);
-    const volumeKg = completedSets.reduce((sum, s) => sum + s.weightKg * s.reps, 0);
-    const setLogs = completedSets.map((s, idx) => ({
-      id: `s-${idx}`,
-      exerciseId: 'bench-press',
-      setIndex: idx,
-      weightKg: s.weightKg,
-      reps: s.reps,
-    }));
-    const kcal = gymCalories(setLogs, userWeightKg);
+    if (!activeSession) return { completedCount: 0, totalCount: 0 };
     return {
-      volumeKg,
-      kcal,
-      completedCount: completedSets.length,
+      completedCount: collectCompletedWorkoutSets(activeSession).length,
       totalCount: Object.keys(activeSession.sets).length,
     };
-  }, [activeSession, userWeightKg]);
+  }, [activeSession]);
 
   const sessionGapIds = useMemo(() => findSessionDetailGaps(workoutSessions), [workoutSessions]);
 
@@ -1115,21 +1165,8 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
     notifySuccess('Đã lưu buổi tập!', `Đã ghi nhận "${pastTitle.trim()}" cho ngày ${pastDate} (+${burnedKcal} kcal)!`);
   };
 
-  const handleSchedule = async (session: PlannedSession) => {
-    const DAY_MAP: Record<string, number> = {
-      'Thứ 2': 0, 'Thứ 3': 1, 'Thứ 4': 2, 'Thứ 5': 3, 'Thứ 6': 4, 'Thứ 7': 5, 'Chủ Nhật': 6,
-    };
-    const dayIdx = session.dayIndex !== undefined ? session.dayIndex : (session.dayOfWeek ? (DAY_MAP[session.dayOfWeek] ?? 0) : 0);
-
-    const now = new Date();
-    const currentDay = now.getDay();
-    const diffToMonday = now.getDate() - currentDay + (currentDay === 0 ? -6 : 1);
-    const monday = new Date(now);
-    monday.setDate(diffToMonday);
-
-    const targetDate = new Date(monday);
-    targetDate.setDate(monday.getDate() + dayIdx);
-    const targetDateStr = formatDateString(targetDate);
+  const handleSchedule = async (session: PlannedSession, date?: string) => {
+    const targetDateStr = date ?? plannedWorkoutDates([session], startOfWeek(todayString()), addDays)[0].date;
 
     const resolution = resolveNonConflictingSlot(targetDateStr, '17:30', 75, events, {
       maxHour: 23,
@@ -1193,21 +1230,12 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
     if (plannedSessions.length === 0) return;
     if (!onBatchScheduleToCalendar && !onScheduleSessionToCalendar) return;
 
-    const now = new Date();
-    const day = now.getDay();
-    const diff = now.getDate() - day + (day === 0 ? -6 : 1);
-    const monday = new Date(now.getFullYear(), now.getMonth(), diff);
-
     const newEvents: CalendarEvent[] = [];
     const scheduledSoFar: CalendarEvent[] = [];
     let shiftedCount = 0;
     const conflictSummary: string[] = [];
 
-    plannedSessions.forEach((session, idx) => {
-      const sessionDate = new Date(monday);
-      const dayOffset = session.dayIndex !== undefined ? session.dayIndex : idx;
-      sessionDate.setDate(monday.getDate() + dayOffset);
-      const dateStr = formatDateString(sessionDate);
+    plannedWorkoutDates(plannedSessions, startOfWeek(todayString()), addDays).forEach(({ session, date: dateStr }, idx) => {
 
       const resolution = resolveNonConflictingSlot(
         dateStr,
@@ -1282,45 +1310,22 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
     setNewExCue('');
   };
 
-  const handleQuickLog = (session: PlannedSession) => {
-    const today = todayString();
-    const sets = session.prescriptions.flatMap((p, pIdx) =>
-      Array.from({ length: p.sets }, (_, sIdx) => ({
-        id: `s-${Date.now()}-${pIdx}-${sIdx}`,
-        exerciseId: p.exerciseId,
-        setIndex: sIdx,
-        weightKg: 50,
-        reps: 10,
-        rpe: p.rpe,
-      }))
-    );
-
-    const burnedKcal = gymCalories(sets, userWeightKg) || 220;
-
+  const handleQuickLog = (session: PlannedSession, date = todayString()) => {
+    const dayPlans = plannedWorkoutDates(plannedSessions, startOfWeek(date), addDays)
+      .filter((item) => item.date === date).map((item) => item.session);
+    if (date > todayString() || isPlannedWorkoutCompleted(session, date, workoutSessions, dayPlans)) return;
+    const timestamp = date === todayString() ? Date.now() : new Date(`${date}T12:00:00`).getTime();
     onLogWorkoutSession({
-      date: today,
+      date,
+      recordingKey: `checkoff-${date}-${session.id}`,
       sessionId: session.id,
       title: session.title,
-      startedAt: Date.now() - 60 * 60_000,
-      finishedAt: Date.now(),
-      sets,
-      note: 'Hoàn thành theo giáo án thể hình cá nhân.',
+      startedAt: timestamp,
+      finishedAt: timestamp,
+      sets: [],
+      note: 'Đánh dấu đã tập, chưa nhập chi tiết hiệp.',
     });
-
-    if (onUpsertHealthLog) {
-      const existing = (healthLogs || []).find((l) => l.date === today);
-      const prevBurn = existing?.caloriesBurned || 0;
-      onUpsertHealthLog({
-        ...(existing || { date: today, source: 'manual' }),
-        caloriesBurned: prevBurn + burnedKcal,
-        date: today,
-        source: 'manual',
-      });
-    }
-
-    setScheduledBanner(`Đã ghi nhận hoàn thành buổi tập "${session.title}" (+${burnedKcal} kcal tiêu hao)!`);
-    setTimeout(() => setScheduledBanner(null), 4000);
-    notifySuccess('Hoàn thành buổi tập!', `Đã ghi nhận "${session.title}" (+${burnedKcal} kcal tiêu hao)!`);
+    notifySuccess('Đã đánh dấu buổi tập', `Đã ghi nhận "${session.title}" ngày ${date}.`);
   };
 
   const handleAddSport = (e: React.FormEvent) => {
@@ -1374,8 +1379,9 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
         onUpdateSet={handleUpdateSet}
         onToggleSet={handleToggleSet}
         onCycleSetType={handleCycleSetType}
-        onUpdateRpe={handleUpdateRpe}
+        onUpdateRir={handleUpdateRir}
         onCopyPrevSet={handleCopyPrevSet}
+        onApplyPreviousWorkoutSet={handleApplyPreviousWorkoutSet}
         onApplyQuickScale={handleApplyQuickScale}
         onAddSet={handleAddSetToExercise}
         onRemoveSet={handleRemoveSetFromExercise}
@@ -1386,8 +1392,7 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
         onFinishSession={handleFinishActiveSession}
         onCancelSession={() => {
           setActiveSession(null);
-          setActiveSessionDirty(false);
-          setRestSecondsLeft(null);
+          stopRestTimer();
           setIsSessionMinimized(false);
         }}
         onMinimize={() => setIsSessionMinimized(true)}
@@ -1396,19 +1401,17 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
           setCalcTab('plates');
           setShowCalculatorModal(true);
         }}
-        onAdjustRestTimer={(delta) =>
-          setRestSecondsLeft((s) => {
-            const next = s !== null ? Math.max(0, s + delta) : delta;
-            if (next > 0) scheduleRestTimerNotification(next);
-            else cancelRestTimerNotification();
-            return next;
-          })
-        }
-        onSkipRestTimer={() => {
-          setRestSecondsLeft(null);
-          cancelRestTimerNotification();
+        onAdjustRestTimer={(delta) => {
+          const remaining = currentRest ? Math.ceil((currentRest.endsAt - Date.now()) / 1000) : 0;
+          const next = Math.max(0, remaining) + delta;
+          if (next > 0) startRestTimer(next, currentRest?.setKey);
+          else stopRestTimer();
         }}
-        onSetRestTimerTotal={setRestTotal}
+        onSkipRestTimer={stopRestTimer}
+        onStartRestPreset={(seconds) => {
+          setRestPreset(seconds);
+          startRestTimer(seconds, currentRest?.setKey);
+        }}
         customExercises={customExercises}
         lang={lang}
       />
@@ -1436,12 +1439,13 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
             <button
               type="button"
               onClick={() => {
-                if (onUpdatePlannedSession) {
+                const latestPlan = plannedSessions.find((session) => session.id === pendingPlanSync.planned.id);
+                if (onUpdatePlannedSession && latestPlan) {
                   onUpdatePlannedSession({
-                    ...pendingPlanSync.planned,
+                    ...latestPlan,
                     prescriptions: pendingPlanSync.updatedPrescriptions,
                   });
-                  notifySuccess('Đã đồng bộ giáo án!', `Cập nhật cấu trúc bài tập cho "${pendingPlanSync.planned.title}".`);
+                  notifySuccess('Đã đồng bộ giáo án!', `Cập nhật cấu trúc bài tập cho "${latestPlan.title}".`);
                 }
                 setPendingPlanSync(null);
               }}
@@ -1614,6 +1618,31 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
       />
 
       {/* Tracked.gg 7-Day Split Matrix & Muscle Recovery Radar */}
+      {schedulerWeek && onUpdateWorkoutWeek && (
+        <WeeklyWorkoutSchedulerDialog
+          key={`${currentAccount}/${schedulerWeek}`}
+          input={workoutSchedulingInput(schedulerWeek)}
+          onClose={() => setWeeklyScheduler(null)}
+          onConfirm={(reviewed, placements) => {
+            if (getActiveUserUid() !== currentAccount) {
+              setWeeklyScheduler(null);
+              return { ok: false, affectedPlanIds: placements.map(({ planId }) => planId) };
+            }
+            const latest = workoutSchedulingInput(schedulerWeek);
+            const result = validateWorkoutWeek({
+              ...latest,
+              allowedDates: reviewed.allowedDates, startTime: reviewed.startTime,
+              endTime: reviewed.endTime, selections: reviewed.selections,
+            }, reviewed, placements);
+            if (result.ok) {
+              onUpdateWorkoutWeek(schedulerWeek, placements);
+              setWeeklyScheduler(null);
+              notifySuccess('Đã lưu lịch tập', `${placements.length} buổi đã được cập nhật trong Lịch Zenox.`);
+            }
+            return result;
+          }}
+        />
+      )}
       <TrackedScheduleMatrix
         plannedSessions={plannedSessions}
         workoutSessions={workoutSessions}
@@ -1621,6 +1650,11 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
         onStartSession={handleStartActiveSession}
         onScheduleToCalendar={handleSchedule}
         onQuickLog={handleQuickLog}
+        onOpenWeeklyScheduler={onUpdateWorkoutWeek && ((weekStart) => setWeeklyScheduler({ weekStart, account: currentAccount }))}
+        onMoveSessionForWeek={onUpdatePlannedSession && ((session, weekStart, date) => {
+          const moved = moveWorkoutWeekDate(session, weekStart, date, addDays);
+          if (moved !== session) onUpdatePlannedSession(moved);
+        })}
         onOpenSyncStudio={() => setShowCalendarSyncModal(true)}
         onAddSessionForDay={(dayOfWeek) => openCreatePlanModal(dayOfWeek)}
         onEditSession={openEditPlanModal}
@@ -2710,6 +2744,7 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
                 const mappedDayIndex = dayOfWeekToIndex(planDayOfWeek);
                 if (editingPlanSessionId) {
                   const updatedPlan: PlannedSession = {
+                    ...plannedSessions.find((plan) => plan.id === editingPlanSessionId),
                     id: editingPlanSessionId,
                     weekIndex: 0,
                     dayIndex: mappedDayIndex,

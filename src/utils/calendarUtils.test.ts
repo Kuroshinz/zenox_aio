@@ -21,6 +21,15 @@ import {
 } from './calendarUtils';
 import { CalendarEvent } from '../types/calendar';
 
+test('distinct confirmed workout events survive title-based calendar deduplication', () => {
+  const first: CalendarEvent = {
+    id: 'plan-ev-a-2026-11-30-confirmed', title: 'Tập', startDate: '2026-11-30', endDate: '2026-11-30',
+    startTime: '17:30', endTime: '18:00', allDay: false, calendarId: 'health', color: '', type: 'event', createdAt: 0,
+  };
+  const second = { ...first, id: 'plan-ev-b-2026-11-30-confirmed', startTime: '18:00', endTime: '18:30' };
+  assert.deepEqual(deduplicateEvents([first, first, second]).map((event) => event.id), [first.id, second.id]);
+});
+
 test('formatDateString and parseDateString work round-trip', () => {
   const d = new Date(2026, 9, 29); // October 29, 2026
   const str = formatDateString(d);

@@ -40,6 +40,7 @@ import {
   MealLog,
   NutritionSettings,
   PlannedSession,
+  WorkoutWeekPlacement,
   RoutineSplitTemplate,
   SavedRoadmap,
   SportSession,
@@ -79,7 +80,10 @@ import {
   calculatePhaseJourneyHeatmap,
   buildJourneyCalendarPeriod,
   calculateWeeklyCorrelationSeries,
+  addDays,
+  startOfWeek,
 } from '../../utils/fitnessMetrics';
+import { plannedWorkoutDates } from '../../utils/workoutTracking';
 import { formatDateString } from '../../utils/calendarUtils';
 import { notifyInfo } from '../../utils/notify';
 
@@ -138,6 +142,7 @@ export interface HealthViewProps {
   plannedSessions?: PlannedSession[];
   onAddPlannedSession?: (session: PlannedSession) => void;
   onUpdatePlannedSession?: (session: PlannedSession) => void;
+  onUpdateWorkoutWeek?: (weekStart: string, placements: WorkoutWeekPlacement[]) => void;
   onDeletePlannedSession?: (id: string) => void;
   onClearAllPlannedSessions?: () => void;
   workoutSessions?: WorkoutSession[];
@@ -154,6 +159,7 @@ export interface HealthViewProps {
   nutritionSettings?: NutritionSettings;
   onUpdateNutritionSettings?: (patch: Partial<NutritionSettings>) => void;
   events?: CalendarEvent[];
+  workoutSchedulingEvents?: CalendarEvent[];
   onBatchScheduleToCalendar?: (newEvents: CalendarEvent[]) => Promise<void> | void;
   onScheduleSessionToCalendar?: (title: string, date: string, color: string) => void;
   onClearWorkoutEventsFromCalendar?: () => Promise<number> | number | void;
@@ -211,6 +217,7 @@ export const HealthView: React.FC<HealthViewProps> = ({
   plannedSessions = SEED_PLANNED_SESSIONS,
   onAddPlannedSession = () => {},
   onUpdatePlannedSession = () => {},
+  onUpdateWorkoutWeek,
   onDeletePlannedSession = () => {},
   onClearAllPlannedSessions = () => {},
   workoutSessions = SEED_WORKOUT_SESSIONS,
@@ -227,6 +234,7 @@ export const HealthView: React.FC<HealthViewProps> = ({
   nutritionSettings = DEFAULT_NUTRITION_SETTINGS,
   onUpdateNutritionSettings = () => {},
   events = [],
+  workoutSchedulingEvents,
   onBatchScheduleToCalendar,
   onScheduleSessionToCalendar,
   onClearWorkoutEventsFromCalendar,
@@ -244,18 +252,8 @@ export const HealthView: React.FC<HealthViewProps> = ({
     [healthLogs, today]
   );
 
-  const todayDayIndex = useMemo(() => {
-    const d = new Date().getDay();
-    return d === 0 ? 6 : d - 1; // 0: Mon ... 6: Sun
-  }, []);
-
-  const todayPlannedSession = useMemo(() => {
-    return (plannedSessions || []).find((p) => {
-      if (p.dayIndex !== undefined) return p.dayIndex === todayDayIndex;
-      const labels = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ Nhật'];
-      return p.dayOfWeek === labels[todayDayIndex];
-    });
-  }, [plannedSessions, todayDayIndex]);
+  const todayPlannedSession = useMemo(() => plannedWorkoutDates(plannedSessions || [], startOfWeek(today), addDays)
+    .find((item) => item.date === today)?.session, [plannedSessions, today]);
 
   const [selectedDate, setSelectedDate] = useState(today);
   const selectedLog = useMemo(
@@ -1022,6 +1020,7 @@ export const HealthView: React.FC<HealthViewProps> = ({
           onDeleteSportSession={onDeleteSportSession}
           onAddPlannedSession={onAddPlannedSession}
           onUpdatePlannedSession={onUpdatePlannedSession}
+          onUpdateWorkoutWeek={onUpdateWorkoutWeek}
           onDeletePlannedSession={onDeletePlannedSession}
           onClearAllPlannedSessions={onClearAllPlannedSessions}
           onScheduleSessionToCalendar={onScheduleSessionToCalendar}
@@ -1029,6 +1028,7 @@ export const HealthView: React.FC<HealthViewProps> = ({
           healthLogs={healthLogs}
           ctgPeriodizedRoadmap={ctgPeriodizedRoadmap}
           events={events}
+          workoutSchedulingEvents={workoutSchedulingEvents}
           onBatchScheduleToCalendar={onBatchScheduleToCalendar}
           onClearWorkoutEventsFromCalendar={onClearWorkoutEventsFromCalendar}
           awayMode={ctgProfile.awayMode}
