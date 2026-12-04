@@ -1,0 +1,37 @@
+.zx-auth-floor {
+  --zx-ease: cubic-bezier(.22,1,.36,1);
+  box-sizing: border-box;
+  width: 100%;
+  color: #f8f3f1;
+}
+.zx-auth-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: calc(100% - 24px);
+  max-width: 460px;
+  max-height: calc(100dvh - max(24px, env(safe-area-inset-top)) - env(safe-area-inset-bottom));
+  padding: 0;
+  border: 0;
+  border-radius: 26px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: #201323;
+  box-shadow: 0 25px 95px #040207b5;
+  animation: zx-auth-open .36s var(--zx-ease) both;
+}
+.zx-auth-dialog::backdrop { background: #0d0915b9; backdrop-filter: blur(8px); }
+html:has(.zx-auth-dialog[open]) { overflow: hidden; }
+.zx-auth-standalone { min-height: 100dvh; display: grid; place-items: center; padding: max(14px, env(safe-area-inset-top)) 12px max(14px, env(safe-area-inset-bottom)); background: radial-gradient(ellipse at top,#492438,transparent 68%),#130f18; }
+.zx-auth-card { width: 100%; max-width: 460px; position: relative; padding: clamp(19px, 5vw, 30px); border: 1px solid #ffffff26; border-radius: inherit; background: radial-gradient(ellipse at top left,#4a273d 0%,transparent 57%),#201323; }
+.zx-auth-standalone .zx-auth-card { border-radius: 26px; }
+.zx-auth-heading { margin-bottom: 20px; }
+.zx-auth-heading h1 { width: fit-content; margin: 8px 42px 0 0; font-size: clamp(22px,6vw,29px); line-height: 1.21; font-weight: 750; letter-spacing: -.045em; }
+.zx-auth-heading h1:focus { outline: none; }
+.zx-auth-mark { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 13px; background: #ffc3aa; color: #301c2d; }
+.zx-auth-close { position: absolute; top: 15px; right: 15px; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 13px; border: 1px solid #ffffff30; background: #ffffff0e; color: #fff; cursor: pointer; transition: background .22s; }
+.zx-auth-close:hover { background: #ffffff1e; }
+.zx-auth-card :is(button,a):focus-visible { outline: 2px solid #ffc3aa; outline-offset: 3px; }
+.zx-auth-card button:disabled { cursor: not-allowed; opacity: .58; }
+@keyframes zx-auth-open { from { opacity: 0; transform: translateY(12px) scale(.98); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .zx-auth-floor,.zx-auth-floor * { animation: none !important; transition: none !important; } }

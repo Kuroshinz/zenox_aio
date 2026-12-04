@@ -1,7 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import {
   X,
-  ShieldCheck,
+  Activity,
   Mail,
   User,
   Lock,
@@ -30,7 +30,8 @@ import {
 import { accountStorage } from '../../services/accountStorage';
 import { getWebAuthOrigin, setWebAuthOrigin } from '../../services/nativeGoogleAuth';
 import { formatDateString } from '../../utils/calendarUtils';
-import { notifySuccess } from '../../utils/notify';
+import { notifyInfo, notifySuccess } from '../../utils/notify';
+import './zenoxLogin.css';
 
 interface LoginModalProps {
   isOpen: boolean;
@@ -92,11 +93,6 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   const [bioGoal, setBioGoal] = useState<'cut' | 'maintain' | 'bulk'>('maintain');
   const [bioTargetWeightKg, setBioTargetWeightKg] = useState('');
 
-  // Cinematic Authentication Handshake (2.2 seconds transition before entering workspace)
-  const [isProcessing, setIsProcessing] = useState(false);
-  const [processStep, setProcessStep] = useState(1);
-  const [processPercent, setProcessPercent] = useState(25);
-  const [processStatus, setProcessStatus] = useState('');
   const [showCustomGoogleId, setShowCustomGoogleId] = useState(false);
   const [customClientIdInput, setCustomClientIdInput] = useState(() =>
     typeof localStorage !== 'undefined' ? localStorage.getItem('gcal_custom_client_id') || '' : ''
@@ -111,18 +107,16 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         window.location.protocol === 'capacitor:'
     );
 
-  const timersRef = useRef<number[]>([]);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const headingId = useId();
   const errorBannerRef = useRef<HTMLDivElement | null>(null);
   const googleAttemptRef = useRef(0);
 
-  const clearHandshakeTimers = () => {
-    timersRef.current.forEach((id) => window.clearTimeout(id));
-    timersRef.current = [];
-  };
-
   useEffect(() => {
     if (errorMessage && errorBannerRef.current) {
-      errorBannerRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      errorBannerRef.current.focus({ preventScroll: true });
+      errorBannerRef.current.scrollIntoView({ block: 'nearest' });
     }
   }, [errorMessage]);
 
@@ -134,7 +128,12 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     setIsSubmittingConsent(false);
     setPendingUser(null);
     setIsAskingBiometrics(false);
-    setIsProcessing(false);
+    setLoginPassword('');
+    setRegPassword('');
+    setRegConfirmPassword('');
+    setShowLoginPassword(false);
+    setShowRegPassword(false);
+    setShowForgotPassword(false);
     setForgotStep('email');
     setForgotNotice(null);
     setForgotVerificationValue('');
@@ -142,7 +141,6 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     setForgotConfirmPassword('');
     setIssuedRecoveryCode(null);
     setRecoveredUser(null);
-    clearHandshakeTimers();
 
     let cancelled = false;
     const hasPendingRedirect =
@@ -156,21 +154,40 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         .then((res) => {
           if (cancelled) return;
           if (res.success && res.user) {
-            void proceedWithAuthenticatedUser(res.user);
+            return proceedWithAuthenticatedUser(res.user);
           } else if (res.error) {
             setErrorMessage(res.error);
           }
+        })
+        .catch(() => {
+          if (!cancelled) setErrorMessage(lang === 'vi' ? 'Chưa hoàn tất đăng nhập Google. Hãy thử lại hoặc dùng email.' : 'Google sign-in could not finish. Try again or use email.');
         })
         .finally(() => {
           if (!cancelled) setIsSubmittingGoogle(false);
         });
     }
 
-    return () => {
-      cancelled = true;
-      clearHandshakeTimers();
-    };
+    return () => { cancelled = true; };
   }, [isOpen, initialMode, isNativeIosApp]);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!isOpen || !dialog) return;
+    const previousFocus = document.activeElement;
+    dialog.showModal();
+    return () => {
+      dialog.close();
+      requestAnimationFrame(() => {
+        if (previousFocus instanceof HTMLElement && previousFocus.isConnected && !document.querySelector('.zx-auth-dialog[open]')) {
+          previousFocus.focus({ preventScroll: true });
+        }
+      });
+    };
+  }, [isOpen, standalone]);
+
+  useEffect(() => {
+    if (isOpen) headingRef.current?.focus({ preventScroll: true });
+  }, [isOpen, mode, isAskingBiometrics]);
 
   if (!isOpen) return null;
 
@@ -190,52 +207,6 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   };
 
   const strength = getPasswordStrength(regPassword);
-
-  /**
-   * Cinematic Auth Handshake before launching Workspace
-   */
-  const startCinematicAuthHandshake = (user: ZenoxUser, syncAgreed: boolean = false) => {
-    clearHandshakeTimers();
-    setIsProcessing(true);
-    setIsSubmittingForm(false);
-    setIsSubmittingGoogle(false);
-    setIsSubmittingConsent(false);
-    setIsAskingBiometrics(false);
-    setProcessStep(1);
-    setProcessPercent(28);
-    setProcessStatus(
-      lang === 'vi'
-        ? 'Xác thực tài khoản & khóa bảo mật...'
-        : 'Verifying credentials & security keys...'
-    );
-
-    const t1 = window.setTimeout(() => {
-      setProcessStep(2);
-      setProcessPercent(68);
-      setProcessStatus(
-        lang === 'vi'
-          ? 'Đang khởi tạo không gian cá nhân sạch hoàn toàn...'
-          : 'Initializing clean personal workspace...'
-      );
-    }, 750);
-
-    const t2 = window.setTimeout(() => {
-      setProcessStep(3);
-      setProcessPercent(100);
-      setProcessStatus(
-        lang === 'vi'
-          ? `Khởi động ZENOX Workspace cho ${user.displayName}...`
-          : `Launching ZENOX Workspace for ${user.displayName}...`
-      );
-    }, 1500);
-
-    const t3 = window.setTimeout(() => {
-      setIsProcessing(false);
-      onLoginSuccess(user, syncAgreed);
-    }, 2200);
-
-    timersRef.current = [t1, t2, t3];
-  };
 
   const hasAccountBiometrics = (uid: string): boolean => {
     try {
@@ -281,7 +252,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     }
 
     if (hasAccountBiometrics(user.uid)) {
-      startCinematicAuthHandshake(user, false);
+      onLoginSuccess(user, false);
       return;
     }
 
@@ -355,7 +326,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         ]),
         pendingUser.uid
       );
-      startCinematicAuthHandshake(pendingUser, false);
+      onLoginSuccess(pendingUser, false);
     } catch (err: any) {
       setErrorMessage(err?.message || (lang === 'vi' ? 'Không thể lưu chỉ số.' : 'Could not save biometrics.'));
       setIsSubmittingConsent(false);
@@ -366,7 +337,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     if (!pendingUser || isSubmittingConsent) return;
     setIsSubmittingConsent(true);
     ensureCleanEmptyCalendar(pendingUser.uid, pendingUser.email);
-    startCinematicAuthHandshake(pendingUser, false);
+    onLoginSuccess(pendingUser, false);
   };
 
   const handleCancelGoogleSignIn = () => {
@@ -468,20 +439,20 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     }
   };
 
-  const copyRecoveryCodeToClipboard = (code: string) => {
-    if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      navigator.clipboard.writeText(code).catch(() => undefined);
-      notifySuccess(
-        lang === 'vi' ? 'Đã sao chép mã khôi phục' : 'Recovery code copied',
-        code
-      );
+  const copyRecoveryCodeToClipboard = async (code: string) => {
+    try {
+      await navigator.clipboard.writeText(code);
+      notifySuccess(lang === 'vi' ? 'Đã sao chép mã khôi phục' : 'Recovery code copied');
+    } catch {
+      notifyInfo(lang === 'vi' ? 'Hãy chọn và sao chép mã khôi phục đang hiển thị.' : 'Select and copy the displayed recovery code.');
     }
   };
 
   const handleOpenForgotMode = () => {
     setErrorMessage(null);
     setForgotNotice(null);
-    setForgotEmail((prev) => prev || loginEmail);
+    setForgotEmail(loginEmail || forgotEmail);
+    setLoginPassword('');
     setForgotStep('email');
     setForgotVerificationValue('');
     setForgotNewPassword('');
@@ -549,79 +520,40 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     }
   };
 
-  return (
-    <div
-      className={
-        standalone
-          ? 'min-h-dvh w-full flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] bg-[#060103] relative overflow-y-auto'
-          : 'fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-3xl animate-in fade-in duration-200'
-      }
-    >
-      {/* Background subtle radial glow */}
-      <div className="fixed inset-0 pointer-events-none bg-[radial-gradient(ellipse_700px_500px_at_center,rgba(225,29,72,0.16),transparent_80%)]" />
+  const Surface = standalone ? 'div' : 'dialog';
+  const title = isAskingBiometrics
+    ? lang === 'vi' ? 'Thiết lập hồ sơ sức khỏe' : 'Set up your health profile'
+    : mode === 'register' ? lang === 'vi' ? 'Tạo tài khoản' : 'Create an account'
+    : mode === 'forgot' ? lang === 'vi' ? 'Khôi phục mật khẩu' : 'Reset your password'
+    : lang === 'vi' ? 'Đăng nhập Zenox' : 'Sign in to Zenox';
 
-      <div className="relative w-full max-w-md rounded-3xl bg-[#090306] border border-white/15 p-5 sm:p-8 shadow-[0_25px_90px_rgba(0,0,0,0.98),0_0_80px_rgba(225,29,72,0.22)] flex flex-col items-center select-none text-zinc-100 max-h-[92dvh] overflow-y-auto">
-        {/* Close Button (Hidden in standalone app login or during processing) */}
-        {!standalone && !isProcessing && !isAskingBiometrics && (
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={isAnySubmitting}
-            className="absolute top-5 right-5 p-2 rounded-full bg-white/[0.05] hover:bg-white/[0.12] text-zinc-400 hover:text-white transition-all cursor-pointer border border-white/10 disabled:opacity-50"
-            title={lang === 'vi' ? 'Đóng' : 'Close'}
-          >
-            <X className="w-4 h-4" />
+  return (
+    <Surface
+      ref={(node: HTMLDivElement | HTMLDialogElement | null) => {
+        dialogRef.current = node instanceof HTMLDialogElement ? node : null;
+      }}
+      aria-labelledby={headingId}
+      className={standalone ? 'zx-auth-floor zx-auth-standalone' : 'zx-auth-floor zx-auth-dialog'}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!isAnySubmitting && !isAskingBiometrics) onClose();
+      }}
+      onClick={(event) => {
+        if (!standalone && event.currentTarget === event.target && !isAnySubmitting && !isAskingBiometrics) onClose();
+      }}
+    >
+      <div className="zx-auth-card text-zinc-100">
+        <header className="zx-auth-heading">
+          <span className="zx-auth-mark"><Activity size={22} aria-hidden="true" /></span>
+          <h1 id={headingId} ref={headingRef} tabIndex={-1}>{title}</h1>
+        </header>
+        {!standalone && !isAskingBiometrics && (
+          <button type="button" onClick={onClose} disabled={isAnySubmitting}
+            className="zx-auth-close" aria-label={lang === 'vi' ? 'Đóng đăng nhập' : 'Close sign-in'}>
+            <X size={19} aria-hidden="true" />
           </button>
         )}
-
-        {/* ========================================================= */}
-        {/* VIEW 0: CINEMATIC CYBERNETIC AUTHENTICATION HUD OVERLAY   */}
-        {/* ========================================================= */}
-        {isProcessing ? (
-          <div className="w-full py-6 flex flex-col items-center text-center animate-in fade-in zoom-in-95 duration-200">
-            {/* Concentric Biometric Pulse Rings */}
-            <div className="relative w-24 h-24 mb-5 flex items-center justify-center">
-              <div className="absolute inset-0 rounded-full border-2 border-sky-500/30 border-t-sky-400 animate-spin [animation-duration:2.5s]" />
-              <div className="absolute inset-2 rounded-full border-2 border-rose-500/30 border-b-rose-400 animate-spin [animation-duration:1.8s] [animation-direction:reverse]" />
-              <div className="w-14 h-14 rounded-full bg-gradient-to-tr from-rose-500/25 to-sky-500/25 border border-white/25 flex items-center justify-center shadow-[0_0_25px_rgba(225,29,72,0.5)] backdrop-blur-md">
-                <ShieldCheck className="w-7 h-7 text-rose-400 animate-pulse" />
-              </div>
-            </div>
-
-            {/* ZENOX Brand Logo */}
-            <img
-              src="/zenox-logo.png"
-              alt="ZENOX"
-              className="h-8 w-auto object-contain filter drop-shadow-[0_0_16px_rgba(56,189,248,0.5)] mb-3"
-            />
-
-            {/* Stage Indicator & Progress */}
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.05] border border-white/10 text-[11px] font-mono text-zinc-300 mb-3 shadow-sm">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-              <span>BƯỚC {processStep}/3</span>
-              <span className="text-zinc-600">·</span>
-              <span className="font-bold text-white tabular-nums">{processPercent}%</span>
-            </div>
-
-            {/* Dynamic Status Text */}
-            <p className="text-xs sm:text-sm font-medium text-zinc-200 mb-5 min-h-[22px] font-mono animate-pulse">
-              {processStatus}
-            </p>
-
-            {/* High-Tech Animated Progress Bar */}
-            <div className="w-full max-w-xs h-2 rounded-full bg-white/10 border border-white/10 overflow-hidden p-0.5 shadow-inner">
-              <div
-                className="h-full rounded-full bg-gradient-to-r from-rose-500 via-sky-400 to-emerald-400 transition-all duration-500 shadow-[0_0_12px_rgba(56,189,248,0.8)]"
-                style={{ width: `${processPercent}%` }}
-              />
-            </div>
-
-            <div className="mt-6 text-[10px] text-zinc-300 font-mono flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse" />
-              <span>Xác thực bảo mật SHA-256 · Thiết lập Workspace riêng</span>
-            </div>
-          </div>
-        ) : isAskingBiometrics && pendingUser ? (
+        {isAskingBiometrics && pendingUser ? (
           /* ========================================================= */
           /* VIEW 1: STEP 2 - REAL USER BIOMETRICS ONBOARDING           */
           /* ========================================================= */
@@ -823,39 +755,19 @@ export const LoginModal: React.FC<LoginModalProps> = ({
           /* VIEW 2: STANDARD LOGIN & REGISTER FORMS                   */
           /* ========================================================= */
           <>
-            <div className="flex flex-col items-center text-center mb-4 w-full">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-rose-500/10 border border-rose-500/25 text-rose-300 text-[10px] font-mono tracking-widest uppercase mb-2 shadow-[0_0_15px_rgba(225,29,72,0.15)]">
-                <ShieldCheck className="w-3.5 h-3.5 text-rose-400" />
-                <span>ZENOX SECURE VAULT</span>
-              </div>
-
-              <div className="my-1.5 flex justify-center items-center">
-                <img
-                  src="/zenox-logo.png"
-                  alt="ZENOX"
-                  className="h-9 sm:h-10 w-auto object-contain filter drop-shadow-[0_0_20px_rgba(225,29,72,0.4)]"
-                />
-              </div>
-
-              <p className="text-xs text-zinc-400 mt-1">
-                {mode === 'login'
-                  ? lang === 'vi'
-                    ? 'Đăng nhập để vào không gian cá nhân của bạn'
-                    : 'Sign in to access your personal workspace'
-                  : mode === 'register'
-                    ? lang === 'vi'
-                      ? 'Tạo tài khoản cá nhân mới trên ZENOX'
-                      : 'Create your personal ZENOX account'
-                    : lang === 'vi'
-                      ? 'Khôi phục mật khẩu để lấy lại tài khoản và dữ liệu của bạn'
-                      : 'Recover your password and get back into your account'}
+            {isAnySubmitting && (
+              <p role="status" className="mb-3 text-sm text-zinc-300">
+                {isSubmittingGoogle
+                  ? lang === 'vi' ? 'Đang kết nối với Google…' : 'Connecting to Google…'
+                  : lang === 'vi' ? 'Đang xử lý yêu cầu…' : 'Working on your request…'}
               </p>
-            </div>
+            )}
 
             {errorMessage && (
               <div
                 ref={errorBannerRef}
                 role="alert"
+                tabIndex={-1}
                 className="w-full mb-4 p-3.5 rounded-2xl bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs flex flex-col gap-2.5 animate-in fade-in duration-200 shadow-lg shadow-rose-950/30"
               >
                 <div className="flex items-start gap-2.5">
@@ -1004,13 +916,18 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex rounded-2xl bg-white/[0.04] p-1 border border-white/10 w-full">
+                  <div className="flex rounded-2xl bg-white/[0.04] p-1 border border-white/10 w-full" role="group" aria-label={lang === 'vi' ? 'Chọn thao tác tài khoản' : 'Account action'}>
                     <button
                       type="button"
                       onClick={() => {
+                        setLoginEmail((email) => email || regEmail);
+                        setRegPassword('');
+                        setRegConfirmPassword('');
                         setMode('login');
                         setErrorMessage(null);
                       }}
+                      aria-pressed={mode === 'login'}
+                      disabled={isAnySubmitting}
                       className={`flex-1 py-2 text-xs font-medium rounded-xl transition-all cursor-pointer ${
                         mode === 'login'
                           ? 'bg-white/10 text-white shadow-sm font-semibold'
@@ -1022,9 +939,13 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                     <button
                       type="button"
                       onClick={() => {
+                        setRegEmail((email) => email || loginEmail);
+                        setLoginPassword('');
                         setMode('register');
                         setErrorMessage(null);
                       }}
+                      aria-pressed={mode === 'register'}
+                      disabled={isAnySubmitting}
                       className={`flex-1 py-2 text-xs font-medium rounded-xl transition-all cursor-pointer ${
                         mode === 'register'
                           ? 'bg-white/10 text-white shadow-sm font-semibold'
@@ -1049,7 +970,9 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                       autoCapitalize="none"
                       autoCorrect="off"
                       spellCheck={false}
-                      autoComplete="email"
+                      name="username"
+                      autoComplete="username"
+                      aria-label="Email"
                       value={loginEmail}
                       onChange={(e) => setLoginEmail(e.target.value)}
                       placeholder={lang === 'vi' ? 'Email tài khoản của bạn' : 'Your account email'}
@@ -1067,7 +990,9 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                       autoCapitalize="none"
                       autoCorrect="off"
                       spellCheck={false}
+                      name="password"
                       autoComplete="current-password"
+                      aria-label={lang === 'vi' ? 'Mật khẩu' : 'Password'}
                       value={loginPassword}
                       onChange={(e) => setLoginPassword(e.target.value)}
                       placeholder={lang === 'vi' ? 'Mật khẩu bảo mật' : 'Security password'}
@@ -1096,6 +1021,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                     <button
                       type="button"
                       onClick={handleOpenForgotMode}
+                      disabled={isAnySubmitting}
                       className="text-[11px] text-rose-400 hover:text-rose-300 font-medium cursor-pointer transition-colors"
                     >
                       {lang === 'vi' ? 'Quên mật khẩu?' : 'Forgot password?'}
@@ -1135,6 +1061,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                     <input
                       type="text"
                       required
+                      name="name" autoComplete="name" aria-label={lang === 'vi' ? 'Họ và tên' : 'Full name'}
                       value={regName}
                       onChange={(e) => setRegName(e.target.value)}
                       placeholder={lang === 'vi' ? 'Họ và tên của bạn' : 'Your full name'}
@@ -1153,6 +1080,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                       autoCorrect="off"
                       spellCheck={false}
                       autoComplete="email"
+                      name="email" aria-label="Email"
                       value={regEmail}
                       onChange={(e) => setRegEmail(e.target.value)}
                       placeholder={lang === 'vi' ? 'Email tài khoản mới' : 'New account email'}
@@ -1171,6 +1099,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                       autoCorrect="off"
                       spellCheck={false}
                       autoComplete="new-password"
+                      name="new-password" aria-label={lang === 'vi' ? 'Mật khẩu mới' : 'New password'}
                       value={regPassword}
                       onChange={(e) => setRegPassword(e.target.value)}
                       placeholder={lang === 'vi' ? 'Mật khẩu (tối thiểu 6 ký tự)' : 'Password (min 6 characters)'}
@@ -1211,6 +1140,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                       autoCorrect="off"
                       spellCheck={false}
                       autoComplete="new-password"
+                      name="confirm-password" aria-label={lang === 'vi' ? 'Xác nhận mật khẩu' : 'Confirm password'}
                       value={regConfirmPassword}
                       onChange={(e) => setRegConfirmPassword(e.target.value)}
                       placeholder={lang === 'vi' ? 'Xác nhận lại mật khẩu' : 'Confirm password'}
@@ -1281,7 +1211,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                           autoCorrect="off"
                           spellCheck={false}
                           autoComplete="email"
-                          value={forgotEmail}
+                          name="email" aria-label="Email"
+                      value={forgotEmail}
                           onChange={(e) => setForgotEmail(e.target.value)}
                           placeholder={lang === 'vi' ? 'Nhập email tài khoản cần lấy lại' : 'Account email to recover'}
                           className="w-full pl-10 pr-4 py-3 sm:py-2.5 rounded-xl bg-white/[0.04] border border-white/10 text-white text-base sm:text-xs placeholder:text-zinc-500 focus:outline-none focus:border-rose-500/60 focus:ring-1 focus:ring-rose-500/40 transition-all font-mono"
@@ -1404,7 +1335,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                           autoCorrect="off"
                           spellCheck={false}
                           autoComplete="new-password"
-                          value={forgotNewPassword}
+                          name="new-password" aria-label={lang === 'vi' ? 'Mật khẩu mới' : 'New password'}
+                      value={forgotNewPassword}
                           onChange={(e) => setForgotNewPassword(e.target.value)}
                           placeholder={lang === 'vi' ? 'Mật khẩu mới (tối thiểu 6 ký tự)' : 'New password (min 6 chars)'}
                           className="w-full pl-10 pr-10 py-3 sm:py-2.5 rounded-xl bg-white/[0.04] border border-white/10 text-white text-base sm:text-xs placeholder:text-zinc-500 focus:outline-none focus:border-rose-500/60 focus:ring-1 focus:ring-rose-500/40 transition-all"
@@ -1429,7 +1361,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                           autoCorrect="off"
                           spellCheck={false}
                           autoComplete="new-password"
-                          value={forgotConfirmPassword}
+                          name="confirm-password" aria-label={lang === 'vi' ? 'Xác nhận mật khẩu' : 'Confirm password'}
+                      value={forgotConfirmPassword}
                           onChange={(e) => setForgotConfirmPassword(e.target.value)}
                           placeholder={lang === 'vi' ? 'Xác nhận mật khẩu mới' : 'Confirm new password'}
                           className="w-full pl-10 pr-10 py-3 sm:py-2.5 rounded-xl bg-white/[0.04] border border-white/10 text-white text-base sm:text-xs placeholder:text-zinc-500 focus:outline-none focus:border-rose-500/60 focus:ring-1 focus:ring-rose-500/40 transition-all"
@@ -1518,18 +1451,9 @@ export const LoginModal: React.FC<LoginModalProps> = ({
               )}
             </div>
 
-            <div className="mt-5 pt-3 border-t border-white/[0.08] w-full flex flex-col items-center text-center space-y-1">
-              <div className="text-[11px] font-mono text-zinc-400 font-semibold tracking-wider">
-                Dev By Zenox Development
-              </div>
-              <div className="text-[10px] text-zinc-400 flex items-center gap-1.5 font-mono">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                <span>Mã hóa bảo mật SHA-256</span>
-              </div>
-            </div>
           </>
         )}
       </div>
-    </div>
+    </Surface>
   );
 };
