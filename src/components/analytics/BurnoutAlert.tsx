@@ -1,6 +1,6 @@
 import React from 'react';
 import { OverloadDayItem } from '../../types/multiHub';
-import { AlertTriangle, CheckCircle, ShieldAlert, Sparkles } from 'lucide-react';
+import { CheckCircle, ShieldAlert } from 'lucide-react';
 
 interface BurnoutAlertProps {
   overloadedDays: OverloadDayItem[];
@@ -26,48 +26,38 @@ export const BurnoutAlert: React.FC<BurnoutAlertProps> = ({ overloadedDays, lang
     );
   }
 
+  const vi = lang === 'vi';
   return (
-    <div className="p-4 rounded-xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 shadow-xs">
-      <div className="flex items-start gap-3">
-        <ShieldAlert className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-        <div className="flex-1">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold">
-              {lang === 'vi' ? 'Cảnh báo Nguy cơ Quá tải / Kiệt sức' : 'Workload Overload Warning'}
-            </span>
-            <span className="text-[10px] font-semibold bg-amber-200 dark:bg-amber-800/60 text-amber-900 dark:text-amber-200 px-2 py-0.5 rounded-full">
-              {overloadedDays.length} {lang === 'vi' ? 'ngày dày đặc' : 'heavy days'}
-            </span>
-          </div>
-
-          <p className="text-[11px] text-amber-800 dark:text-amber-300 mt-1 leading-relaxed">
-            {lang === 'vi'
-              ? 'Hệ thống phát hiện một số ngày có thời gian làm việc hoặc họp liên tục vượt mức khuyến nghị. Hãy cân nhắc kéo giãn lịch hoặc chèn thêm khoảng nghỉ 15 phút giữa các ca.'
-              : 'Several days have heavy consecutive schedules exceeding recommended limits. Consider rescheduling or adding 15-minute buffer breaks.'}
-          </p>
-
-          <div className="mt-3 flex flex-col gap-1.5 border-t border-amber-200/60 dark:border-amber-800/60 pt-2">
-            {overloadedDays.map((item) => (
-              <div
-                key={item.date}
-                className="flex items-center justify-between text-xs bg-white/60 dark:bg-gray-800/60 px-2.5 py-1.5 rounded-md"
-              >
-                <div className="flex items-center gap-2">
-                  <span className="font-mono font-bold text-amber-700 dark:text-amber-400">
-                    {item.date}
-                  </span>
-                  <span className="text-gray-600 dark:text-gray-300 text-[11px] truncate">
-                    {item.reason}
-                  </span>
-                </div>
-                <span className="font-bold text-amber-800 dark:text-amber-300 shrink-0">
-                  {item.totalHours}h
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-    </div>
+    <section className="min-w-0 rounded-xl border border-amber-200 bg-amber-50/90 p-4 text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+      <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <h3 className="flex min-w-0 items-start gap-2 text-sm font-bold">
+          <ShieldAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          <span>{vi ? 'Cảnh báo lịch quá tải' : 'Workload overload warning'}</span>
+        </h3>
+        <span className="rounded-full bg-amber-200 px-2 py-0.5 text-xs font-semibold dark:bg-amber-800/60">
+          {overloadedDays.length} {vi ? 'ngày quá tải' : overloadedDays.length === 1 ? 'heavy day' : 'heavy days'}
+        </span>
+      </header>
+      <p className="mt-2 text-xs leading-relaxed text-amber-800 dark:text-amber-300">
+        {vi
+          ? 'Tổng thời gian đã xếp lịch trong các ngày dưới đây vượt mức khuyến nghị. Bạn có thể dời bớt công việc hoặc chèn khoảng nghỉ giữa các buổi.'
+          : 'The total scheduled time on these days exceeds the recommended limit. Consider rescheduling or leaving breaks between sessions.'}
+      </p>
+      <ul className="mt-3 space-y-1.5 border-t border-amber-200/60 pt-2 dark:border-amber-800/60">
+        {overloadedDays.map(({ date, reason, totalHours }) => (
+          <li key={date} className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-2 gap-y-1 rounded-md bg-white/65 px-2.5 py-2 text-xs dark:bg-gray-800/60">
+            <time dateTime={date} className="whitespace-nowrap font-semibold tabular-nums text-amber-700 dark:text-amber-400">
+              {date}
+            </time>
+            <strong className="whitespace-nowrap text-right tabular-nums text-amber-800 dark:text-amber-300">
+              {totalHours.toLocaleString(vi ? 'vi-VN' : 'en-US')} {vi ? 'giờ' : 'h'}
+            </strong>
+            <p className="col-span-2 min-w-0 [overflow-wrap:anywhere] leading-relaxed text-gray-700 dark:text-gray-300">
+              {reason}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 };
