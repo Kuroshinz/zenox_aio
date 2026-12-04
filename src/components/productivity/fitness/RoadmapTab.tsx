@@ -79,6 +79,8 @@ import { CtgWeeklyAdvisor } from './CtgWeeklyAdvisor';
 import { CtgCalendarSyncModal } from './CtgCalendarSyncModal';
 import { CtgCheckinExportModal } from './CtgCheckinExportModal';
 import { CtgRoadmapPreview } from './CtgRoadmapPreview';
+import { RoadmapCheckinCards } from './RoadmapCheckinCards';
+import { buildRoadmapCheckin } from '../../../utils/roadmapCheckin';
 import { CalendarEvent } from '../../../types/calendar';
 import { PlannedSession } from '../../../types/productivity';
 
@@ -252,11 +254,11 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
 
   // Derived progress and countdown metrics for active phase
   const isBulkPhase = activePhase?.phaseType === 'bulk';
-  const startW = activePhase?.startWeightKg || currentWeight;
-  const targetW = activePhase?.targetWeightKg || currentWeight;
-  const deltaTarget = Math.abs(targetW - startW);
-  const deltaCurrent = Math.abs(currentWeight - startW);
-  const weightProgress = deltaTarget > 0 ? Math.min(100, Math.max(0, Math.round((deltaCurrent / deltaTarget) * 100))) : 100;
+  const checkinDate = formatDateString(new Date());
+  const checkin = useMemo(
+    () => activePhase ? buildRoadmapCheckin(activePhase, bodyPoints, checkinDate) : null,
+    [activePhase, bodyPoints, checkinDate],
+  );
 
   const daysRemaining = useMemo(() => {
     if (!activePhase?.endDate) return 0;
@@ -932,66 +934,12 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
                 <>
                   {/* 3 Cột chỉ số trực quan */}
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-                    {/* Cột 1: Cân Nặng Thực Tế & Tiến Độ */}
-                    <div className="p-4 rounded-2xl bg-white/5 border border-white/5 space-y-2.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-white/40 uppercase font-bold text-[10px]">Cân Nặng Thực Tế</span>
-                        <span className="font-bold font-mono text-rose-400">
-                          {weightProgress}% mục tiêu
-                        </span>
-                      </div>
-                      <div className="flex items-baseline gap-1.5">
-                        <span className="text-3xl font-black text-white font-mono">{currentWeight}</span>
-                        <span className="text-xs text-white/40">/ {activePhase.targetWeightKg} kg</span>
-                        <span
-                          className={`text-xs font-bold font-mono ml-auto ${
-                            isBulkPhase
-                              ? currentWeight >= targetW
-                                ? 'text-emerald-400'
-                                : 'text-rose-400'
-                              : currentWeight <= targetW
-                                ? 'text-emerald-400'
-                                : 'text-amber-400'
-                          }`}
-                        >
-                          {isBulkPhase
-                            ? currentWeight >= targetW
-                              ? '✓ Đạt đích'
-                              : `Cần +${Math.round((targetW - currentWeight) * 10) / 10} kg`
-                            : currentWeight <= targetW
-                              ? '✓ Đạt đích'
-                              : `Cần -${Math.round((currentWeight - targetW) * 10) / 10} kg`}
-                        </span>
-                      </div>
-                      <div className="w-full h-2 bg-white/10 rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-linear-to-r from-rose-500 to-red-500 rounded-full transition-all duration-500"
-                          style={{ width: `${weightProgress}%` }}
-                        />
-                      </div>
-                      <div className="text-[10px] text-white/40 flex justify-between font-mono">
-                        <span>Bắt đầu: {activePhase.startWeightKg}kg</span>
-                        <span>Đích phase: {activePhase.targetWeightKg}kg</span>
-                      </div>
-                    </div>
-
-                    {/* Cột 2: Mỡ & Khối Nạc */}
-                    <div className="p-4 rounded-2xl bg-white/5 border border-white/5 space-y-2.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-white/40 uppercase font-bold text-[10px]">Mỡ &amp; Khối Nạc (LBM)</span>
-                        <span className="font-mono text-xs text-orange-400 font-bold">{currentBf}% mỡ</span>
-                      </div>
-                      <div className="flex items-baseline gap-2">
-                        <span className="text-3xl font-black text-indigo-300 font-mono">{currentLbm}</span>
-                        <span className="text-xs text-white/40">kg LBM</span>
-                        <span className="text-xs font-mono font-bold text-emerald-400 ml-auto">FFMI {currentFfmi}</span>
-                      </div>
-                      <div className="text-[11px] text-white/60 pt-1.5 border-t border-white/5 flex justify-between font-mono">
-                        <span>Đích mỡ: <strong className="text-orange-300">{activePhase.targetBodyFatPct}%</strong></span>
-                        <span>Đích nạc: <strong className="text-indigo-300">{activePhase.targetLbmKg}kg</strong></span>
-                        <span>FFMI: <strong className="text-emerald-300">{activePhase.targetFfmi}</strong></span>
-                      </div>
-                    </div>
+                    <RoadmapCheckinCards
+                      phase={activePhase}
+                      checkin={checkin}
+                      heightM={curHeightM}
+                      onOpenMeasurements={onNavigateTab ? () => onNavigateTab('inbody') : undefined}
+                    />
 
                     {/* Cột 3: Dinh Dưỡng Giai Đoạn */}
                     <div className="p-4 rounded-2xl bg-white/5 border border-white/5 space-y-2.5">
