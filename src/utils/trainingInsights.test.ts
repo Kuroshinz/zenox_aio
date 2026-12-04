@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { SetLog, WorkoutSession } from '../types/productivity';
+import { buildTrainingInsights, filterTrainingHistory } from './trainingInsights';
+
+const set = (weightKg: number, reps = 8, setType?: SetLog['setType']): SetLog =>
+  ({ id: 'set', exerciseId: 'bench-press', setIndex: 0, weightKg, reps, setType, rir: 0 });
+const workout = (id: string, date: string, sets: SetLog[], sessionId = 'upper'): WorkoutSession =>
+  ({ id, date, sets, sessionId, title: 'Upper body', startedAt: 0 });
+
+test('progress excludes attendance, warmups and invalid sets, retaining zero load and zero RIR', () => {
+  const sessions = [
+    workout('old', '2026-10-20', [set(25)]),
+    workout('bodyweight', '2026-11-12', [set(0, 10)]),
+    workout('last', '2026-12-04', [set(40), set(200, 4, 'warmup'), set(98, 0)]),
+    workout('warmup', '2026-11-28', [set(110, 4, 'warmup')]),
+    workout('attended', '2026-11-13', []),
+    { ...workout('legacy', '2026-11-20', [set(90)]), note: 'Hoàn thành theo giáo án thể hình cá nhân.' },
+  ];
+  const result = buildTrainingInsights(sessions, 'bench-press', 4, '2026-12-04', 'load');
+  assert.deepEqual(result.rows.map(({ session, value }) => [session.id, value]), [['last', 40], ['warmup', null], ['bodyweight', 0]]);
+  assert.equal(result.delta, 40);
+  assert.equal(result.rows[0].sets[0].rir, 0);
+  assert.equal(buildTrainingInsights(sessions, 'bench-press', 8, '2026-12-04', 'load').rows.length, 4);
+  assert.equal(buildTrainingInsights(sessions, 'bench-press', 4, '2026-12-04', 'estimate').delta, null);
+});
+
+test('month, exercise and stable routine identity combine, and volume sums within a week', () => {
+  const first = workout('a', '2026-12-03', [set(20)]);
+  const second = workout('b', '2026-12-04', [set(30)], 'other');
+  const old = workout('c', '2026-11-30', [set(10)]);
+  assert.deepEqual(filterTrainingHistory([first, second, old], { month: '2026-12', routine: 'id:upper', exerciseId: 'bench-press' }).map(({ id }) => id), ['a']);
+  const volume = buildTrainingInsights([first, second], 'bench-press', 4, '2026-12-04', 'volume');
+  assert.equal(volume.buckets.at(-1)?.value, 400);
+  assert.deepEqual(volume.buckets.slice(0, -1).map(({ value }) => value), [null, null, null]);
+});

@@ -31,7 +31,9 @@ import { addDays, exerciseById, shortDate, startOfWeek, todayString } from '../.
 import { minutesToHHmm, timeToMinutes } from '../../../utils/calendarUtils';
 import {
   WORKOUT_WEEKDAYS as DAYS_OF_WEEK,
+  isLegacyQuickWorkoutLog,
   isPlannedWorkoutCompleted,
+  isValidWorkoutSet,
   plannedWorkoutDates,
 } from '../../../utils/workoutTracking';
 
@@ -123,9 +125,11 @@ export const TrackedScheduleMatrix: React.FC<TrackedScheduleMatrixProps> = ({
     let totalSets = 0;
     let totalPrs = 0;
     for (const w of thisWeekWorkouts) {
+      if (isLegacyQuickWorkoutLog(w)) continue;
       for (const s of w.sets) {
+        if (s.setType === 'warmup' || !isValidWorkoutSet(s)) continue;
         totalSets += 1;
-        totalVolumeKg += (s.weightKg || 0) * (s.reps || 0);
+        totalVolumeKg += s.weightKg * s.reps;
         if (s.isPr) totalPrs += 1;
       }
     }

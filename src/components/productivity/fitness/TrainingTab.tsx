@@ -73,15 +73,15 @@ import {
   weeklyVolume,
   addDays,
   startOfWeek,
-  getExerciseHistoryDrilldown,
-  findSessionDetailGaps,
 } from '../../../utils/fitnessMetrics';
+import { filterTrainingHistory } from '../../../utils/trainingInsights';
 import { notifySuccess, notifyInfo } from '../../../utils/notify';
 import { formatDateString, resolveNonConflictingSlot } from '../../../utils/calendarUtils';
 import { BarChart, ProgressBar } from '../../charts/SimpleCharts';
 import { TrackedScheduleMatrix, dayOfWeekToIndex } from './TrackedScheduleMatrix';
 import { CtgDeloadAdvisor } from './CtgDeloadAdvisor';
 import { LiveWorkoutSessionView } from './LiveWorkoutSessionView';
+import { ExerciseProgressDialog } from './ExerciseProgressDialog';
 import { CtgCalendarSyncModal } from './CtgCalendarSyncModal';
 import { SmartWorkoutImportModal } from './SmartWorkoutImportModal';
 import { CalendarEvent } from '../../../types/calendar';
@@ -90,6 +90,7 @@ import { accountStorage, getActiveUserUid } from '../../../services/accountStora
 import { usePersistentState } from '../../../hooks/usePersistentState';
 import {
   collectCompletedWorkoutSets,
+  isLegacyQuickWorkoutLog,
   isValidWorkoutSet,
   isPlannedWorkoutCompleted,
   moveWorkoutWeekDate,
@@ -222,6 +223,9 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
   // Workout Days Calendar & Manual Logger State
   const [calendarMonth, setCalendarMonth] = useState(() => todayString().slice(0, 7)); // YYYY-MM
   const [selectedDayFilter, setSelectedDayFilter] = useState<string | null>(null);
+  const [historyMonth, setHistoryMonth] = useState('');
+  const [historyExercise, setHistoryExercise] = useState('');
+  const [historyRoutine, setHistoryRoutine] = useState('');
   const [showLogPastWorkoutModal, setShowLogPastWorkoutModal] = useState(false);
   const [pastDate, setPastDate] = useState(() => todayString());
   const [pastTitle, setPastTitle] = useState('Buổi tập thể hình');
@@ -395,6 +399,26 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
   // Combined Exercises & Lookup
   const allExercises = useMemo(() => [...EXERCISES, ...customExercises], [customExercises]);
   const getExercise = useCallback((id: string) => exerciseById(id, customExercises), [customExercises]);
+  const historyOptions = useMemo(() => {
+    const exercises = new Map<string, string>();
+    const routines = new Map<string, string>();
+    for (const session of filterTrainingHistory(workoutSessions, {})) {
+      const routineKey = session.sessionId ? `id:${session.sessionId}` : `title:${session.title}`;
+      if (!routines.has(routineKey)) routines.set(routineKey, session.title);
+      if (isLegacyQuickWorkoutLog(session)) continue;
+      for (const set of session.sets) {
+        if (isValidWorkoutSet(set) && !exercises.has(set.exerciseId)) {
+          exercises.set(set.exerciseId, getExercise(set.exerciseId)?.name ?? set.exerciseId);
+        }
+      }
+    }
+    const sorted = (options: Map<string, string>) => [...options].sort((a, b) => a[1].localeCompare(b[1], 'vi'));
+    return { exercises: sorted(exercises), routines: sorted(routines) };
+  }, [getExercise, workoutSessions]);
+  const visibleHistory = useMemo(() => filterTrainingHistory(workoutSessions, {
+    day: selectedDayFilter, month: historyMonth, exerciseId: historyExercise, routine: historyRoutine,
+  }), [workoutSessions, selectedDayFilter, historyMonth, historyExercise, historyRoutine]);
+  const hasHistoryFilter = Boolean(selectedDayFilter || historyMonth || historyExercise || historyRoutine);
 
   // Custom Exercise Modal state
   const [showAddExerciseModal, setShowAddExerciseModal] = useState(false);
@@ -1021,25 +1045,29 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
     };
   }, [activeSession]);
 
-  const sessionGapIds = useMemo(() => findSessionDetailGaps(workoutSessions), [workoutSessions]);
+
+  const measuredWorkouts = useMemo(() => workoutSessions
+    .filter((session) => !isLegacyQuickWorkoutLog(session))
+    .map((session) => ({ ...session, sets: session.sets.filter((set) => set.setType !== 'warmup' && isValidWorkoutSet(set)) })),
+  [workoutSessions]);
 
   const volumeData = useMemo(() => {
-    const raw = weeklyVolume(workoutSessions, 4, todayString());
+    const raw = weeklyVolume(measuredWorkouts, 4, todayString());
     return raw.map((r, i) => ({
       label: `T${i + 1} (${r.weekStart.slice(5)})`,
       value: r.volume,
       color: i === raw.length - 1 ? '#2563EB' : '#2f86e8',
     }));
-  }, [workoutSessions]);
+  }, [measuredWorkouts]);
 
   const muscleSets = useMemo(() => {
-    return setsByMuscle(workoutSessions, allExercises);
-  }, [workoutSessions, allExercises]);
+    return setsByMuscle(measuredWorkouts, allExercises);
+  }, [measuredWorkouts, allExercises]);
 
   // CTG & Renaissance Periodization Muscle Volume Landmarks
   const muscleVolumeLandmarks = useMemo(() => {
-    return calculateMuscleVolumeLandmarks(workoutSessions, 7);
-  }, [workoutSessions]);
+    return calculateMuscleVolumeLandmarks(measuredWorkouts, 7);
+  }, [measuredWorkouts]);
 
   const monthCalendarData = useMemo(() => {
     const [yStr, mStr] = calendarMonth.split('-');
@@ -1361,55 +1389,80 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
       MUSCLE_LABEL[e.muscle]?.toLowerCase().includes(exerciseSearch.toLowerCase())
   );
 
+  const exerciseProgressDialog = inspectingExerciseId && (
+    <ExerciseProgressDialog
+      key={inspectingExerciseId}
+      exerciseId={inspectingExerciseId}
+      exerciseName={getExercise(inspectingExerciseId)?.name ?? inspectingExerciseId}
+      sessions={workoutSessions}
+      cue={exerciseCues[inspectingExerciseId] ?? ''}
+      onCueChange={(value) => {
+        setExerciseCues((previous) => {
+          const next = { ...previous, [inspectingExerciseId]: value };
+          try {
+            accountStorage.setItem('gcal_prod_exercise_cues', JSON.stringify(next));
+          } catch {
+            // Keep the cue available in the current session if storage is full.
+          }
+          return next;
+        });
+      }}
+      onClose={() => setInspectingExerciseId(null)}
+    />
+  );
+
   // Live Workout Workstation Full View (ZENOX dedicated workstation view)
   if (activeSession && !isSessionMinimized) {
     return (
-      <LiveWorkoutSessionView
-        activeSession={activeSession}
-        activeMesoWeek={activeMesoWeek}
-        elapsedSeconds={elapsedSeconds}
-        restSecondsLeft={restSecondsLeft}
-        prs={prs}
-        workoutSessions={workoutSessions}
-        onUpdateSet={handleUpdateSet}
-        onToggleSet={handleToggleSet}
-        onCycleSetType={handleCycleSetType}
-        onUpdateRir={handleUpdateRir}
-        onCopyPrevSet={handleCopyPrevSet}
-        onApplyPreviousWorkoutSet={handleApplyPreviousWorkoutSet}
-        onApplyQuickScale={handleApplyQuickScale}
-        onAddSet={handleAddSetToExercise}
-        onRemoveSet={handleRemoveSetFromExercise}
-        onAddExercise={handleAddExerciseToActiveSession}
-        onSwapExercise={handleSwapExerciseInActiveSession}
-        onMoveExercise={handleMoveExerciseInActiveSession}
-        onInspectExercise={(id) => setInspectingExerciseId(id)}
-        onFinishSession={handleFinishActiveSession}
-        onCancelSession={() => {
-          setActiveSession(null);
-          stopRestTimer();
-          setIsSessionMinimized(false);
-        }}
-        onMinimize={() => setIsSessionMinimized(true)}
-        onOpenPlateCalculator={(w) => {
-          setPlateTargetTotal(String(w));
-          setCalcTab('plates');
-          setShowCalculatorModal(true);
-        }}
-        onAdjustRestTimer={(delta) => {
-          const remaining = currentRest ? Math.ceil((currentRest.endsAt - Date.now()) / 1000) : 0;
-          const next = Math.max(0, remaining) + delta;
-          if (next > 0) startRestTimer(next, currentRest?.setKey);
-          else stopRestTimer();
-        }}
-        onSkipRestTimer={stopRestTimer}
-        onStartRestPreset={(seconds) => {
-          setRestPreset(seconds);
-          startRestTimer(seconds, currentRest?.setKey);
-        }}
-        customExercises={customExercises}
-        lang={lang}
-      />
+      <>
+        <LiveWorkoutSessionView
+          activeSession={activeSession}
+          activeMesoWeek={activeMesoWeek}
+          elapsedSeconds={elapsedSeconds}
+          restSecondsLeft={restSecondsLeft}
+          prs={prs}
+          workoutSessions={workoutSessions}
+          onUpdateSet={handleUpdateSet}
+          onToggleSet={handleToggleSet}
+          onCycleSetType={handleCycleSetType}
+          onUpdateRir={handleUpdateRir}
+          onCopyPrevSet={handleCopyPrevSet}
+          onApplyPreviousWorkoutSet={handleApplyPreviousWorkoutSet}
+          onApplyQuickScale={handleApplyQuickScale}
+          onAddSet={handleAddSetToExercise}
+          onRemoveSet={handleRemoveSetFromExercise}
+          onAddExercise={handleAddExerciseToActiveSession}
+          onSwapExercise={handleSwapExerciseInActiveSession}
+          onMoveExercise={handleMoveExerciseInActiveSession}
+          onInspectExercise={(id) => setInspectingExerciseId(id)}
+          onFinishSession={handleFinishActiveSession}
+          onCancelSession={() => {
+            setActiveSession(null);
+            stopRestTimer();
+            setIsSessionMinimized(false);
+          }}
+          onMinimize={() => setIsSessionMinimized(true)}
+          onOpenPlateCalculator={(w) => {
+            setPlateTargetTotal(String(w));
+            setCalcTab('plates');
+            setShowCalculatorModal(true);
+          }}
+          onAdjustRestTimer={(delta) => {
+            const remaining = currentRest ? Math.ceil((currentRest.endsAt - Date.now()) / 1000) : 0;
+            const next = Math.max(0, remaining) + delta;
+            if (next > 0) startRestTimer(next, currentRest?.setKey);
+            else stopRestTimer();
+          }}
+          onSkipRestTimer={stopRestTimer}
+          onStartRestPreset={(seconds) => {
+            setRestPreset(seconds);
+            startRestTimer(seconds, currentRest?.setKey);
+          }}
+          customExercises={customExercises}
+          lang={lang}
+        />
+        {exerciseProgressDialog}
+      </>
     );
   }
 
@@ -2182,7 +2235,10 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
             return (
               <div
                 key={day.dateStr}
-                onClick={() => setSelectedDayFilter(isSelected ? null : day.dateStr)}
+                onClick={() => {
+                  if (!isSelected && historyMonth && !day.dateStr.startsWith(historyMonth)) setHistoryMonth('');
+                  setSelectedDayFilter(isSelected ? null : day.dateStr);
+                }}
                 className={`h-14 p-1 rounded-xl border flex flex-col justify-between transition-all cursor-pointer ${
                   isSelected
                     ? 'border-blue-500 ring-2 ring-blue-500/30 bg-blue-50/50 dark:bg-blue-950/40'
@@ -2245,7 +2301,7 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
           <div className="flex items-center gap-2">
             <History className="w-4 h-4 text-orange-500" />
             <h3 className="text-xs font-bold text-gray-900 dark:text-gray-100 uppercase tracking-wider">
-              Lịch Sử Buổi Tập Kháng Lực ({selectedDayFilter ? workoutSessions.filter(s => s.date === selectedDayFilter).length : workoutSessions.length})
+              Lịch Sử Buổi Tập Kháng Lực ({visibleHistory.length})
             </h3>
           </div>
           <span className="text-[10px] text-gray-400">
@@ -2253,30 +2309,71 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
           </span>
         </div>
 
-        {(selectedDayFilter ? workoutSessions.filter(s => s.date === selectedDayFilter) : workoutSessions).length === 0 ? (
+        <div className="mb-3 grid gap-2 sm:grid-cols-3">
+          <label className="min-w-0 text-xs font-semibold">
+            Tháng tập
+            <input type="month" value={historyMonth} onChange={(event) => {
+              const month = event.target.value;
+              if (month && selectedDayFilter && !selectedDayFilter.startsWith(month)) setSelectedDayFilter(null);
+              setHistoryMonth(month);
+            }} className="mt-1 block min-h-10 w-full rounded-lg border border-slate-200 bg-white px-2 dark:border-white/10 dark:bg-gray-800" />
+          </label>
+          <label className="min-w-0 text-xs font-semibold">
+            Lọc theo bài tập
+            <select value={historyExercise} onChange={(event) => setHistoryExercise(event.target.value)}
+              className="mt-1 block min-h-10 w-full rounded-lg border border-slate-200 bg-white px-2 dark:border-white/10 dark:bg-gray-800">
+              <option value="">Tất cả bài tập</option>
+              {historyOptions.exercises.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+            </select>
+          </label>
+          <label className="min-w-0 text-xs font-semibold">
+            Lọc theo giáo án
+            <select value={historyRoutine} onChange={(event) => setHistoryRoutine(event.target.value)}
+              className="mt-1 block min-h-10 w-full rounded-lg border border-slate-200 bg-white px-2 dark:border-white/10 dark:bg-gray-800">
+              <option value="">Tất cả giáo án</option>
+              {historyOptions.routines.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+            </select>
+          </label>
+        </div>
+        {hasHistoryFilter && (
+          <div className="mb-3 flex flex-wrap gap-2">
+            <button type="button" className="min-h-9 rounded-lg bg-slate-100 px-3 text-xs font-semibold dark:bg-white/10" onClick={() => {
+              setSelectedDayFilter(null);
+              setHistoryMonth('');
+              setHistoryExercise('');
+              setHistoryRoutine('');
+            }}>Xóa bộ lọc</button>
+            {historyExercise && <button type="button" className="min-h-9 rounded-lg bg-indigo-600 px-3 text-xs font-semibold text-white"
+              onClick={() => setInspectingExerciseId(historyExercise)}>Xem tiến bộ bài này</button>}
+          </div>
+        )}
+        {visibleHistory.length === 0 ? (
           <div className="text-center py-6 text-gray-400 border border-dashed border-slate-200 dark:border-white/[0.08] rounded-xl">
             <Dumbbell className="w-8 h-8 mx-auto mb-2 opacity-30 text-orange-500" />
-            <p className="text-xs">Chưa có buổi tập kháng lực nào{selectedDayFilter ? ` vào ngày ${selectedDayFilter}` : ''}.</p>
-            <p className="text-[11px] text-gray-400 mt-1">
+            <p className="text-xs">{hasHistoryFilter ? 'Không có buổi tập khớp bộ lọc.' : 'Chưa có buổi tập kháng lực nào.'}</p>
+            {!hasHistoryFilter && <p className="text-[11px] text-gray-400 mt-1">
               Hãy nhấn "Ghi ngày tập" hoặc "Bắt Đầu Tập Ngay" ở một giáo án bên trên để trải nghiệm tracking!
-            </p>
+            </p>}
           </div>
         ) : (
           <div className="space-y-3">
-            {(selectedDayFilter ? workoutSessions.filter(s => s.date === selectedDayFilter) : workoutSessions).map((session) => {
+            {visibleHistory.map((session) => {
               const isExpanded = expandedWorkoutId === session.id;
-              const totalSetsCount = session.sets.length;
-              const sessionVolume = session.sets.reduce((sum, s) => sum + s.weightKg * s.reps, 0);
-              const estKcal = gymCalories(session.sets, userWeightKg);
+              const attendanceOnly = isLegacyQuickWorkoutLog(session) || session.sets.length === 0;
+              const recordedSets = attendanceOnly ? [] : session.sets.filter(isValidWorkoutSet);
+              const workingSets = recordedSets.filter((set) => set.setType !== 'warmup');
+              const totalSetsCount = recordedSets.length;
+              const sessionVolume = workingSets.reduce((sum, s) => sum + s.weightKg * s.reps, 0);
+              const estKcal = gymCalories(recordedSets, userWeightKg);
               const durationMin =
                 session.finishedAt && session.startedAt
                   ? Math.round((session.finishedAt - session.startedAt) / 60000)
                   : 45;
-              const hasDetailGap = sessionGapIds.has(session.id);
+              const hasDetailGap = recordedSets.length < session.sets.length;
 
               // Group sets by exercise
               const setsByEx: Record<string, typeof session.sets> = {};
-              session.sets.forEach((st) => {
+              recordedSets.forEach((st) => {
                 if (!setsByEx[st.exerciseId]) setsByEx[st.exerciseId] = [];
                 setsByEx[st.exerciseId].push(st);
               });
@@ -2301,10 +2398,12 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
                             ⏱ {durationMin} phút
                           </span>
                         )}
-                        {hasDetailGap && (
+                        {attendanceOnly ? (
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold dark:bg-white/10">Chỉ ghi ngày tập</span>
+                        ) : hasDetailGap && (
                           <span
                             className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300 border border-amber-300/60 dark:border-amber-800/60"
-                            title="Buổi tập chưa có đủ chi tiết hiệp hoặc tải trọng (>0 kg)"
+                            title="Một số hiệp thiếu số lần tập hoặc có mức tạ không hợp lệ"
                           >
                             <AlertCircle className="w-3 h-3" /> Thiếu chi tiết hiệp
                           </span>
@@ -2318,9 +2417,9 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
                     </div>
 
                     <div className="flex items-center gap-3">
-                      <div className="flex items-center gap-2 text-right">
+                      {totalSetsCount > 0 && <div className="flex items-center gap-2 text-right">
                         <div className="px-2 py-1 rounded-lg bg-orange-50 dark:bg-orange-950/30 border border-orange-200 dark:border-orange-900/40">
-                          <div className="text-[9px] uppercase font-bold text-orange-600 dark:text-orange-400">Tải trọng</div>
+                          <div className="text-[9px] uppercase font-bold text-orange-600 dark:text-orange-400">Tải hiệp chính</div>
                           <div className="text-xs font-bold text-gray-800 dark:text-gray-100 font-mono">
                             {sessionVolume.toLocaleString()} kg
                           </div>
@@ -2337,10 +2436,10 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
                             {estKcal} kcal
                           </div>
                         </div>
-                      </div>
+                      </div>}
 
                       <div className="flex items-center gap-1">
-                        <button
+                        {totalSetsCount > 0 && <button
                           type="button"
                           onClick={() => setExpandedWorkoutId(isExpanded ? null : session.id)}
                           className="p-1.5 rounded-lg border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer flex items-center gap-1 text-xs"
@@ -2350,7 +2449,7 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
                             {isExpanded ? 'Thu gọn' : 'Chi tiết'}
                           </span>
                           {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                        </button>
+                        </button>}
                         <button
                           type="button"
                           onClick={() => {
@@ -2368,7 +2467,7 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
                   </div>
 
                   {/* Expanded Accordion: List of Sets by Exercise */}
-                  {isExpanded && (
+                  {isExpanded && totalSetsCount > 0 && (
                     <div className="border-t border-slate-200 dark:border-white/[0.08] p-3.5 bg-white dark:bg-gray-900/70 space-y-3 animate-fadeIn">
                       <div className="text-[11px] font-bold uppercase text-gray-400 tracking-wider">
                         Danh sách bài tập và thông số các hiệp:
@@ -2392,9 +2491,10 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
                                   </span>
                                   <span>{ex ? ex.name : exId}</span>
                                 </div>
-                                <span className="text-[10px] text-gray-400">
-                                  {setList.length} hiệp
-                                </span>
+                                <button type="button" onClick={() => setInspectingExerciseId(exId)}
+                                  className="min-h-8 shrink-0 rounded-md px-2 text-xs font-semibold text-indigo-600 hover:bg-indigo-50 dark:text-indigo-300 dark:hover:bg-indigo-950">
+                                  Xem tiến bộ
+                                </button>
                               </div>
 
                               <div className="space-y-1">
@@ -3506,147 +3606,7 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
         lang={lang}
       />
 
-      {/* Exercise Drilldown & E1RM History Modal */}
-      {inspectingExerciseId && (() => {
-        const drilldown = getExerciseHistoryDrilldown(inspectingExerciseId, workoutSessions, customExercises);
-        const exInfo = getExercise(inspectingExerciseId);
-        const currentCue = exerciseCues[inspectingExerciseId] || '';
-        const muscleLabel = exInfo ? MUSCLE_LABEL[exInfo.muscle as MuscleGroup] : 'Khác';
-        return (
-          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fadeIn">
-            <div className="w-full max-w-2xl bg-white dark:bg-gray-900 rounded-2xl border border-slate-200 dark:border-white/[0.1] shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
-              <div className="px-5 py-4 border-b border-slate-200 dark:border-white/[0.08] flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <TrendingUp className="w-4 h-4 text-indigo-500 shrink-0" />
-                    <h3 className="text-sm sm:text-base font-bold text-gray-900 dark:text-gray-100 truncate">
-                      {drilldown.exerciseName}
-                    </h3>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-300">
-                      {muscleLabel}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
-                    Phân tích tiến bộ Est. 1RM, kỷ lục cá nhân &amp; ghi chú kỹ thuật
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setInspectingExerciseId(null)}
-                  className="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="p-5 overflow-y-auto space-y-4">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  <div className="p-3 rounded-xl bg-indigo-50 dark:bg-indigo-950/35 border border-indigo-200/70 dark:border-indigo-800/50">
-                    <div className="text-[10px] uppercase font-bold text-indigo-600 dark:text-indigo-400">Best Est. 1RM</div>
-                    <div className="text-lg font-extrabold text-gray-900 dark:text-gray-100 font-mono mt-0.5">
-                      {drilldown.bestOneRmKg > 0 ? `${drilldown.bestOneRmKg} kg` : '—'}
-                    </div>
-                    {drilldown.latestOneRmDeltaKg !== 0 && (
-                      <div className={`text-[10px] font-semibold mt-0.5 ${drilldown.latestOneRmDeltaKg > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
-                        {drilldown.latestOneRmDeltaKg > 0 ? `+${drilldown.latestOneRmDeltaKg}` : drilldown.latestOneRmDeltaKg} kg gần nhất
-                      </div>
-                    )}
-                  </div>
-                  <div className="p-3 rounded-xl bg-orange-50 dark:bg-orange-950/35 border border-orange-200/70 dark:border-orange-800/50">
-                    <div className="text-[10px] uppercase font-bold text-orange-600 dark:text-orange-400">Tạ nặng nhất</div>
-                    <div className="text-lg font-extrabold text-gray-900 dark:text-gray-100 font-mono mt-0.5">
-                      {drilldown.maxWeightKg > 0 ? `${drilldown.maxWeightKg} kg` : '—'}
-                    </div>
-                    <div className="text-[10px] text-gray-500 dark:text-gray-400 mt-0.5">Mức tạ đơn cao nhất</div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-200/70 dark:border-emerald-800/50">
-                    <div className="text-[10px] uppercase font-bold text-emerald-600 dark:text-emerald-400">Hiệp tốt nhất</div>
-                    <div className="text-base font-extrabold text-gray-900 dark:text-gray-100 font-mono mt-0.5">
-                      {drilldown.bestRepSet ? `${drilldown.bestRepSet.weightKg}kg × ${drilldown.bestRepSet.reps}` : '—'}
-                    </div>
-                    <div className="text-[10px] text-gray-500 dark:text-gray-400 mt-0.5">
-                      {drilldown.bestRepSet ? drilldown.bestRepSet.date : 'Chưa có dữ liệu'}
-                    </div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200 dark:border-white/[0.08]">
-                    <div className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400">Tần suất</div>
-                    <div className="text-lg font-extrabold text-gray-900 dark:text-gray-100 font-mono mt-0.5">
-                      {drilldown.totalSessionsCount} buổi
-                    </div>
-                    <div className="text-[10px] text-gray-500 dark:text-gray-400 mt-0.5">
-                      {drilldown.totalWorkingSets} hiệp working
-                    </div>
-                  </div>
-                </div>
-
-                {/* Personal Form Cue */}
-                <div className="p-3.5 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50/70 dark:bg-white/[0.02]">
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 mb-1.5">
-                    Ghi chú kỹ thuật (Form Cue) — tự động lưu theo bài tập
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={currentCue}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setExerciseCues((prev) => {
-                        const next = { ...prev, [inspectingExerciseId]: val };
-                        try {
-                          accountStorage.setItem('gcal_prod_exercise_cues', JSON.stringify(next));
-                        } catch {
-                          // ignore quota errors
-                        }
-                        return next;
-                      });
-                    }}
-                    placeholder="Ví dụ: Ép bả vai xuống ghế, hạ chậm 3 giây chạm nhẹ ngực giữa..."
-                    className="w-full rounded-lg border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-gray-900 px-3 py-2 text-xs text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
-                  />
-                </div>
-
-                {/* Session History Timeline */}
-                <div>
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">
-                    Lịch sử theo buổi ({drilldown.timeline.length} buổi gần đây)
-                  </div>
-                  {drilldown.timeline.length === 0 ? (
-                    <div className="p-6 text-center rounded-xl border border-dashed border-slate-200 dark:border-white/[0.08] text-xs text-gray-400">
-                      Chưa có hiệp tập nào được ghi nhận cho bài tập này.
-                    </div>
-                  ) : (
-                    <div className="space-y-2">
-                      {drilldown.timeline.slice(-10).reverse().map((item) => (
-                        <div
-                          key={`${item.sessionId}-${item.date}`}
-                          className="p-3 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-white/[0.02] flex flex-wrap items-center justify-between gap-2 text-xs"
-                        >
-                          <div className="min-w-0">
-                            <div className="font-semibold text-gray-900 dark:text-gray-100 truncate">
-                              {item.sessionTitle}
-                            </div>
-                            <div className="text-[11px] text-gray-400 font-mono">{item.date}</div>
-                          </div>
-                          <div className="flex items-center gap-3 font-mono text-[11px]">
-                            <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-white/[0.06] text-gray-700 dark:text-gray-200">
-                              Top: {item.topWeightKg}kg × {item.topReps}
-                            </span>
-                            <span className="text-gray-500 dark:text-gray-400">
-                              {item.setsCount} hiệp · {item.totalTonnageKg.toLocaleString()} kg
-                            </span>
-                            <span className="font-bold text-indigo-600 dark:text-indigo-400">
-                              E1RM {item.bestOneRmKg}kg
-                            </span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
+      {exerciseProgressDialog}
     </div>
   );
 };

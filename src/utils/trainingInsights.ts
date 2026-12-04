@@ -1,0 +1,55 @@
+import type { SetLog, WorkoutSession } from '../types/productivity';
+import { addDays, calculate1RM } from './fitnessMetrics';
+import { isLegacyQuickWorkoutLog, isValidWorkoutSet } from './workoutTracking';
+
+export type TrainingPeriod = 4 | 8 | 12;
+export type TrainingMetric = 'estimate' | 'load' | 'volume' | 'reps';
+
+export function exerciseHistorySets(session: WorkoutSession, exerciseId: string): SetLog[] {
+  if (isLegacyQuickWorkoutLog(session)) return [];
+  return session.sets.filter((set) => set.exerciseId === exerciseId && isValidWorkoutSet(set))
+    .sort((a, b) => a.setIndex - b.setIndex);
+}
+
+export function filterTrainingHistory(
+  sessions: WorkoutSession[], filters: { day?: string | null; month?: string; exerciseId?: string; routine?: string },
+): WorkoutSession[] {
+  return sessions.filter((session) =>
+    (!filters.day || session.date === filters.day) &&
+    (!filters.month || session.date.slice(0, 7) === filters.month) &&
+    (!filters.exerciseId || exerciseHistorySets(session, filters.exerciseId).length > 0) &&
+    (!filters.routine || (session.sessionId ? `id:${session.sessionId}` : `title:${session.title}`) === filters.routine),
+  ).sort((a, b) => b.date.localeCompare(a.date) || b.startedAt - a.startedAt || a.id.localeCompare(b.id));
+}
+
+export function buildTrainingInsights(
+  sessions: WorkoutSession[], exerciseId: string, weeks: TrainingPeriod, endDate: string, metric: TrainingMetric,
+) {
+  const startDate = addDays(endDate, -(weeks * 7 - 1));
+  const rows = filterTrainingHistory(sessions, { exerciseId }).flatMap((session) => {
+    if (session.date < startDate || session.date > endDate) return [];
+    const sets = exerciseHistorySets(session, exerciseId);
+    const working = sets.filter((set) => set.setType !== 'warmup');
+    const loaded = working.filter((set) => set.weightKg > 0);
+    const estimate = loaded.length ? Math.max(...loaded.map((set) => calculate1RM(set.weightKg, set.reps).oneRepMax)) : null;
+    const load = working.length ? Math.max(...working.map((set) => set.weightKg)) : null;
+    const volume = working.length ? working.reduce((sum, set) => sum + set.weightKg * set.reps, 0) : null;
+    const reps = working.length ? Math.max(...working.map((set) => set.reps)) : null;
+    return [{ session, sets, workingCount: working.length, value: { estimate, load, volume, reps }[metric] }];
+  });
+  const chronological = [...rows].reverse();
+  const buckets = Array.from({ length: weeks }, (_, index) => {
+    const first = addDays(startDate, index * 7);
+    const last = addDays(first, 6);
+    const values = chronological.filter(({ session }) => session.date >= first && session.date <= last)
+      .flatMap(({ value }) => value === null ? [] : [value]);
+    const value = values.length ? (metric === 'volume' ? values.reduce((sum, item) => sum + item, 0) : Math.max(...values)) : null;
+    return { date: first, value };
+  });
+  const recorded = chronological.flatMap(({ value }) => value === null ? [] : [value]);
+  const delta = recorded.length > 1 ? rounded(recorded.at(-1)! - recorded[0]) : null;
+  const best = recorded.length ? rounded(Math.max(...recorded)) : null;
+  return { startDate, endDate, rows, buckets, best, delta, measuredSessions: recorded.length };
+}
+
+function rounded(value: number) { return Math.round(value * 10) / 10; }
