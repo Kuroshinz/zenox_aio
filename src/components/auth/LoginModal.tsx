@@ -1,7 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import {
   X,
-  Activity,
   Mail,
   User,
   Lock,
@@ -31,6 +30,7 @@ import { accountStorage } from '../../services/accountStorage';
 import { getWebAuthOrigin, setWebAuthOrigin } from '../../services/nativeGoogleAuth';
 import { formatDateString } from '../../utils/calendarUtils';
 import { notifyInfo, notifySuccess } from '../../utils/notify';
+import { ZenoxMark } from '../ZenoxMark';
 import './zenoxLogin.css';
 
 interface LoginModalProps {
@@ -544,7 +544,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     >
       <div className="zx-auth-card text-zinc-100">
         <header className="zx-auth-heading">
-          <span className="zx-auth-mark"><Activity size={22} aria-hidden="true" /></span>
+          <ZenoxMark className="[--mark-size:42px]" />
           <h1 id={headingId} ref={headingRef} tabIndex={-1}>{title}</h1>
         </header>
         {!standalone && !isAskingBiometrics && (

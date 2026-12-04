@@ -1,0 +1,40 @@
+.zenox-mark {
+  position: relative;
+  isolation: isolate;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--mark-size, 36px);
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 29%;
+  border: 1px solid #ffffff41;
+  color: #281c20;
+  background: radial-gradient(ellipse at 82% 100%, #503c35 0%, transparent 57%), linear-gradient(145deg, #414246, #1b1c20 61%, #202022);
+  box-shadow: inset 1px 1px 1px #ffffff57, inset -1px -1px 1px #0009, 0 3px 8px #15131540;
+}
+.zenox-mark::before {
+  content: '';
+  position: absolute;
+  z-index: -2;
+  inset: 13% 14% 14% 13%;
+  border-radius: 28%;
+  border: 1px solid #ffe6d0b0;
+  background: radial-gradient(ellipse at 0% 5%, #fff6e9 0%, #fff1e500 52%),
+    radial-gradient(ellipse at 92% 87%, #d18d71 0%, transparent 68%),
+    linear-gradient(140deg,#f3d0b7,#ffd4bf 52%,#ecad94);
+  box-shadow: inset 1px 1px 2px #fff7edb0, inset -1px -1px 2px #90513745, 1px 2px 4px #17101860;
+}
+.zenox-mark::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 16% 17% 17% 16%;
+  border-radius: 28%;
+  background: linear-gradient(153deg, #ffffff45, transparent 35%, transparent 60%, #fff0e327);
+}
+.zenox-mark svg { width: 51%; height: 51%; }
+@media (forced-colors: active) {
+  .zenox-mark { color: CanvasText; background: Canvas; border-color: ButtonText; box-shadow: none; }
+  .zenox-mark::before,.zenox-mark::after { display: none; }
+}

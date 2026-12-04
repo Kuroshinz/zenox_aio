@@ -1,3 +1,5 @@
+import { ZenoxMark } from './ZenoxMark';
+import './zenoxWorkspace.css';
 import React, { Suspense, lazy, useState, useEffect, useMemo } from 'react';
 import { CalendarViewType, SyncState } from '../types/calendar';
 import { issueRecoveryCodeForActiveAccount } from '../services/zenoxAuth';
@@ -328,7 +330,7 @@ export const Header: React.FC<HeaderProps> = ({
   const displayName = userName || (userEmail ? userEmail.split('@')[0] : 'Admin');
 
   return (
-    <header className="h-14 sm:h-16 px-3 sm:px-6 lg:px-8 border-b border-slate-200/70 dark:border-white/[0.12] bg-white/75 dark:bg-[#0b0306]/65 backdrop-blur-2xl backdrop-saturate-150 shadow-[0_4px_24px_-8px_rgba(15,23,42,0.08)] dark:shadow-[0_6px_28px_-8px_rgba(0,0,0,0.6)] flex items-center justify-between gap-2 sm:gap-5 shrink-0 select-none z-30 transition-colors">
+    <header className="zenox-workspace-header h-14 sm:h-16 px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-5 shrink-0 select-none z-30">
       {/* Left: Hamburger (Desktop Web only — mobile uses floating Liquid Glass bar) & Greeting */}
       <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
         <button
@@ -340,12 +342,9 @@ export const Header: React.FC<HeaderProps> = ({
         </button>
 
         <div className="flex flex-col min-w-0">
-          <div className="sm:hidden flex items-center">
-            <img
-              src="/zenox-logo.png"
-              alt="ZENOX"
-              className="h-5 w-auto object-contain drop-shadow-[0_0_8px_rgba(244,63,94,0.28)]"
-            />
+          <div className="sm:hidden flex items-center gap-2" aria-label="Zenox">
+            <ZenoxMark className="[--mark-size:28px]" />
+            <span className="text-xs font-bold tracking-wider">ZENOX</span>
           </div>
           <h1 className="hidden sm:flex text-base font-bold tracking-tight text-slate-900 dark:text-white items-center gap-1 leading-none truncate">
             <span className="truncate">

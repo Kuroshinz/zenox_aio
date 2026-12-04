@@ -2577,7 +2577,7 @@ export default function App() {
   }
 
   return (
-    <div key={user?.uid || "zenox_guest"} className="flex h-dvh w-full max-w-full overflow-hidden bg-slate-50 dark:bg-[#070204] dark:vortex-canvas text-slate-800 dark:text-slate-100 font-sans antialiased">
+    <div key={user?.uid || "zenox_guest"} className="zenox-workspace flex h-dvh w-full max-w-full overflow-hidden text-slate-800 dark:text-slate-100 font-sans antialiased">
 
       {/* Global Interactive Notification Toast Container */}
       <LoginModal
@@ -3162,17 +3162,18 @@ export default function App() {
                       <button
                         key={item.id}
                         type="button"
+                        aria-current={item.active ? 'page' : undefined}
                         onClick={() => {
                           triggerHaptic('light');
                           handleViewChange(item.id);
                         }}
                         className={`relative z-10 flex flex-col items-center justify-center gap-0.5 py-2 px-1 rounded-[22px] transition-all duration-200 cursor-pointer active:scale-95 ${
                           item.active
-                            ? 'text-rose-600 dark:text-white font-bold'
+                            ? 'text-slate-900 dark:text-white font-semibold'
                             : 'text-slate-600 dark:text-slate-300/80 hover:text-slate-900 dark:hover:text-white font-medium'
                         }`}
                       >
-                        <Icon className={`w-[19px] h-[19px] shrink-0 transition-transform duration-200 ${item.active ? 'scale-105 text-rose-500 dark:text-rose-300' : ''}`} />
+                        <Icon className={`w-[19px] h-[19px] shrink-0 ${item.active ? 'text-[#845744] dark:text-[#f7c6ab]' : ''}`} />
                         <span className="text-[10px] leading-tight truncate max-w-full tracking-tight">{item.label}</span>
                       </button>
                     );

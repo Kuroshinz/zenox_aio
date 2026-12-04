@@ -1,3 +1,5 @@
+import { ZenoxMark } from './ZenoxMark';
+import './zenoxWorkspace.css';
 import React, { useState } from 'react';
 import {
   ExternalLink,
@@ -9,7 +11,6 @@ import {
   HeartPulse,
   Wallet,
   BarChart3,
-  Sparkles,
   Settings,
   LogOut,
   LogIn,
@@ -50,22 +51,6 @@ interface NavItemConfig {
   icon: React.ElementType;
   labelVi: string;
   labelEn: string;
-  badge?: string;
-  badgeType?: 'ai' | 'standard';
-  theme: {
-    activeBg: string;
-    activeBorder: string;
-    activeGlow: string;
-    iconActiveBg: string;
-    iconActiveBorder: string;
-    iconActiveText: string;
-    iconActiveShadow: string;
-    iconHoverBg: string;
-    iconHoverBorder: string;
-    iconHoverText: string;
-    beaconPing: string;
-    beaconDot: string;
-  };
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -107,142 +92,42 @@ export const Sidebar: React.FC<SidebarProps> = ({
       icon: LayoutDashboard,
       labelVi: 'Tổng quan',
       labelEn: 'Dashboard',
-      theme: {
-        activeBg: 'bg-gradient-to-r from-rose-950/70 via-rose-900/30 to-rose-950/10',
-        activeBorder: 'border-rose-500/40',
-        activeGlow: 'shadow-[0_4px_24px_rgba(244,63,94,0.25),inset_0_1px_1px_rgba(255,255,255,0.12)]',
-        iconActiveBg: 'bg-rose-500/20',
-        iconActiveBorder: 'border-rose-400/40',
-        iconActiveText: 'text-rose-300',
-        iconActiveShadow: 'shadow-[0_0_14px_rgba(244,63,94,0.45)]',
-        iconHoverBg: 'group-hover:bg-rose-500/10',
-        iconHoverBorder: 'group-hover:border-rose-500/30',
-        iconHoverText: 'group-hover:text-rose-400',
-        beaconPing: 'bg-rose-400',
-        beaconDot: 'bg-rose-400 shadow-[0_0_8px_#f43f5e]',
-      },
     },
     {
       id: 'month',
       icon: CalendarIcon,
       labelVi: 'Lịch trình',
       labelEn: 'Calendar',
-      theme: {
-        activeBg: 'bg-gradient-to-r from-sky-950/70 via-sky-900/30 to-sky-950/10',
-        activeBorder: 'border-sky-500/40',
-        activeGlow: 'shadow-[0_4px_24px_rgba(56,189,248,0.25),inset_0_1px_1px_rgba(255,255,255,0.12)]',
-        iconActiveBg: 'bg-sky-500/20',
-        iconActiveBorder: 'border-sky-400/40',
-        iconActiveText: 'text-sky-300',
-        iconActiveShadow: 'shadow-[0_0_14px_rgba(56,189,248,0.45)]',
-        iconHoverBg: 'group-hover:bg-sky-500/10',
-        iconHoverBorder: 'group-hover:border-sky-500/30',
-        iconHoverText: 'group-hover:text-sky-400',
-        beaconPing: 'bg-sky-400',
-        beaconDot: 'bg-sky-400 shadow-[0_0_8px_#38bdf8]',
-      },
     },
     {
       id: 'tasks',
       icon: CheckSquare,
       labelVi: 'Công việc & Mục tiêu',
       labelEn: 'Tasks & Goals',
-      theme: {
-        activeBg: 'bg-gradient-to-r from-purple-950/70 via-purple-900/30 to-purple-950/10',
-        activeBorder: 'border-purple-500/40',
-        activeGlow: 'shadow-[0_4px_24px_rgba(168,85,247,0.25),inset_0_1px_1px_rgba(255,255,255,0.12)]',
-        iconActiveBg: 'bg-purple-500/20',
-        iconActiveBorder: 'border-purple-400/40',
-        iconActiveText: 'text-purple-300',
-        iconActiveShadow: 'shadow-[0_0_14px_rgba(168,85,247,0.45)]',
-        iconHoverBg: 'group-hover:bg-purple-500/10',
-        iconHoverBorder: 'group-hover:border-purple-500/30',
-        iconHoverText: 'group-hover:text-purple-400',
-        beaconPing: 'bg-purple-400',
-        beaconDot: 'bg-purple-400 shadow-[0_0_8px_#a855f7]',
-      },
     },
     {
       id: 'focus',
       icon: Timer,
       labelVi: 'Đồng hồ tập trung',
       labelEn: 'Focus & Timer',
-      theme: {
-        activeBg: 'bg-gradient-to-r from-amber-950/70 via-amber-900/30 to-amber-950/10',
-        activeBorder: 'border-amber-500/40',
-        activeGlow: 'shadow-[0_4px_24px_rgba(245,158,11,0.25),inset_0_1px_1px_rgba(255,255,255,0.12)]',
-        iconActiveBg: 'bg-amber-500/20',
-        iconActiveBorder: 'border-amber-400/40',
-        iconActiveText: 'text-amber-300',
-        iconActiveShadow: 'shadow-[0_0_14px_rgba(245,158,11,0.45)]',
-        iconHoverBg: 'group-hover:bg-amber-500/10',
-        iconHoverBorder: 'group-hover:border-amber-500/30',
-        iconHoverText: 'group-hover:text-amber-400',
-        beaconPing: 'bg-amber-400',
-        beaconDot: 'bg-amber-400 shadow-[0_0_8px_#f59e0b]',
-      },
     },
     {
       id: 'health',
       icon: HeartPulse,
       labelVi: 'Sức khỏe & Macro',
       labelEn: 'Health & Macro',
-      badge: 'Fitness AI',
-      badgeType: 'ai',
-      theme: {
-        activeBg: 'bg-gradient-to-r from-emerald-950/70 via-emerald-900/30 to-emerald-950/10',
-        activeBorder: 'border-emerald-500/40',
-        activeGlow: 'shadow-[0_4px_24px_rgba(16,185,129,0.25),inset_0_1px_1px_rgba(255,255,255,0.12)]',
-        iconActiveBg: 'bg-emerald-500/20',
-        iconActiveBorder: 'border-emerald-400/40',
-        iconActiveText: 'text-emerald-300',
-        iconActiveShadow: 'shadow-[0_0_14px_rgba(16,185,129,0.45)]',
-        iconHoverBg: 'group-hover:bg-emerald-500/10',
-        iconHoverBorder: 'group-hover:border-emerald-500/30',
-        iconHoverText: 'group-hover:text-emerald-400',
-        beaconPing: 'bg-emerald-400',
-        beaconDot: 'bg-emerald-400 shadow-[0_0_8px_#10b981]',
-      },
     },
     {
       id: 'finance',
       icon: Wallet,
       labelVi: 'Quản lý Tài chính',
       labelEn: 'Finance',
-      theme: {
-        activeBg: 'bg-gradient-to-r from-teal-950/70 via-teal-900/30 to-teal-950/10',
-        activeBorder: 'border-teal-500/40',
-        activeGlow: 'shadow-[0_4px_24px_rgba(20,184,166,0.25),inset_0_1px_1px_rgba(255,255,255,0.12)]',
-        iconActiveBg: 'bg-teal-500/20',
-        iconActiveBorder: 'border-teal-400/40',
-        iconActiveText: 'text-teal-300',
-        iconActiveShadow: 'shadow-[0_0_14px_rgba(20,184,166,0.45)]',
-        iconHoverBg: 'group-hover:bg-teal-500/10',
-        iconHoverBorder: 'group-hover:border-teal-500/30',
-        iconHoverText: 'group-hover:text-teal-400',
-        beaconPing: 'bg-teal-400',
-        beaconDot: 'bg-teal-400 shadow-[0_0_8px_#14b8a6]',
-      },
     },
     {
       id: 'analytics',
       icon: BarChart3,
       labelVi: 'Báo cáo & Phân tích',
       labelEn: 'Analytics',
-      theme: {
-        activeBg: 'bg-gradient-to-r from-indigo-950/70 via-indigo-900/30 to-indigo-950/10',
-        activeBorder: 'border-indigo-500/40',
-        activeGlow: 'shadow-[0_4px_24px_rgba(99,102,241,0.25),inset_0_1px_1px_rgba(255,255,255,0.12)]',
-        iconActiveBg: 'bg-indigo-500/20',
-        iconActiveBorder: 'border-indigo-400/40',
-        iconActiveText: 'text-indigo-300',
-        iconActiveShadow: 'shadow-[0_0_14px_rgba(99,102,241,0.45)]',
-        iconHoverBg: 'group-hover:bg-indigo-500/10',
-        iconHoverBorder: 'group-hover:border-indigo-500/30',
-        iconHoverText: 'group-hover:text-indigo-400',
-        beaconPing: 'bg-indigo-400',
-        beaconDot: 'bg-indigo-400 shadow-[0_0_8px_#6366f1]',
-      },
     },
   ];
 
@@ -287,26 +172,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
         aria-hidden="true"
       />
 
-      <aside className="fixed lg:static top-0 bottom-0 left-0 w-72 bg-[#080205] backdrop-blur-2xl border-r border-white/[0.08] z-50 lg:z-auto flex flex-col justify-between p-4 sm:p-5 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] lg:pt-5 lg:pb-5 shrink-0 select-none shadow-2xl lg:shadow-none transition-all overflow-y-auto">
+      <aside className="fixed lg:static top-0 bottom-0 left-0 w-64 zenox-workspace-sidebar z-50 lg:z-auto flex flex-col justify-between p-4 sm:p-5 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] lg:pt-5 lg:pb-5 shrink-0 select-none shadow-lg lg:shadow-none overflow-y-auto">
         {/* Top: Brand Header & Primary Navigation */}
         <div className="space-y-6">
           {/* Brand header */}
           <div className="space-y-2.5 px-1">
             <div className="flex items-center justify-between">
-              <div
+              <button type="button" className="zenox-workspace-brand cursor-pointer"
+                aria-label={lang === 'vi' ? 'Zenox · Tổng quan' : 'Zenox · Dashboard'}
                 onClick={() => {
-                  if (onViewChange) onViewChange('dashboard');
+                  onViewChange?.('dashboard');
                   if (window.innerWidth < 1024) onCloseMobile();
-                }}
-                className="flex items-center cursor-pointer group py-1 transition-transform duration-200 hover:scale-[1.02]"
-                title="ZENOX - Tổng quan"
-              >
-                <img
-                  src="/zenox-logo.png"
-                  alt="ZENOX"
-                  className="h-7 w-auto object-contain filter drop-shadow-[0_0_12px_rgba(56,189,248,0.35)]"
-                />
-              </div>
+                }}>
+                <ZenoxMark />
+                <span>ZENOX</span>
+              </button>
 
               <button
                 onClick={onCloseMobile}
@@ -323,7 +203,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
               const Icon = item.icon;
               const isActive =
                 item.id === 'month' ? isCalendarActive : currentView === item.id;
-              const { theme } = item;
 
               return (
                 <button
@@ -336,53 +215,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       onCloseMobile();
                     }
                   }}
-                  className={`relative w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm transition-all duration-300 ease-out cursor-pointer group active:scale-[0.98] ${
-                    isActive
-                      ? `${theme.activeBg} ${theme.activeBorder} ${theme.activeGlow} text-white font-semibold translate-x-1 border`
-                      : 'text-slate-400 hover:text-white hover:bg-white/[0.04] border border-transparent hover:border-white/[0.07] hover:translate-x-1 font-medium'
-                  }`}
+                  type="button"
+                  aria-current={isActive ? 'page' : undefined}
+                  className="zenox-workspace-link flex w-full items-center gap-3 px-3 text-left text-sm font-medium transition-colors cursor-pointer"
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    {/* Icon Pod Container with individual theme aura */}
-                    <div
-                      className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-all duration-300 ease-out border ${
-                        isActive
-                          ? `${theme.iconActiveBg} ${theme.iconActiveBorder} ${theme.iconActiveText} ${theme.iconActiveShadow} scale-105`
-                          : `bg-white/[0.03] border-white/[0.05] text-slate-400 ${theme.iconHoverBg} ${theme.iconHoverBorder} ${theme.iconHoverText} group-hover:scale-105 group-hover:shadow-[0_0_12px_rgba(255,255,255,0.06)]`
-                      }`}
-                    >
-                      <Icon className="w-4 h-4 transition-transform duration-300 group-hover:scale-110" />
-                    </div>
-
-                    <span className="truncate tracking-tight">
-                      {lang === 'vi' ? item.labelVi : item.labelEn}
-                    </span>
-                  </div>
-
-                  {/* Right side: Badge or Indicator */}
-                  <div className="flex items-center gap-2 shrink-0">
-                    {item.badge && item.badgeType === 'ai' ? (
-                      <span className="relative inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wide overflow-hidden bg-gradient-to-r from-emerald-500/20 via-teal-500/20 to-emerald-500/20 border border-emerald-400/40 text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.3)] group-hover:border-emerald-300/60 group-hover:shadow-[0_0_16px_rgba(16,185,129,0.5)] transition-all">
-                        <span className="absolute inset-0 bg-gradient-to-r from-transparent via-white/25 to-transparent animate-cyber-sheen pointer-events-none" />
-                        <Sparkles className="w-2.5 h-2.5 text-emerald-300 animate-pulse" />
-                        <span>{item.badge}</span>
-                      </span>
-                    ) : item.badge ? (
-                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-white/[0.06] text-slate-300 border border-white/10 shrink-0">
-                        {item.badge}
-                      </span>
-                    ) : null}
-
-                    {/* Active Beacon Pulse or Inactive Hover Chevron */}
-                    {isActive ? (
-                      <div className="relative flex items-center justify-center w-2.5 h-2.5 mr-0.5 shrink-0">
-                        <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${theme.beaconPing}`} />
-                        <span className={`relative inline-flex rounded-full h-1.5 w-1.5 ${theme.beaconDot}`} />
-                      </div>
-                    ) : (
-                      <ChevronRight className="w-3.5 h-3.5 text-slate-500 opacity-0 -translate-x-2 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-300 ease-out shrink-0" />
-                    )}
-                  </div>
+                  <Icon size={17} className="shrink-0" aria-hidden="true" />
+                  <span className="truncate">{lang === 'vi' ? item.labelVi : item.labelEn}</span>
                 </button>
               );
             })}

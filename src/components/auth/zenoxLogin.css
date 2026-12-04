@@ -28,7 +28,6 @@ html:has(.zx-auth-dialog[open]) { overflow: hidden; }
 .zx-auth-heading { margin-bottom: 20px; }
 .zx-auth-heading h1 { width: fit-content; margin: 8px 42px 0 0; font-size: clamp(22px,6vw,29px); line-height: 1.21; font-weight: 750; letter-spacing: -.045em; }
 .zx-auth-heading h1:focus { outline: none; }
-.zx-auth-mark { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 13px; background: #ffc3aa; color: #301c2d; }
 .zx-auth-close { position: absolute; top: 15px; right: 15px; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 13px; border: 1px solid #ffffff30; background: #ffffff0e; color: #fff; cursor: pointer; transition: background .22s; }
 .zx-auth-close:hover { background: #ffffff1e; }
 .zx-auth-card :is(button,a):focus-visible { outline: 2px solid #ffc3aa; outline-offset: 3px; }

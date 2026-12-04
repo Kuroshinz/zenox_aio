@@ -196,22 +196,14 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
   const displayName = currentUser?.displayName || (currentUser?.email ? currentUser.email.split('@')[0] : 'Thiện Nhân');
 
   return (
-    <div className="relative select-none font-sans w-full min-w-0 max-w-7xl mx-auto overflow-x-hidden space-y-4 sm:space-y-6 pb-8 sm:pb-12">
+    <div className="zenox-dashboard relative select-none font-sans w-full min-w-0 max-w-7xl mx-auto overflow-x-hidden space-y-4 sm:space-y-6 pb-8 sm:pb-12">
       {/* =========================================================================
           1. EXECUTIVE COMMAND HEADER (Live Real-Time Data)
           ========================================================================= */}
-      <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-r from-rose-950/40 via-black/60 to-rose-950/30 border border-white/[0.09] p-4 sm:p-6 backdrop-blur-2xl shadow-2xl">
-        <div className="absolute top-0 right-0 w-80 h-80 bg-rose-600/15 rounded-full blur-3xl pointer-events-none -mr-16 -mt-16" />
+      <div className="zenox-dashboard-intro relative overflow-hidden rounded-2xl p-4 sm:p-6">
 
         <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4 sm:gap-5 min-w-0">
           <div className="space-y-1.5 sm:space-y-2 max-w-xl min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse shrink-0" />
-              <span className="text-[10px] sm:text-[11px] font-extrabold tracking-wider uppercase text-rose-300">
-                {lang === 'vi' ? 'Hệ Thống Chỉ Huy & Năng Suất ZENOX' : 'ZENOX Command & Productivity OS'}
-              </span>
-            </div>
-
             <h1 className="text-lg sm:text-2xl font-black text-white tracking-tight">
               {greeting}, <span className="text-rose-400 capitalize">{displayName}</span>!
             </h1>
@@ -272,7 +264,7 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
               onClick={onOpenLifeCopilot}
               className="glass-pill-crimson text-xs py-2 px-3.5 cursor-pointer shadow-md transition-transform hover:bg-white/[0.06] active:scale-98"
             >
-              <Sparkles className="w-3.5 h-3.5 text-rose-300 animate-pulse" />
+              <Sparkles className="w-3.5 h-3.5 text-rose-300" />
               <span>{lang === 'vi' ? 'Hỏi AI Copilot' : 'Ask AI Copilot'}</span>
             </button>
           </div>
@@ -446,7 +438,7 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
               >
                 <div className="flex items-center justify-between mb-1">
                   <div className="flex items-center gap-1.5">
-                    <Flame className="w-4 h-4 text-rose-500 animate-pulse" />
+                    <Flame className="w-4 h-4 text-rose-500" />
                     <span className="text-xs font-bold text-white">
                       {lang === 'vi' ? 'Kỷ Luật Thói Quen' : 'Habit Streak'}
                     </span>

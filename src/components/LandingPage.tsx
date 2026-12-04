@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Activity, ArrowDown, ArrowRight, CalendarDays, ChevronDown, Dumbbell, MoveUpRight, Route, Salad } from 'lucide-react';
+import { useState, type KeyboardEvent } from 'react';
+import { ArrowDown, ArrowRight, CalendarDays, ChevronDown, Dumbbell, MoveUpRight, Route, Salad } from 'lucide-react';
+import { ZenoxMark } from './ZenoxMark';
 import './zenoxLanding.css';
 
 interface LandingPageProps {
@@ -27,26 +28,11 @@ const questions = [
 const screenshot = (id: string) => `/landing/${id}.webp`;
 
 export function LandingPage({ onEnterApp, onOpenLogin, isLoggedIn, userName }: LandingPageProps) {
-  const root = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState(0);
   const [requested, setRequested] = useState<number[]>([0]);
   const [loaded, setLoaded] = useState<number[]>([]);
   const current = screens[selected];
   const action = isLoggedIn ? 'Mở Zenox' : 'Bắt đầu với Zenox';
-
-  useEffect(() => {
-    const element = root.current;
-    if (!element || !('IntersectionObserver' in window) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const observer = new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
-        entry.target.classList.add('zl-visible');
-        observer.unobserve(entry.target);
-      }
-    }, { threshold: 0.12 });
-    element.querySelectorAll('[data-reveal]').forEach((item) => observer.observe(item));
-    return () => observer.disconnect();
-  }, []);
 
   function requestImage(index: number) {
     setRequested((previous) => previous.includes(index) ? previous : [...previous, index]);
@@ -69,11 +55,11 @@ export function LandingPage({ onEnterApp, onOpenLogin, isLoggedIn, userName }: L
   }
 
   return (
-    <div className="zl" id="dau-trang" ref={root}>
+    <div className="zl" id="dau-trang">
       <a className="zl-skip" href="#noi-dung">Đến nội dung</a>
       <header className="zl-header">
         <nav className="zl-shell zl-nav" aria-label="Điều hướng trang giới thiệu">
-          <a className="zl-brand" href="#dau-trang"><span><Activity size={20} aria-hidden="true" /></span> ZENOX</a>
+          <a className="zl-brand" href="#dau-trang"><ZenoxMark /> ZENOX</a>
           <div className="zl-nav-links">
             <a href="#xem-truoc">Sản phẩm</a>
             <a href="#tinh-nang">Tính năng</a>
@@ -88,8 +74,9 @@ export function LandingPage({ onEnterApp, onOpenLogin, isLoggedIn, userName }: L
         <section className="zl-hero" aria-labelledby="zl-title">
           <div className="zl-shell">
             <div className="zl-hero-content">
-              <h1 id="zl-title">Sắp xếp ngày.<br /><em>Tiến bộ mỗi tuần.</em></h1>
+              <h1 id="zl-title">Lịch và mục tiêu<br />trong một nơi.</h1>
               <div className="zl-intro">
+                <ZenoxMark className="zl-hero-mark" />
                 {isLoggedIn && userName && <p className="zl-greeting">Chào {userName}.</p>}
                 <p>Một nơi để xếp lịch, ghi buổi tập và theo dõi dinh dưỡng. Từ việc cần làm hôm nay đến mục tiêu dài hạn của bạn.</p>
                 <div className="zl-actions">
@@ -121,7 +108,7 @@ export function LandingPage({ onEnterApp, onOpenLogin, isLoggedIn, userName }: L
               </div>
               <div id="zl-screen" className="zl-screen" role="tabpanel" aria-labelledby={`zl-tab-${current.id}`}>
                 {requested.map((index) => (
-                  <img key={screens[index].id} src={screenshot(screens[index].id)} width={1200} height={690}
+                  <img key={screens[index].id} src={screenshot(screens[index].id)} width={2400} height={1380}
                     className={selected === index ? 'zl-active-screen' : ''}
                     aria-hidden={selected !== index} alt={screens[index].alt} decoding="async"
                     fetchPriority={index === 0 ? 'high' : 'auto'}
@@ -134,14 +121,13 @@ export function LandingPage({ onEnterApp, onOpenLogin, isLoggedIn, userName }: L
         </section>
 
         <section id="tinh-nang" className="zl-shell zl-features" aria-labelledby="zl-features-title">
-          <div className="zl-section-head" data-reveal>
-            <h2 id="zl-features-title">Từ kế hoạch<br />đến kết quả.</h2>
-            <p>Xem cách bốn phần của Zenox nối lịch hằng ngày với mục tiêu của bạn.</p>
+          <div className="zl-section-head">
+            <h2 id="zl-features-title">Workspace Zenox</h2>
+            <p>Xem lịch, buổi tập, nhật ký ăn uống và tiến độ theo cùng một kế hoạch.</p>
           </div>
           <div className="zl-grid">
-            {screens.map(({ id, icon: Icon, label, title, description, alt }, index) => (
-              <article className={`zl-feature zl-feature-${id}`} key={id} data-reveal>
-                <img className="zl-card-image" src={screenshot(id)} width={1200} height={690} alt={alt} loading="lazy" decoding="async" />
+            {screens.map(({ id, icon: Icon, label, title, description }, index) => (
+              <article className={`zl-feature zl-feature-${id}`} key={id}>
                 <div className="zl-feature-copy">
                   <span className="zl-feature-label"><Icon size={16} aria-hidden="true" />{label}</span>
                   <h3>{title}</h3>
@@ -153,19 +139,19 @@ export function LandingPage({ onEnterApp, onOpenLogin, isLoggedIn, userName }: L
           </div>
         </section>
 
-        <section id="cau-hoi" className="zl-shell zl-faq" aria-labelledby="zl-faq-title" data-reveal>
+        <section id="cau-hoi" className="zl-shell zl-faq" aria-labelledby="zl-faq-title">
           <h2 id="zl-faq-title">Hỏi đáp</h2>
           <div>{questions.map(({ title, body }) => (
             <details key={title}><summary>{title}<ChevronDown size={18} aria-hidden="true" /></summary><p>{body}</p></details>
           ))}</div>
         </section>
-        <section className="zl-shell zl-end" aria-label="Mở Zenox" data-reveal>
+        <section className="zl-shell zl-end" aria-label="Mở Zenox">
           <h2>Bắt đầu với lịch hôm nay.</h2>
           <button type="button" className="zl-cta" onClick={onEnterApp}>{action}<ArrowRight size={18} aria-hidden="true" /></button>
         </section>
       </main>
       <footer className="zl-shell zl-footer">
-        <a className="zl-brand" href="#dau-trang"><span><Activity size={18} aria-hidden="true" /></span> ZENOX</a>
+        <a className="zl-brand" href="#dau-trang"><ZenoxMark /> ZENOX</a>
         <div><a href="/privacy.html">Quyền riêng tư</a><a href="/terms.html">Điều khoản</a></div>
       </footer>
     </div>
