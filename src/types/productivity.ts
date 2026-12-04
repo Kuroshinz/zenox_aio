@@ -28,6 +28,8 @@ export interface TaskItem {
   /** When startTime is present the task is mirrored onto the calendar. */
   startTime?: string;
   endTime?: string;
+  /** Minutes before the scheduled start, with an empty array disabling reminders. */
+  reminders?: number[];
   /** Links to a CalendarCategory id so the chip uses the same colour. */
   categoryId: string;
   goalId?: string;

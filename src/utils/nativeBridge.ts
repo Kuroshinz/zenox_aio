@@ -1,3 +1,11 @@
+import { registerPlugin } from '@capacitor/core';
+
+export const ZenoxCalendarBridge = registerPlugin<{
+  publish(data: { snapshot: string }): Promise<void>;
+  consumeOpen(): Promise<{ open: boolean }>;
+  timer(data: { channel: 'rest' | 'focus' | 'all'; endsAt?: number; title?: string }): Promise<void>;
+}>('ZenoxCalendarWidget');
+
 /**
  * Safe bridge for Capacitor iOS native ergonomics (Haptics & Rest Timer Notifications).
  * Gracefully no-ops on Web browsers and SSR/Node test environments.
@@ -26,6 +34,36 @@ export function isAppShellEnvironment(): boolean {
 }
 
 const REST_TIMER_NOTIF_ID = 9001;
+const FOCUS_TIMER_NOTIF_ID = 9002;
+type TimerChannel = 'rest' | 'focus';
+const timerJobs: Partial<Record<TimerChannel, Promise<void>>> = {};
+const timerRevisions = { rest: 0, focus: 0 };
+
+function queueTimerUpdate(channel: TimerChannel, update: (current: () => boolean) => Promise<void>) {
+  const revision = ++timerRevisions[channel];
+  const current = () => revision === timerRevisions[channel];
+  const job = (timerJobs[channel] ?? Promise.resolve()).then(async () => {
+    if (current()) await update(current);
+  }).catch(() => undefined);
+  timerJobs[channel] = job;
+  return job;
+}
+
+export function pulseWhileVisible(tick: () => void, milliseconds: number): () => void {
+  let timer: number | undefined;
+  const sync = () => {
+    window.clearInterval(timer);
+    if (document.hidden) return;
+    tick();
+    timer = window.setInterval(tick, milliseconds);
+  };
+  sync();
+  document.addEventListener('visibilitychange', sync);
+  return () => {
+    window.clearInterval(timer);
+    document.removeEventListener('visibilitychange', sync);
+  };
+}
 
 export async function triggerHaptic(kind: 'light' | 'medium' | 'success' | 'warning' = 'light'): Promise<void> {
   if (!isNativePlatform()) return;
@@ -48,40 +86,46 @@ export async function triggerHaptic(kind: 'light' | 'medium' | 'success' | 'warn
 export async function scheduleRestTimerNotification(
   seconds: number,
   title: string = 'Hết giờ nghỉ giữa hiệp!',
-  body: string = 'Sẵn sàng bước vào hiệp tiếp theo trên ZENOX.'
+  body: string = 'Sẵn sàng bước vào hiệp tiếp theo trên ZENOX.',
+  channel: TimerChannel = 'rest',
 ): Promise<void> {
   if (!isNativePlatform() || seconds <= 0) return;
-  try {
+  const at = new Date(Date.now() + Math.round(seconds) * 1000);
+  const id = channel === 'focus' ? FOCUS_TIMER_NOTIF_ID : REST_TIMER_NOTIF_ID;
+  return queueTimerUpdate(channel, async (current) => {
     const { LocalNotifications } = await import('@capacitor/local-notifications');
+    if (!current() || +at <= Date.now()) return;
+    void ZenoxCalendarBridge.timer({ channel, endsAt: +at, title: channel === 'focus' ? 'Pomodoro · Zenox' : 'Workout · Zenox' }).catch(() => undefined);
     const perm = await LocalNotifications.checkPermissions();
     if (perm.display !== 'granted') {
+      if (!current()) return;
       const req = await LocalNotifications.requestPermissions();
       if (req.display !== 'granted') return;
     }
-    await LocalNotifications.cancel({ notifications: [{ id: REST_TIMER_NOTIF_ID }] }).catch(() => undefined);
+    if (!current() || +at <= Date.now()) return;
     await LocalNotifications.schedule({
       notifications: [
         {
-          id: REST_TIMER_NOTIF_ID,
+          id,
           title,
           body,
-          schedule: { at: new Date(Date.now() + Math.round(seconds) * 1000), allowWhileIdle: true },
+          schedule: { at, allowWhileIdle: true },
         },
       ],
     });
-  } catch {
-    // Ignore notification permission / scheduling errors
-  }
+  });
 }
 
-export async function cancelRestTimerNotification(): Promise<void> {
+export async function cancelRestTimerNotification(channel: TimerChannel = 'rest'): Promise<void> {
   if (!isNativePlatform()) return;
-  try {
+  return queueTimerUpdate(channel, async (current) => {
     const { LocalNotifications } = await import('@capacitor/local-notifications');
-    await LocalNotifications.cancel({ notifications: [{ id: REST_TIMER_NOTIF_ID }] });
-  } catch {
-    // Ignore cancel errors
-  }
+    if (!current()) return;
+    void ZenoxCalendarBridge.timer({ channel }).catch(() => undefined);
+    await LocalNotifications.cancel({
+      notifications: [{ id: channel === 'focus' ? FOCUS_TIMER_NOTIF_ID : REST_TIMER_NOTIF_ID }],
+    });
+  });
 }
 
 /** Keep iOS native StatusBar text contrast & virtual keyboard theme synced with ZENOX Dark/Light mode. */

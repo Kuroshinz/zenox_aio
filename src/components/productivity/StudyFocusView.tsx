@@ -36,6 +36,7 @@ import {
   triggerHaptic,
   scheduleRestTimerNotification,
   cancelRestTimerNotification,
+  pulseWhileVisible,
 } from '../../utils/nativeBridge';
 import {
   AMBIENT_TRACKS,
@@ -220,6 +221,7 @@ export const StudyFocusView: React.FC<StudyFocusViewProps> = ({
   };
 
   const handleSelectInterval = (nextId: ScientificIntervalId) => {
+    void cancelRestTimerNotification('focus');
     const nextInterval = SCIENTIFIC_INTERVALS.find((i) => i.id === nextId) || SCIENTIFIC_INTERVALS[0];
     const newSeconds = getIntervalSeconds(timer.phase, nextInterval);
 
@@ -297,9 +299,7 @@ export const StudyFocusView: React.FC<StudyFocusViewProps> = ({
   // `runStartedAt`, so background tabs, view switches and reloads cannot drift.
   useEffect(() => {
     if (!running) return;
-    setNow(Date.now());
-    const interval = setInterval(() => setNow(Date.now()), 500);
-    return () => clearInterval(interval);
+    return pulseWhileVisible(() => setNow(Date.now()), 500);
   }, [running]);
 
   // Timer reached zero — or was already expired while the page was closed.
@@ -308,7 +308,7 @@ export const StudyFocusView: React.FC<StudyFocusViewProps> = ({
 
     if (soundOn) playNotificationSound();
     triggerHaptic('success');
-    cancelRestTimerNotification();
+    cancelRestTimerNotification('focus');
     handleFinishAndReflect(phaseSeconds, true);
 
     if (mode === 'pomodoro') {
@@ -324,7 +324,8 @@ export const StudyFocusView: React.FC<StudyFocusViewProps> = ({
       scheduleRestTimerNotification(
         nextSecs,
         nextPhase === 'focus' ? 'Hết giờ nghỉ — vào phiên tập trung!' : 'Hoàn thành phiên Pomodoro!',
-        nextPhase === 'focus' ? 'Quay lại hoàn thành mục tiêu ngay trên ZENOX.' : 'Đã tới lúc nghỉ giải lao ngắn.'
+        nextPhase === 'focus' ? 'Quay lại hoàn thành mục tiêu ngay trên ZENOX.' : 'Đã tới lúc nghỉ giải lao ngắn.',
+        'focus',
       );
     } else {
       // Countdown finished: keep the zeroed display until the user starts again.
@@ -340,14 +341,15 @@ export const StudyFocusView: React.FC<StudyFocusViewProps> = ({
       scheduleRestTimerNotification(
         remaining,
         phase === 'focus' ? 'Hoàn thành phiên tập trung!' : 'Hết giờ nghỉ Pomodoro!',
-        'Quay lại ZENOX để lưu phiên học tập và phản hồi.'
+        'Quay lại ZENOX để lưu phiên học tập và phản hồi.',
+        'focus',
       );
     }
     setTimer((prev) => ({ ...prev, running: true, runStartedAt: Date.now() }));
   };
 
   const pause = () => {
-    cancelRestTimerNotification();
+    cancelRestTimerNotification('focus');
     setTimer((prev) => ({
       ...prev,
       running: false,
@@ -358,7 +360,7 @@ export const StudyFocusView: React.FC<StudyFocusViewProps> = ({
   };
 
   const reset = () => {
-    cancelRestTimerNotification();
+    cancelRestTimerNotification('focus');
     setTimer((prev) => ({
       ...prev,
       running: false,
@@ -374,7 +376,7 @@ export const StudyFocusView: React.FC<StudyFocusViewProps> = ({
   };
 
   const stopAndSave = () => {
-    cancelRestTimerNotification();
+    cancelRestTimerNotification('focus');
     handleFinishAndReflect(mode === 'stopwatch' ? elapsed : Math.max(0, phaseSeconds - remaining), false);
   };
 

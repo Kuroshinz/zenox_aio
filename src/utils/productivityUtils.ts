@@ -113,6 +113,7 @@ export function taskToCalendarEvent(
     startTime: task.startTime,
     endDate: task.dueDate,
     endTime: minutesToTimeString(endM),
+    reminders: task.reminders,
     allDay: false,
     calendarId: task.categoryId || 'tasks',
     color: categoryColor,

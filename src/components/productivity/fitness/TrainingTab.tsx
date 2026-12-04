@@ -104,6 +104,7 @@ import {
   triggerHaptic,
   scheduleRestTimerNotification,
   cancelRestTimerNotification,
+  pulseWhileVisible,
 } from '../../../utils/nativeBridge';
 
 interface TrainingTabProps {
@@ -497,20 +498,14 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
   const activeStartedAt = activeSession?.startedAt;
   useEffect(() => {
     if (activeStartedAt === undefined) return;
-    const tick = () => setClockNow(Date.now());
-    tick();
-    const interval = window.setInterval(tick, 1000);
-    document.addEventListener('visibilitychange', tick);
-    return () => {
-      window.clearInterval(interval);
-      document.removeEventListener('visibilitychange', tick);
-    };
+    return pulseWhileVisible(() => setClockNow(Date.now()), 1000);
   }, [activeStartedAt]);
 
   useEffect(() => {
     if (!currentRest || currentRest.endsAt > clockNow) return;
     if (clockNow - currentRest.endsAt <= 1500 && !document.hidden) playBeep();
     setRestTimer(null);
+    void cancelRestTimerNotification();
   }, [clockNow, currentRest, setRestTimer]);
 
   const stopRestTimer = () => {

@@ -88,7 +88,11 @@ export const EventModal: React.FC<EventModalProps> = ({
   const [meetUrl, setMeetUrl] = useState<string | undefined>(undefined);
   const [guests, setGuests] = useState<EventGuest[]>([]);
   const [guestInput, setGuestInput] = useState('');
-  const [reminderMinutes, setReminderMinutes] = useState<number>(30);
+  const [reminderText, setReminderText] = useState<string | null>(null);
+  const reminders = reminderText === null ? undefined : [...new Set(
+    reminderText.split(',').map((value) => value.trim()).filter(Boolean).map(Number)
+      .filter((value) => Number.isInteger(value) && value >= 0 && value <= 1440),
+  )];
   const [showOtherActions, setShowOtherActions] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [activeTab, setActiveTab] = useState<'details' | 'find_time'>('details');
@@ -165,7 +169,7 @@ export const EventModal: React.FC<EventModalProps> = ({
       setColor(eventToEdit.color || '#039BE5');
       setMeetUrl(eventToEdit.meetUrl);
       setGuests(eventToEdit.guests || []);
-      setReminderMinutes(eventToEdit.reminders?.[0] ?? 30);
+      setReminderText(eventToEdit.reminders?.join(', ') ?? null);
     } else {
       const today = initialDate || new Date().toISOString().split('T')[0];
       setTitle(initialTitle || '');
@@ -183,7 +187,7 @@ export const EventModal: React.FC<EventModalProps> = ({
       setMeetUrl(undefined);
       setGuests([]);
       setGuestInput('');
-      setReminderMinutes(30);
+      setReminderText(null);
     }
     setShowOtherActions(false);
   }, [eventToEdit, initialDate, initialTime, initialEndTime, initialTitle, initialAllDay, initialColor, initialType, isOpen]);
@@ -237,7 +241,7 @@ export const EventModal: React.FC<EventModalProps> = ({
       color,
       meetUrl,
       guests: guests.length > 0 ? guests : undefined,
-      reminders: [reminderMinutes],
+      reminders,
       isCompleted: eventToEdit?.isCompleted ?? false,
       createdAt: eventToEdit?.createdAt ?? Date.now(),
       updatedAt: Date.now(),
@@ -332,7 +336,7 @@ export const EventModal: React.FC<EventModalProps> = ({
                           color,
                           meetUrl,
                           guests: guests.length > 0 ? guests : undefined,
-                          reminders: [reminderMinutes],
+                          reminders,
                           createdAt: Date.now(),
                           updatedAt: Date.now(),
                         };
@@ -610,17 +614,22 @@ export const EventModal: React.FC<EventModalProps> = ({
             {/* Notification / Reminder */}
             <div className="flex items-center gap-3">
               <Bell className="w-5 h-5 text-gray-400 shrink-0" />
-              <div className="flex items-center gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
                 <span className="text-gray-300">{lang === 'vi' ? 'Thông báo' : 'Notification'}</span>
                 <input
-                  type="number"
-                  min="0"
-                  max="1440"
-                  value={reminderMinutes}
-                  onChange={(e) => setReminderMinutes(parseInt(e.target.value, 10) || 10)}
-                  className="w-16 bg-[#2d2e30] border border-gray-700 rounded-lg px-2 py-1 text-center text-white"
+                  type="text"
+                  aria-label={lang === 'vi' ? 'Các mốc nhắc tính bằng phút' : 'Reminder times in minutes'}
+                  placeholder={lang === 'vi' ? 'Ví dụ 10, 30, 60' : 'E.g. 10, 30, 60'}
+                  value={reminderText ?? ''}
+                  onChange={(e) => setReminderText(e.target.value)}
+                  className="w-36 bg-[#2d2e30] border border-gray-700 rounded-lg px-2 py-1 text-white"
                 />
-                <span className="text-gray-400">{lang === 'vi' ? 'phút' : 'minutes'}</span>
+                <button type="button" className="rounded-lg border border-gray-700 px-2 py-1" onClick={() => setReminderText(null)} aria-pressed={reminderText === null}>
+                  {lang === 'vi' ? 'Mặc định' : 'Default'}
+                </button>
+                <button type="button" className="rounded-lg border border-gray-700 px-2 py-1" onClick={() => setReminderText('')} aria-pressed={reminderText === ''}>
+                  {lang === 'vi' ? 'Tắt nhắc' : 'Off'}
+                </button>
               </div>
             </div>
 

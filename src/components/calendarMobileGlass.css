@@ -1,0 +1,86 @@
+.zenox-calendar-glass {
+  --zenox-glass: rgb(249 250 252 / 92%);
+  --zenox-opaque: #f9fafc;
+  background: var(--zenox-glass);
+  color: #171522;
+  border-color: rgb(100 116 139 / 25%);
+  -webkit-backdrop-filter: saturate(135%) blur(12px);
+  backdrop-filter: saturate(135%) blur(12px);
+}
+
+.dark .zenox-calendar-glass {
+  --zenox-glass: rgb(20 15 22 / 91%);
+  --zenox-opaque: #141016;
+  color: #fff;
+  border-color: rgb(255 255 255 / 14%);
+}
+
+.zenox-calendar-touch { min-height: 44px; }
+.zenox-calendar-mobile-bar { display: none; }
+
+.zenox-calendar-today {
+  margin: auto;
+  width: min(100% - 24px, 34rem);
+  max-height: min(84dvh, 48rem);
+  overscroll-behavior: contain;
+  border-width: 1px;
+  border-radius: 24px;
+  box-shadow: 0 14px 48px rgb(0 0 0 / 25%);
+}
+
+.zenox-calendar-today::backdrop { background: rgb(17 12 22 / 42%); }
+.zenox-calendar-today[open] { animation: zenox-calendar-in 160ms ease-out; }
+@keyframes zenox-calendar-in {
+  from { transform: translateY(8px); opacity: .5; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+@media (max-width: 767px) {
+  .zenox-calendar-mobile-bar {
+    display: grid;
+    order: 3;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    flex-shrink: 0;
+    gap: 3px;
+    margin: 0 8px max(8px, env(safe-area-inset-bottom));
+    padding: 3px;
+    border-width: 1px;
+    border-radius: 20px;
+  }
+  .zenox-calendar-mobile-bar > button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-height: 47px;
+    font-size: .72rem;
+    font-weight: 650;
+    border-radius: 16px;
+    transition: transform 120ms ease-out;
+  }
+  .zenox-calendar-mobile-bar > button:active { transform: scale(.96); }
+  .zenox-calendar-workspace[data-calendar-scrolled] .zenox-calendar-mobile-bar {
+    background: var(--zenox-opaque);
+    box-shadow: 0 3px 14px rgb(0 0 0 / 12%);
+  }
+  .zenox-calendar-today { margin: auto auto max(8px, env(safe-area-inset-bottom)); }
+  .zenox-calendar-action-bar [class*="backdrop-blur"] { -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+html[data-zenox-reduced-effects="true"] .zenox-calendar-glass {
+  background: var(--zenox-opaque);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-zenox-reduced-effects="true"] .zenox-calendar-today,
+html[data-zenox-reduced-effects="true"] .zenox-calendar-mobile-bar > button { animation: none; transition: none; }
+html[data-zenox-reduced-effects="true"] .view-slide-down-smooth:has(.zenox-calendar-workspace) { animation: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .zenox-calendar-today[open], .zenox-calendar-mobile-bar > button { animation: none; transition: none; }
+  .zenox-calendar-mobile-bar > button:active { transform: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .zenox-calendar-glass { background: var(--zenox-opaque); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}

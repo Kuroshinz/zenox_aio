@@ -18,6 +18,7 @@ interface CalendarActionBarProps {
   onPrev: () => void;
   onNext: () => void;
   onToday: () => void;
+  onTodayPanel?: () => void;
   view: CalendarViewType;
   onViewChange: (view: CalendarViewType) => void;
   lang: 'vi' | 'en';
@@ -42,6 +43,7 @@ export const CalendarActionBar: React.FC<CalendarActionBarProps> = ({
   onPrev,
   onNext,
   onToday,
+  onTodayPanel,
   view,
   onViewChange,
   lang,
@@ -98,7 +100,7 @@ export const CalendarActionBar: React.FC<CalendarActionBarProps> = ({
   };
 
   return (
-    <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5 sm:gap-3 px-3 sm:px-6 py-2.5 sm:py-3.5 bg-white/95 dark:bg-[#090306]/95 backdrop-blur-2xl border-b border-slate-200 dark:border-white/[0.08] rounded-t-2xl shadow-sm">
+    <div className="zenox-calendar-action-bar zenox-calendar-glass flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5 sm:gap-3 px-3 sm:px-6 py-2.5 sm:py-3.5 border-b rounded-t-2xl shadow-sm">
       {/* Left: Date navigation */}
       <div className="flex items-center justify-between sm:justify-start gap-2 sm:gap-3 flex-wrap">
         <h2 className="text-base sm:text-xl font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
@@ -109,7 +111,7 @@ export const CalendarActionBar: React.FC<CalendarActionBarProps> = ({
         <div className="flex items-center gap-1 bg-white/[0.04] dark:bg-white/[0.04] p-1 rounded-full border border-white/[0.12] shadow-[0_4px_20px_rgba(0,0,0,0.25)] backdrop-blur-2xl">
           <button
             onClick={onToday}
-            className="px-3 py-1 text-xs font-bold text-white hover:bg-white/[0.1] rounded-full transition-colors cursor-pointer"
+            className="px-3 py-1 text-xs font-bold text-slate-800 dark:text-white hover:bg-slate-500/10 rounded-full transition-colors cursor-pointer"
           >
             {lang === 'vi' ? 'Hôm nay' : 'Today'}
           </button>
@@ -128,6 +130,10 @@ export const CalendarActionBar: React.FC<CalendarActionBarProps> = ({
             <ChevronRight className="w-4 h-4" />
           </button>
         </div>
+        {onTodayPanel && <button type="button" onClick={onTodayPanel}
+          className="hidden md:inline-flex rounded-xl border border-slate-500/25 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-white">
+          {lang === 'vi' ? 'Lịch hôm nay & nhắc lịch' : 'Today & reminders'}
+        </button>}
 
         {/* Week Start Toggle (Monday vs Sunday) */}
         {onToggleWeekStart && (view === 'month' || view === 'week') && (

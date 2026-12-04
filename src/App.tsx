@@ -125,6 +125,8 @@ import { fetchCalendarFromICalUrl } from './services/googleCalendarUrlSync';
 import { Bell, FileText, LayoutDashboard, CalendarDays, Dumbbell, ListChecks, Wallet } from 'lucide-react';
 import { isAppShellEnvironment, syncNativeSystemTheme, triggerHaptic } from './utils/nativeBridge';
 import { CalendarActionBar } from './components/CalendarActionBar';
+import { CalendarMobileActions, CalendarTodayPanel } from './components/CalendarTodayPanel';
+import { useCalendarNotices } from './hooks/useCalendarNotices';
 import { ToastContainer } from './components/ToastContainer';
 
 export default function App() {
@@ -491,6 +493,21 @@ export default function App() {
   const [modalType, setModalType] = useState<EventType>('event');
 
   const [selectedEventForDetail, setSelectedEventForDetail] = useState<CalendarEvent | null>(null);
+  const [showCalendarToday, setShowCalendarToday] = useState(false);
+  const [reduceCalendarEffects, setReduceCalendarEffects] = usePersistentState('gcal_reduce_calendar_effects', false);
+  const calendarNotices = useCalendarNotices(calendarSources,
+    hydratedEventsUidRef.current === user?.uid ? user?.uid : undefined, lang, (date, eventId) => {
+    setCurrentDate(parseDateString(date));
+    setView('day');
+    const event = eventId ? allEventsRef.current.find((item) => item.id === eventId) : undefined;
+    if (event) setSelectedEventForDetail(event);
+    else setShowCalendarToday(true);
+  });
+  const noteCalendarUserEdit = calendarNotices.noteUserEdit;
+  useEffect(() => {
+    document.documentElement.dataset.zenoxReducedEffects = String(reduceCalendarEffects);
+    return () => { delete document.documentElement.dataset.zenoxReducedEffects; };
+  }, [reduceCalendarEffects]);
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
   const [isExportImportOpen, setIsExportImportOpen] = useState(false);
@@ -566,6 +583,7 @@ export default function App() {
 
   // 8. Event saving / updating handler
   const handleSaveEvent = useCallback((savedEvent: CalendarEvent) => {
+    noteCalendarUserEdit(savedEvent.id, savedEvent);
     // Editing a task-derived event updates the owning task instead of creating a
     // duplicate calendar event in `gcal_events`.
     if (savedEvent.id.startsWith('task-')) {
@@ -575,6 +593,7 @@ export default function App() {
         dueDate: savedEvent.startDate,
         startTime: savedEvent.allDay ? undefined : savedEvent.startTime,
         endTime: savedEvent.allDay ? undefined : savedEvent.endTime,
+        reminders: savedEvent.reminders,
       });
       return;
     }
@@ -700,9 +719,10 @@ export default function App() {
         `"${eventWithLink.title}" (${eventWithLink.startDate}${eventWithLink.allDay ? ' · Cả ngày' : ` lúc ${eventWithLink.startTime}`})`
       );
     }
-  }, [events, user, getFirestoreSyncUid, productivity.updateTask, isLiveSyncEnabled, lang]);
+  }, [events, user, getFirestoreSyncUid, productivity.updateTask, isLiveSyncEnabled, lang, noteCalendarUserEdit]);
 
   const handleDeleteEvent = useCallback((eventId: string) => {
+    noteCalendarUserEdit(eventId);
     // Task-derived calendar events are owned by the productivity store, not by
     // the persisted `gcal_events` array — route the delete to their real owner.
     if (eventId.startsWith('task-')) {
@@ -750,7 +770,7 @@ export default function App() {
       lang === 'vi' ? 'Đã xóa sự kiện!' : 'Event deleted!',
       target?.title || undefined
     );
-  }, [selectedEventForDetail, user, getFirestoreSyncUid, productivity.deleteTask, events, isLiveSyncEnabled, lang]);
+  }, [selectedEventForDetail, user, getFirestoreSyncUid, productivity.deleteTask, events, isLiveSyncEnabled, lang, noteCalendarUserEdit]);
 
   const handleResetCalendarFromScratch = useCallback(() => {
     const previousEvents = events;
@@ -2665,12 +2685,13 @@ export default function App() {
           view === 'fourDay' ||
           view === 'year' ||
           view === 'schedule' ? (
-            <div className="flex flex-col h-full bg-white dark:bg-white/[0.03] backdrop-blur-xl border border-slate-200 dark:border-white/[0.08] rounded-2xl shadow-xs overflow-hidden">
+            <div className="zenox-calendar-workspace flex flex-col h-full bg-white dark:bg-[#151017] border border-slate-200 dark:border-white/[0.08] rounded-2xl shadow-xs overflow-hidden">
               <CalendarActionBar
                 currentDate={currentDate}
                 onPrev={handleNavigatePrev}
                 onNext={handleNavigateNext}
                 onToday={handleNavigateToday}
+                onTodayPanel={() => setShowCalendarToday(true)}
                 view={view}
                 onViewChange={handleViewChange}
                 lang={lang}
@@ -2689,9 +2710,32 @@ export default function App() {
                 eventTypeFilter={eventTypeFilter}
                 onChangeEventTypeFilter={setEventTypeFilter}
               />
+              {calendarNotices.changes.length > 0 && (
+                <div role="status" className="flex flex-wrap items-center justify-between gap-1 border-b border-amber-500/20 bg-amber-500/10 px-3 py-1.5 text-xs text-slate-900 dark:text-amber-100">
+                  <span>{lang === 'vi' ? 'Lịch đã thay đổi. Bạn có muốn sửa?' : 'Your schedule changed. Review it?'}</span>
+                  <button type="button" className="zenox-calendar-touch rounded-lg px-2 font-bold" onClick={() => setShowCalendarToday(true)}>
+                    {lang === 'vi' ? 'Xem và sửa' : 'Review and edit'}
+                  </button>
+                  <button type="button" className="zenox-calendar-touch rounded-lg px-2" onClick={() => calendarNotices.setChanges([])}>
+                    {lang === 'vi' ? 'Giữ lịch hiện tại' : 'Keep current schedule'}
+                  </button>
+                </div>
+              )}
+              <CalendarMobileActions lang={lang}
+                onToday={() => { handleNavigateToday(); setShowCalendarToday(true); }}
+                onAdd={() => setIsQuickAddOpen(true)}
+                onPlan={() => setIsLifeCopilotOpen(true)} />
 
               <div
                 className="flex-1 overflow-hidden relative"
+                onScrollCapture={(event) => {
+                  if (!(event.target instanceof HTMLElement) || event.target.scrollHeight <= event.target.clientHeight) return;
+                  const workspace = event.currentTarget.parentElement;
+                  const scrolled = event.target.scrollTop > 8;
+                  if (workspace?.hasAttribute('data-calendar-scrolled') !== scrolled) {
+                    workspace?.toggleAttribute('data-calendar-scrolled', scrolled);
+                  }
+                }}
                 onTouchStart={(e) => {
                   if (e.touches.length === 1) {
                     calendarSwipeStartRef.current = {
@@ -3222,6 +3266,27 @@ export default function App() {
       />
 
       {/* Event Details Floating Card */}
+      {showCalendarToday && (
+        <CalendarTodayPanel lang={lang} notices={calendarNotices} reduceEffects={reduceCalendarEffects}
+          onReduceEffects={setReduceCalendarEffects} onClose={() => setShowCalendarToday(false)}
+          onEvent={(date, event) => {
+            setShowCalendarToday(false);
+            setCurrentDate(parseDateString(date));
+            setView('day');
+            setSelectedEventForDetail(event);
+          }}
+          onReview={(date, event) => {
+            setShowCalendarToday(false);
+            setCurrentDate(parseDateString(date));
+            if (isConfirmedWorkoutCalendarEvent(event)) {
+              localStorage.setItem('vortex_health_subtab', 'training');
+              setView('health');
+            } else {
+              setView('day');
+              setSelectedEventForDetail(event);
+            }
+          }} />
+      )}
       {selectedEventForDetail && (
         <EventDetailCard
           event={selectedEventForDetail}
