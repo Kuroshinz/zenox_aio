@@ -37,6 +37,7 @@ export interface ProductivitySnapshotData {
   ctgProfile?: CtgProfile;
   bodyPoints?: BodyPoint[];
   plannedSessions?: PlannedSession[];
+  plannedSessionDeletions?: Record<string, number>;
   workoutSessions?: WorkoutSession[];
   sportSessions?: SportSession[];
   meals?: MealLog[];
@@ -113,6 +114,9 @@ export function parseProductivityBackup(raw: unknown): ProductivityBackup | null
     ctgProfile: isObject(raw.ctgProfile) ? (raw.ctgProfile as unknown as CtgProfile) : undefined,
     bodyPoints: isArray(raw.bodyPoints) ? (raw.bodyPoints as BodyPoint[]) : undefined,
     plannedSessions: isArray(raw.plannedSessions) ? (raw.plannedSessions as PlannedSession[]) : undefined,
+    plannedSessionDeletions: isObject(raw.plannedSessionDeletions)
+      ? Object.fromEntries(Object.entries(raw.plannedSessionDeletions).filter(([, value]) => typeof value === 'number' && Number.isFinite(value))) as Record<string, number>
+      : undefined,
     workoutSessions: isArray(raw.workoutSessions) ? (raw.workoutSessions as WorkoutSession[]) : undefined,
     sportSessions: isArray(raw.sportSessions) ? (raw.sportSessions as SportSession[]) : undefined,
     meals: isArray(raw.meals) ? (raw.meals as MealLog[]) : undefined,

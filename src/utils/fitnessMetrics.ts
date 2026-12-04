@@ -273,7 +273,7 @@ export function etaWeeks(current: number, target: number, ratePerWeek: number): 
 
 /** Mifflin–St Jeor formula */
 export function bmr(profile: CtgProfile, weightKg: number): number {
-  if (weightKg <= 0 || profile.heightCm <= 0 || profile.age <= 0) return 0;
+  if (![weightKg, profile.heightCm, profile.age].every((value) => Number.isFinite(value) && value > 0)) return 0;
   const base = 10 * weightKg + 6.25 * profile.heightCm - 5 * profile.age;
   const value = profile.sex === 'male' ? base + 5 : base - 161;
   return Math.round(value);
@@ -281,15 +281,15 @@ export function bmr(profile: CtgProfile, weightKg: number): number {
 
 export function tdee(profile: CtgProfile, weightKg: number): number {
   const base = bmr(profile, weightKg);
-  if (base === 0) return 0;
-  return Math.round(base * ACTIVITY_FACTOR[profile.activity]);
+  const multiplier = ACTIVITY_FACTOR[profile.activity];
+  return Number.isFinite(multiplier) ? Math.round(base * multiplier) : 0;
 }
 
 /** Goal-driven kcal target: −15% to cut, +10% to bulk, flat to maintain. */
 export function calorieTarget(tdeeValue: number, goal: Goal, offset = 0): number {
-  if (tdeeValue <= 0) return 0;
+  if (!Number.isFinite(tdeeValue) || tdeeValue <= 0) return 0;
   const factor = goal === 'cut' ? 0.85 : goal === 'bulk' ? 1.1 : 1;
-  return Math.round(tdeeValue * factor + offset);
+  return Math.round(tdeeValue * factor + (Number.isFinite(offset) ? offset : 0));
 }
 
 export interface MacroTargets {
@@ -314,12 +314,13 @@ export function macroTargets(
     override &&
     ((override.protein ?? 0) > 0 || (override.carbs ?? 0) > 0 || (override.fat ?? 0) > 0 || (override.kcal ?? 0) > 0)
   ) {
-    const p = override.protein ?? Math.round(weightKg * (goal === 'cut' ? 2.0 : 1.8));
+    const energy = override.kcal || kcal;
+    const p = override.protein ?? Math.round((Number.isFinite(weightKg) ? weightKg : 0) * (goal === 'cut' ? 2.0 : 1.8));
     const defaultFat = goal === 'cut'
-      ? Math.max(30, Math.min(55, Math.round((kcal * 0.2) / 9)))
-      : Math.round((kcal * 0.25) / 9);
+      ? Math.max(30, Math.min(55, Math.round((energy * 0.2) / 9)))
+      : Math.round((energy * 0.25) / 9);
     const f = override.fat ?? defaultFat;
-    const c = override.carbs ?? Math.max(0, Math.round((kcal - p * 4 - f * 9) / 4));
+    const c = override.carbs ?? Math.max(0, Math.round((energy - p * 4 - f * 9) / 4));
     const totalKcal = override.kcal || Math.round(p * 4 + c * 4 + f * 9);
     return {
       kcal: totalKcal,
@@ -330,7 +331,7 @@ export function macroTargets(
     };
   }
 
-  if (kcal <= 0 || weightKg <= 0) {
+  if (!Number.isFinite(kcal) || !Number.isFinite(weightKg) || kcal <= 0 || weightKg <= 0) {
     return { kcal: 0, protein: 0, carbs: 0, fat: 0, manual: false };
   }
 

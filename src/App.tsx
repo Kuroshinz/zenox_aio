@@ -31,6 +31,7 @@ import {
   deduplicateEvents,
   isDemoEventId,
   isConfirmedWorkoutCalendarEvent,
+  isWorkoutCalendarEvent,
   findConflictingEvents,
   resolveNonConflictingSlot,
 } from './utils/calendarUtils';
@@ -3042,34 +3043,31 @@ export default function App() {
                   events={events}
                   workoutSchedulingEvents={calendarSources}
                   onClearWorkoutEventsFromCalendar={async () => {
-                    const isWorkoutEvent = (e: CalendarEvent) =>
-                      e.id.startsWith('scheduled-wo-') ||
-                      e.id.startsWith('ctg-workout-') ||
-                      (e.calendarId === 'health' &&
-                        (e.title.includes('💪') || e.title.includes('[ZENOX]')));
-
-                    const workoutEventsToRemove = events.filter(isWorkoutEvent);
+                    const workoutEventsToRemove = eventsRef.current.filter(isWorkoutCalendarEvent);
                     if (workoutEventsToRemove.length === 0) return 0;
 
-                    setEvents((prev) => prev.filter((e) => !isWorkoutEvent(e)));
+                    const ids = new Set(workoutEventsToRemove.map((event) => event.id));
+                    for (const id of ids) noteCalendarUserEdit(id);
+                    setEvents((previous) => previous.filter((event) => !ids.has(event.id)));
+                    if (selectedEventForDetail && ids.has(selectedEventForDetail.id)) setSelectedEventForDetail(null);
 
-                    try {
-                      for (const ev of workoutEventsToRemove) {
-                        const gId = getGoogleEventId(ev);
-                        if (gId) {
-                          enqueueGoogleSyncOp(
-                            { kind: 'delete', googleEventId: gId, localId: ev.id, timestamp: Date.now() },
-                            user?.uid
-                          );
-                        }
-                      }
-                      const token = await getAccessToken();
-                      if (token) {
-                        await flushGoogleSyncOutbox(token, user?.uid);
-                      }
-                    } catch (e) {
-                      console.warn('GCal delete error:', e);
+                    let hasGoogleDeletes = false;
+                    for (const event of workoutEventsToRemove) {
+                      const googleId = getGoogleEventId(event);
+                      if (!googleId) continue;
+                      hasGoogleDeletes = true;
+                      enqueueGoogleSyncOp(
+                        { kind: 'delete', googleEventId: googleId, localId: event.id, timestamp: Date.now() },
+                        user?.uid,
+                      );
                     }
+                    const firestoreUid = getFirestoreSyncUid(user);
+                    await Promise.all([
+                      firestoreUid && import('./services/firestoreSync').then(({ deleteEventFromFirestore }) =>
+                        Promise.all([...ids].map((id) => deleteEventFromFirestore(firestoreUid, id)))
+                      ),
+                      hasGoogleDeletes && getAccessToken().then((token) => token ? flushGoogleSyncOutbox(token, user?.uid) : undefined),
+                    ]);
                     return workoutEventsToRemove.length;
                   }}
                   onBatchScheduleToCalendar={(newEvents: CalendarEvent[]) => {

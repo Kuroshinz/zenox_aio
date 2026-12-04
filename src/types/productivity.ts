@@ -318,6 +318,10 @@ export interface AwayBreakPeriod {
   preserveStreaks: boolean;
 }
 
+export type CompetitionMilestone =
+  | { date: string; name: string; updatedAt: number }
+  | { date: null; updatedAt: number };
+
 export interface CtgProfile {
   name: string;
   email?: string;
@@ -334,6 +338,7 @@ export interface CtgProfile {
   branchId?: string;
   trainerName?: string;
   trainingStartDate?: string; // YYYY-MM-DD user-configurable first training day
+  competition?: CompetitionMilestone;
   awayMode?: AwayBreakPeriod;
   /** True only after the user enters or confirms their own real body biometrics. */
   biometricsCompleted?: boolean;
@@ -535,6 +540,7 @@ export interface PlannedSession {
   weekMoves?: Record<string, string>;
   /** Confirmed times keyed by the ISO date of the week's Monday. */
   weekSlots?: Record<string, WorkoutWeekSlot>;
+  createdAt?: number;
   updatedAt?: number;
 }
 
@@ -666,6 +672,8 @@ export interface CustomRecipe {
   createdAt: number;
 }
 
+export type DailyMacroTemplate = 'standard' | 'training' | 'rest' | 'refeed';
+
 export interface DailyTargetSnapshot {
   date: string;
   kcal: number;
@@ -673,6 +681,8 @@ export interface DailyTargetSnapshot {
   carbs: number;
   fat: number;
   goal: Goal;
+  template?: DailyMacroTemplate;
+  updatedAt?: number;
 }
 
 export interface NutritionSettings {

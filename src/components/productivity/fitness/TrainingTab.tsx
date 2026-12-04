@@ -325,7 +325,11 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
     try {
       if (onClearWorkoutEventsFromCalendar) {
         const removed = await onClearWorkoutEventsFromCalendar();
-        notifySuccess('Đã gỡ lịch tập!', `Đã xóa toàn bộ ${removed || workoutEventsCount} buổi tập khỏi Lịch.`);
+        if (typeof removed === 'number' && removed === 0) {
+          notifyInfo('Lịch đã được cập nhật', 'Không còn buổi tập nào để gỡ.');
+        } else {
+          notifySuccess('Đã gỡ lịch tập!', `Đã xóa ${removed ?? workoutEventsCount} buổi tập khỏi Lịch.`);
+        }
       }
     } catch (err: any) {
       notifyError('Lỗi xóa lịch tập', err?.message || 'Không thể xóa các buổi tập.');

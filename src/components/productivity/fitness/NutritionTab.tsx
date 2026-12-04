@@ -1,3 +1,5 @@
+import type { DailyMacroTemplate } from '../../../types/productivity';
+import { isUsableDailyTarget } from '../../../utils/dailyMacroTargets';
 import React, { useMemo, useState } from 'react';
 import {
   Utensils,
@@ -86,6 +88,7 @@ import {
   calculateRecipePerServing,
   calculateMacroAdherenceReport,
   calculateMacroConsistencyHeatmap,
+  addDays,
   formatDateString,
 } from '../../../utils/fitnessMetrics';
 import { Donut, ProgressBar, StackedBar } from '../../charts/SimpleCharts';
@@ -167,7 +170,7 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
       fat: f,
     };
 
-    onAddMealLog({
+    logMealWithSnapshot({
       date: selectedDate,
       slot: selectedSlot,
       description: `${title} (P:${p}g, C:${c}g, F:${f}g - ${directKcal} kcal)`,
@@ -283,8 +286,6 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
     return 'maintain';
   }, [ctgActivePhase, profile.goal]);
 
-  // Carb Cycling Strategy Mode (Chuẩn ZENOX / CTG)
-  const [carbCyclingMode, setCarbCyclingMode] = useState<'training' | 'rest' | 'refeed'>('training');
   const userTdee = tdee(profile, userWeightKg);
   const fallbackTargetKcal = calorieTarget(userTdee, activeGoal, nutritionSettings.tdeeOffset);
   const manualOverride = nutritionSettings?.overrides?.[activeGoal];
@@ -314,12 +315,22 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
     [baseTargets, activeGoal]
   );
 
-  const targets = useMemo(() => {
-    if (carbCyclingMode === 'training') return cyclingTargets.trainingDay;
-    if (carbCyclingMode === 'rest') return cyclingTargets.restDay;
-    return cyclingTargets.refeedDay;
-  }, [carbCyclingMode, cyclingTargets]);
-  const isRefeedMode = carbCyclingMode === 'refeed';
+  const storedDailyTarget = nutritionSettings.targetSnapshots?.[selectedDate];
+  const savedTarget = storedDailyTarget && isUsableDailyTarget(storedDailyTarget) ? storedDailyTarget : undefined;
+  const targets = savedTarget ?? baseTargets;
+  const targetTemplates = {
+    standard: baseTargets,
+    training: cyclingTargets.trainingDay,
+    rest: cyclingTargets.restDay,
+    refeed: cyclingTargets.refeedDay,
+  };
+  const templateLabels: Record<DailyMacroTemplate, string> = {
+    standard: 'Mục tiêu chuẩn',
+    training: 'Ngày tập',
+    rest: 'Ngày nghỉ',
+    refeed: 'Ngày refeed',
+  };
+  const templates: DailyMacroTemplate[] = ['standard', 'training', 'rest', 'refeed'];
 
   // Adaptive Metabolic Expenditure & Trend Weight (ZENOX Sports Science signature)
   const trendWeights = useMemo(() => calculateTrendWeights(bodyPoints || []), [bodyPoints]);
@@ -428,22 +439,28 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
     [meals, baseTargets.kcal, baseTargets.protein, nutritionSettings.targetSnapshots, selectedDate, profile.awayMode]
   );
 
-  // Lock historical daily macro target snapshot when logging meals so future goal changes don't skew past adherence
-  const lockSnapshotIfNeeded = (dateStr: string) => {
-    if (!nutritionSettings.targetSnapshots?.[dateStr]) {
-      onUpdateNutritionSettings({
-        targetSnapshots: {
-          ...(nutritionSettings.targetSnapshots || {}),
-          [dateStr]: {
-            date: dateStr,
-            kcal: targets.kcal,
-            protein: targets.protein,
-            carbs: targets.carbs,
-            fat: targets.fat,
-            goal: activeGoal,
-          },
+  const saveDailyTarget = (date: string, template: DailyMacroTemplate) => {
+    const target = targetTemplates[template];
+    if (!date || !isUsableDailyTarget(target)) return;
+    onUpdateNutritionSettings({
+      targetSnapshots: {
+        [date]: {
+          date,
+          kcal: target.kcal,
+          protein: target.protein,
+          carbs: target.carbs,
+          fat: target.fat,
+          goal: activeGoal,
+          template,
+          updatedAt: Math.max(Date.now(), (nutritionSettings.targetSnapshots?.[date]?.updatedAt ?? 0) + 1),
         },
-      });
+      },
+    });
+  };
+
+  const lockSnapshotIfNeeded = (date: string) => {
+    if (date === todayString() && !nutritionSettings.targetSnapshots?.[date]) {
+      saveDailyTarget(date, 'standard');
     }
   };
 
@@ -453,12 +470,13 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
   };
 
   const handleCopyYesterdayMeals = () => {
-    const yesterdayDate = formatDateString(new Date(new Date(selectedDate).getTime() - 86400000));
+    const yesterdayDate = addDays(selectedDate, -1);
     const yesterdayMeals = meals.filter((m) => m.date === yesterdayDate);
     if (yesterdayMeals.length === 0) {
       notifyInfo('Không có dữ liệu hôm qua', `Ngày ${yesterdayDate} chưa có bữa ăn nào để sao chép.`);
       return;
     }
+    lockSnapshotIfNeeded(selectedDate);
     for (const m of yesterdayMeals) {
       onAddMealLog({
         date: selectedDate,
@@ -478,16 +496,16 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
     setIsApplyingAdaptive(true);
 
     const recKcal = threeTierTdee.recommendedTargetKcal;
-    const calcCarbs = Math.max(50, Math.round((recKcal - targets.protein * 4 - targets.fat * 9) / 4));
+    const calcCarbs = Math.max(50, Math.round((recKcal - baseTargets.protein * 4 - baseTargets.fat * 9) / 4));
 
     onUpdateNutritionSettings({
       overrides: {
         ...(nutritionSettings.overrides || {}),
-        [profile.goal]: {
+        [activeGoal]: {
           kcal: recKcal,
-          protein: targets.protein,
+          protein: baseTargets.protein,
           carbs: calcCarbs,
-          fat: targets.fat,
+          fat: baseTargets.fat,
         },
       },
       appliedTdeeKcal: threeTierTdee.inferredTdee,
@@ -495,9 +513,9 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
       appliedTdeeStartWeightKg: userWeightKg,
     });
     setOverrideKcal(String(recKcal));
-    setOverrideProtein(String(targets.protein));
+    setOverrideProtein(String(baseTargets.protein));
     setOverrideCarbs(String(calcCarbs));
-    setOverrideFat(String(targets.fat));
+    setOverrideFat(String(baseTargets.fat));
 
     setTimeout(() => {
       setIsApplyingAdaptive(false);
@@ -514,7 +532,7 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
 
   const handleClearAppliedTDEE = () => {
     const nextOverrides = { ...(nutritionSettings.overrides || {}) };
-    delete nextOverrides[profile.goal];
+    delete nextOverrides[activeGoal];
     onUpdateNutritionSettings({
       overrides: nextOverrides,
       appliedTdeeKcal: undefined,
@@ -530,7 +548,7 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
 
 
   const isAdaptiveApplied = useMemo(() => {
-    const currentOverride = nutritionSettings.overrides?.[profile.goal];
+    const currentOverride = nutritionSettings.overrides?.[activeGoal];
     if (nutritionSettings.appliedTdeeKcal) {
       if (
         ctgActivePhase &&
@@ -544,11 +562,11 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
     }
     if (!currentOverride || !currentOverride.kcal) return false;
     return Math.abs(currentOverride.kcal - threeTierTdee.recommendedTargetKcal) <= 5;
-  }, [nutritionSettings.appliedTdeeKcal, nutritionSettings.overrides, profile.goal, threeTierTdee.recommendedTargetKcal, ctgActivePhase]);
+  }, [nutritionSettings.appliedTdeeKcal, nutritionSettings.overrides, activeGoal, threeTierTdee.recommendedTargetKcal, ctgActivePhase]);
 
   const isSyncedWithCtgPhase = useMemo(() => {
     if (!ctgActivePhase || isAdaptiveApplied) return !ctgActivePhase;
-    const currentOverride = nutritionSettings.overrides?.[profile.goal];
+    const currentOverride = nutritionSettings.overrides?.[activeGoal];
     if (currentOverride && currentOverride.kcal) {
       const diffKcal = Math.abs(currentOverride.kcal - ctgActivePhase.targetKcal);
       const diffProtein = Math.abs((currentOverride.protein || 0) - ctgActivePhase.macros.protein);
@@ -557,7 +575,7 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
     const diffKcal = Math.abs(baseTargets.kcal - ctgActivePhase.targetKcal);
     const diffProtein = Math.abs(baseTargets.protein - ctgActivePhase.macros.protein);
     return diffKcal <= 10 && diffProtein <= 2;
-  }, [ctgActivePhase, isAdaptiveApplied, nutritionSettings.overrides, profile.goal, baseTargets]);
+  }, [ctgActivePhase, isAdaptiveApplied, nutritionSettings.overrides, activeGoal, baseTargets]);
 
   const handleSyncWithCtgPhase = () => {
     if (!ctgActivePhase) return;
@@ -567,7 +585,7 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
     onUpdateNutritionSettings({
       overrides: {
         ...(nutritionSettings.overrides || {}),
-        [profile.goal]: {
+        [activeGoal]: {
           kcal: ctgActivePhase.targetKcal,
           protein: ctgActivePhase.macros.protein,
           carbs: ctgActivePhase.macros.carbs,
@@ -597,7 +615,7 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
   };
 
   // Macro override form state
-  const currentOverride = nutritionSettings.overrides[profile.goal];
+  const currentOverride = nutritionSettings.overrides?.[activeGoal];
   const [overrideKcal, setOverrideKcal] = useState(String(currentOverride?.kcal || ''));
   const [overrideProtein, setOverrideProtein] = useState(String(currentOverride?.protein || ''));
   const [overrideCarbs, setOverrideCarbs] = useState(String(currentOverride?.carbs || ''));
@@ -879,7 +897,7 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
           {/* Card 2: Recommended Target */}
           <div className="p-3 rounded-xl bg-white/[0.03] border border-white/[0.08]">
             <div className="text-[10px] uppercase font-bold text-amber-400 flex items-center justify-between">
-              <span>Calo Đề Xuất Thực Tế ({GOAL_LABEL[profile.goal]})</span>
+              <span>Calo Đề Xuất Thực Tế ({GOAL_LABEL[activeGoal]})</span>
               <Target className="w-3 h-3 text-amber-400" />
             </div>
             <div className="text-lg font-black font-mono text-amber-300 mt-1">
@@ -988,119 +1006,36 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
         </div>
       </div>
 
-      {/* CTG Carb Cycling Day Strategy Selector */}
-      <div className="bg-white dark:bg-white/[0.03] backdrop-blur-xl border border-slate-200 dark:border-white/[0.08] rounded-2xl p-4 md:p-5 shadow-xs space-y-3.5">
-        <div className="flex items-center justify-between border-b border-gray-100 dark:border-white/[0.08] pb-2.5">
-          <div>
-            <h3 className="text-xs font-bold text-gray-900 dark:text-gray-100 uppercase tracking-wider flex items-center gap-2">
-              <Flame className="w-4 h-4 text-amber-500" />
-              Chiến Lược Carb Cycling (Chuẩn ZENOX Pro)
-            </h3>
-            <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
-              Luân phiên tinh bột theo ngày tập và ngày nghỉ để tối đa hóa hiệu suất nâng tạ mà không bị tích mỡ thừa.
+      <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-white/10 dark:bg-white/[0.03]" aria-label="Mục tiêu macro theo ngày">
+        <div>
+          <h3 className="text-sm font-bold">Mục tiêu macro theo ngày</h3>
+          <p className="mt-1 text-xs text-gray-600 dark:text-gray-400">
+            {savedTarget ? 'Đang xem mục tiêu đã lưu.' : 'Đang dùng mục tiêu chuẩn hiện tại.'} Chọn một mẫu để lưu riêng cho ngày {selectedDate}.
+          </p>
+          {isUsableDailyTarget(targets) && (
+            <p className="mt-1 text-xs font-semibold">
+              Đang áp dụng {targets.kcal.toLocaleString('vi-VN')} kcal · Đạm {targets.protein} g · Carb {targets.carbs} g · Chất béo {targets.fat} g
             </p>
-          </div>
-
-          <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-            {carbCyclingMode === 'training' ? '🏋️ Ngày Tập Luyện' : carbCyclingMode === 'rest' ? '🛌 Ngày Nghỉ Phục Hồi' : '⚡ Ngày Refeed'}
-          </span>
+          )}
         </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          {/* Option 1: Training Day */}
-          <button
-            type="button"
-            onClick={() => setCarbCyclingMode('training')}
-            className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-2 ${
-              carbCyclingMode === 'training'
-                ? 'bg-rose-500/15 border-rose-500/60 ring-2 ring-rose-500/40 text-rose-300'
-                : 'bg-gray-50/50 dark:bg-white/[0.02] border-slate-200 dark:border-white/[0.08] hover:border-rose-400/40 text-gray-400'
-            }`}
-          >
-            <div>
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-gray-900 dark:text-white flex items-center gap-1.5">
-                  <Dumbbell className="w-3.5 h-3.5 text-rose-500" />
-                  Ngày Tập Luyện (High Carb)
+        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+          {templates.map((template) => {
+            const target = targetTemplates[template];
+            const isSelected = savedTarget ? savedTarget.template === template : template === 'standard';
+            return (
+              <button key={template} type="button" aria-pressed={isSelected}
+                disabled={!selectedDate || !isUsableDailyTarget(target)}
+                onClick={() => saveDailyTarget(selectedDate, template)}
+                className="min-w-0 rounded-xl border border-slate-200 p-3 text-left aria-pressed:border-indigo-500 aria-pressed:bg-indigo-50 disabled:opacity-50 dark:border-white/10 dark:aria-pressed:border-indigo-400 dark:aria-pressed:bg-indigo-950/40">
+                <span className="block text-xs font-bold">{templateLabels[template]}</span>
+                <span className="mt-1 block text-xs text-gray-600 dark:text-gray-300">
+                  {isUsableDailyTarget(target) ? target.kcal.toLocaleString('vi-VN') + ' kcal' : 'Thiếu mục tiêu'}
                 </span>
-                {carbCyclingMode === 'training' && (
-                  <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase bg-rose-600 text-white">
-                    Đang chọn
-                  </span>
-                )}
-              </div>
-              <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1 leading-relaxed">
-                Tăng tinh bột nạp trước & sau buổi tập để nạp đầy kho glycogen cơ bắp và tối đa hóa sức mạnh phát lực.
-              </p>
-            </div>
-            <div className="pt-2 border-t border-gray-100 dark:border-white/[0.08] font-mono text-[11px] text-gray-700 dark:text-gray-300">
-              <span className="font-bold text-rose-600 dark:text-rose-400">{cyclingTargets.trainingDay.kcal} kcal</span> · P: {cyclingTargets.trainingDay.protein}g · C: {cyclingTargets.trainingDay.carbs}g · F: {cyclingTargets.trainingDay.fat}g
-            </div>
-          </button>
-
-          {/* Option 2: Rest Day */}
-          <button
-            type="button"
-            onClick={() => setCarbCyclingMode('rest')}
-            className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-2 ${
-              carbCyclingMode === 'rest'
-                ? 'bg-cyan-500/15 border-cyan-500/60 ring-2 ring-cyan-500/40 text-cyan-300'
-                : 'bg-gray-50/50 dark:bg-white/[0.02] border-slate-200 dark:border-white/[0.08] hover:border-cyan-400/40 text-gray-400'
-            }`}
-          >
-            <div>
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-gray-900 dark:text-white flex items-center gap-1.5">
-                  <Coffee className="w-3.5 h-3.5 text-cyan-500" />
-                  Ngày Nghỉ Phục Hồi (Low Carb)
-                </span>
-                {carbCyclingMode === 'rest' && (
-                  <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase bg-cyan-600 text-white">
-                    Đang chọn
-                  </span>
-                )}
-              </div>
-              <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1 leading-relaxed">
-                Hạ lượng carb xuống, tăng chất béo tốt (omega-3, dầu olive) để phục hồi hệ thần kinh và khớp.
-              </p>
-            </div>
-            <div className="pt-2 border-t border-gray-100 dark:border-white/[0.08] font-mono text-[11px] text-gray-700 dark:text-gray-300">
-              <span className="font-bold text-cyan-600 dark:text-cyan-400">{cyclingTargets.restDay.kcal} kcal</span> · P: {cyclingTargets.restDay.protein}g · C: {cyclingTargets.restDay.carbs}g · F: {cyclingTargets.restDay.fat}g
-            </div>
-          </button>
-
-          {/* Option 3: Refeed Day */}
-          <button
-            type="button"
-            onClick={() => setCarbCyclingMode('refeed')}
-            className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-2 ${
-              carbCyclingMode === 'refeed'
-                ? 'bg-amber-500/15 border-amber-500/60 ring-2 ring-amber-500/40 text-amber-300'
-                : 'bg-gray-50/50 dark:bg-white/[0.02] border-slate-200 dark:border-white/[0.08] hover:border-amber-400/40 text-gray-400'
-            }`}
-          >
-            <div>
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-gray-900 dark:text-white flex items-center gap-1.5">
-                  <Flame className="w-3.5 h-3.5 text-amber-500" />
-                  Ngày Refeed (Leptin Reset)
-                </span>
-                {carbCyclingMode === 'refeed' && (
-                  <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase bg-amber-500 text-black">
-                    Đang chọn
-                  </span>
-                )}
-              </div>
-              <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1 leading-relaxed">
-                Siêu nạp carbohydrate tinh khiết, ép Fat &lt; 30g để kích thích reset hormone Leptin và tăng trao đổi chất.
-              </p>
-            </div>
-            <div className="pt-2 border-t border-gray-100 dark:border-white/[0.08] font-mono text-[11px] text-gray-700 dark:text-gray-300">
-              <span className="font-bold text-amber-600 dark:text-amber-400">{cyclingTargets.refeedDay.kcal} kcal</span> · P: {cyclingTargets.refeedDay.protein}g · C: {cyclingTargets.refeedDay.carbs}g · F: {cyclingTargets.refeedDay.fat}g
-            </div>
-          </button>
+              </button>
+            );
+          })}
         </div>
-      </div>
+      </section>
 
       {/* Protein Distribution & Leucine / MPS Threshold Tracker (ZENOX Pro) */}
       <div className="bg-white dark:bg-white/[0.03] backdrop-blur-xl border border-slate-200 dark:border-white/[0.08] rounded-2xl p-4 md:p-5 shadow-xs space-y-3.5">
@@ -1180,7 +1115,7 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center whitespace-nowrap px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-600 text-white shrink-0">
-              Dinh Dưỡng Theo Mục Tiêu ({GOAL_LABEL[profile.goal]})
+              Dinh Dưỡng Theo Mục Tiêu ({GOAL_LABEL[activeGoal]})
             </span>
             <span className="text-xs text-gray-500 dark:text-gray-400">
               TDEE: {userTdee} kcal · BMR nền: Mifflin–St Jeor
@@ -1198,7 +1133,7 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
           <input
             type="date"
             value={selectedDate}
-            onChange={(e) => setSelectedDate(e.target.value)}
+            onChange={(e) => { if (e.target.value) setSelectedDate(e.target.value); }}
             className="text-xs px-3 py-2 rounded-xl border border-gray-300 dark:border-white/[0.1] bg-white dark:bg-gray-800 dark:[color-scheme:dark] text-gray-800 dark:text-gray-100"
           />
           <button
@@ -1467,31 +1402,12 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
             <div>
               <div className="text-[10px] text-gray-400 uppercase font-sans">Mục tiêu {selectedDate}</div>
               <div className="font-bold text-gray-900 dark:text-white mt-0.5">
-                {nutritionSettings.targetSnapshots?.[selectedDate]
-                  ? `Đã chốt (${nutritionSettings.targetSnapshots[selectedDate].kcal})`
-                  : 'Chưa chốt'}
+                {savedTarget ? 'Đã lưu ' + savedTarget.kcal + ' kcal' : 'Chưa lưu mục tiêu riêng'}
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                onUpdateNutritionSettings({
-                  targetSnapshots: {
-                    ...(nutritionSettings.targetSnapshots || {}),
-                    [selectedDate]: {
-                      date: selectedDate,
-                      kcal: targets.kcal,
-                      protein: targets.protein,
-                      carbs: targets.carbs,
-                      fat: targets.fat,
-                      goal: activeGoal,
-                    },
-                  },
-                });
-                notifySuccess('Đã chốt mục tiêu ngày!', `Mục tiêu ngày ${selectedDate} được giữ cố định ở ${targets.kcal} kcal (${targets.protein}g đạm).`);
-              }}
-              className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-sans font-bold cursor-pointer shrink-0"
-            >
+            <button type="button" disabled={Boolean(savedTarget) || !selectedDate || !isUsableDailyTarget(baseTargets)}
+              onClick={() => saveDailyTarget(selectedDate, 'standard')}
+              className="shrink-0 rounded-lg bg-emerald-600 px-2 py-1 text-[10px] font-bold text-white disabled:opacity-50">
               Chốt ngày
             </button>
           </div>
@@ -2285,7 +2201,7 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
             <div className="flex items-center justify-between border-b border-gray-100 dark:border-white/[0.08] pb-3">
               <h3 className="text-sm font-bold text-gray-900 dark:text-gray-100 flex items-center gap-2">
                 <Sliders className="w-4 h-4 text-emerald-600" />
-                Tùy Chỉnh Mục Tiêu Calo & Đa Lượng ({GOAL_LABEL[profile.goal]})
+                Tùy Chỉnh Mục Tiêu Calo & Đa Lượng ({GOAL_LABEL[activeGoal]})
               </h3>
               <button
                 type="button"
@@ -2365,7 +2281,7 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
                 type="button"
                 onClick={() => {
                   const updatedOverrides = { ...nutritionSettings.overrides };
-                  delete updatedOverrides[profile.goal];
+                  delete updatedOverrides[activeGoal];
                   onUpdateNutritionSettings({
                     overrides: updatedOverrides,
                     tdeeOffset: 0,
@@ -2390,14 +2306,14 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
                   const updatedOverrides = { ...nutritionSettings.overrides };
                   const hasCustom = overrideKcal || overrideProtein || overrideCarbs || overrideFat;
                   if (hasCustom) {
-                    updatedOverrides[profile.goal] = {
+                    updatedOverrides[activeGoal] = {
                       kcal: overrideKcal ? Number(overrideKcal) : undefined,
                       protein: overrideProtein ? Number(overrideProtein) : undefined,
                       carbs: overrideCarbs ? Number(overrideCarbs) : undefined,
                       fat: overrideFat ? Number(overrideFat) : undefined,
                     };
                   } else {
-                    delete updatedOverrides[profile.goal];
+                    delete updatedOverrides[activeGoal];
                   }
                   onUpdateNutritionSettings({
                     overrides: updatedOverrides,

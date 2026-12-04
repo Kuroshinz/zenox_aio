@@ -19,7 +19,10 @@ import {
 } from './firestoreRest';
 import { CalendarCategory, CalendarEvent } from '../types/calendar';
 import { isDemoEventId } from '../utils/calendarUtils';
+import type { CompetitionMilestone } from '../types/productivity';
 import type { ProductivitySnapshotData } from '../utils/productivityBackup';
+import { mergeWorkoutPlanDeletions, mergeWorkoutPlans, WORKOUT_PLAN_DELETIONS_KEY } from '../utils/workoutPlanSync';
+import { mergeDailyTargetSnapshots } from '../utils/dailyMacroTargets';
 
 function isNativeCapacitor(): boolean {
   return (
@@ -528,13 +531,10 @@ export async function hydrateLocalAccountFromFirestore(
         ['wellness', 'gcal_prod_wellness'],
         ['healthProfile', 'gcal_prod_health_profile'],
         ['habits', 'gcal_prod_habits'],
-        ['ctgProfile', 'gcal_ctg_profile'],
         ['bodyPoints', 'gcal_ctg_body_points'],
-        ['plannedSessions', 'gcal_ctg_planned_sessions'],
         ['workoutSessions', 'gcal_ctg_workout_sessions'],
         ['sportSessions', 'gcal_ctg_sports'],
         ['meals', 'gcal_ctg_meals'],
-        ['nutritionSettings', 'gcal_ctg_nutrition_settings'],
         ['weeklyCheckins', 'gcal_ctg_weekly_checkins'],
         ['savedRoadmaps', 'gcal_prod_saved_roadmaps'],
         ['customExercises', 'gcal_prod_custom_exercises'],
@@ -548,6 +548,43 @@ export async function hydrateLocalAccountFromFirestore(
             : d[snapKey];
           accountStorage.setItem(storageKey, JSON.stringify(value), targetUid);
         }
+      }
+      const readStored = <T,>(key: string, fallback: T): T => {
+        try {
+          const stored = accountStorage.getItem(key, targetUid);
+          return stored ? JSON.parse(stored) as T : fallback;
+        } catch {
+          return fallback;
+        }
+      };
+      const incoming = d as Partial<ProductivitySnapshotData>;
+      if (incoming.ctgProfile) {
+        const profileKey = 'gcal_ctg_profile';
+        const localProfile = readStored<ProductivitySnapshotData['ctgProfile']>(profileKey, undefined);
+        accountStorage.setItem(profileKey, JSON.stringify({
+          ...incoming.ctgProfile,
+          competition: latestCompetitionMilestone(localProfile?.competition, incoming.ctgProfile.competition),
+        }), targetUid);
+      }
+      if (incoming.nutritionSettings) {
+        const settingsKey = 'gcal_ctg_nutrition_settings';
+        const local = readStored<ProductivitySnapshotData['nutritionSettings']>(settingsKey, undefined);
+        accountStorage.setItem(settingsKey, JSON.stringify(mergeNutritionHistory(local, incoming.nutritionSettings)), targetUid);
+      }
+      const planKey = 'gcal_ctg_planned_sessions';
+      const deletions = mergeWorkoutPlanDeletions(
+        readStored<Record<string, number>>(WORKOUT_PLAN_DELETIONS_KEY, {}),
+        incoming.plannedSessionDeletions,
+      );
+      if (Array.isArray(incoming.plannedSessions) || Object.keys(deletions).length > 0) {
+        const localPlans = readStored<ProductivitySnapshotData['plannedSessions']>(planKey, []);
+        const plans = mergeWorkoutPlans(
+          Array.isArray(localPlans) ? localPlans : [],
+          Array.isArray(incoming.plannedSessions) ? incoming.plannedSessions : [],
+          deletions,
+        );
+        accountStorage.setItem(WORKOUT_PLAN_DELETIONS_KEY, JSON.stringify(deletions), targetUid);
+        accountStorage.setItem(planKey, JSON.stringify(plans), targetUid);
       }
       accountStorage.setItem('gcal_prod_cloud_ts', String(remote.productivity.updatedAt), targetUid);
       hydratedProductivity = true;
@@ -624,6 +661,8 @@ export function hasMeaningfulProductivityData(
   snap: Partial<ProductivitySnapshotData> | null | undefined
 ): boolean {
   if (!snap) return false;
+  if (Object.keys(snap.plannedSessionDeletions ?? {}).length > 0) return true;
+  if (Object.keys(snap.nutritionSettings?.targetSnapshots ?? {}).length > 0) return true;
   const listFields: (keyof ProductivitySnapshotData)[] = [
     'tasks',
     'goals',
@@ -709,6 +748,21 @@ export function serializeProductivitySnapshot(snapshot: unknown): string {
   });
 }
 
+function mergeNutritionHistory(
+  local: ProductivitySnapshotData['nutritionSettings'],
+  remote: ProductivitySnapshotData['nutritionSettings'],
+): ProductivitySnapshotData['nutritionSettings'] {
+  if (!remote || !local) return remote ?? local;
+  return {
+    ...remote,
+    targetSnapshots: mergeDailyTargetSnapshots(local.targetSnapshots, remote.targetSnapshots),
+  };
+}
+
+function latestCompetitionMilestone(local?: CompetitionMilestone, remote?: CompetitionMilestone) {
+  return (local?.updatedAt ?? 0) > (remote?.updatedAt ?? 0) ? local : remote ?? local;
+}
+
 /**
  * Non-destructive two-way merge for Productivity & Fitness snapshots between Web and iPhone.
  * Preserves items created on either device and reconciles biometrics / roadmaps cleanly.
@@ -735,8 +789,10 @@ export function mergeProductivitySnapshots(
     ),
     trainingStartDate:
       localSnap.ctgProfile?.trainingStartDate || remoteSnap.ctgProfile?.trainingStartDate,
+    competition: latestCompetitionMilestone(localSnap.ctgProfile?.competition, remoteSnap.ctgProfile?.competition),
   } as ProductivitySnapshotData['ctgProfile'];
 
+  const plannedSessionDeletions = mergeWorkoutPlanDeletions(localSnap.plannedSessionDeletions, remoteSnap.plannedSessionDeletions);
   return {
     tasks: mergeArrayByKey(localSnap.tasks, remoteSnap.tasks, 'id'),
     goals: mergeArrayByKey(localSnap.goals, remoteSnap.goals, 'id'),
@@ -756,12 +812,12 @@ export function mergeProductivitySnapshots(
     habits: mergeArrayByKey(localSnap.habits, remoteSnap.habits, 'id'),
     ctgProfile: mergedCtgProfile,
     bodyPoints: mergeArrayByKey(localSnap.bodyPoints, remoteSnap.bodyPoints, 'id'),
-    plannedSessions: mergeArrayByKey(localSnap.plannedSessions, remoteSnap.plannedSessions, 'id'),
+    plannedSessions: mergeWorkoutPlans(localSnap.plannedSessions ?? [], remoteSnap.plannedSessions ?? [], plannedSessionDeletions),
+    plannedSessionDeletions,
     workoutSessions: mergeArrayByKey(localSnap.workoutSessions, remoteSnap.workoutSessions, 'id'),
     sportSessions: mergeArrayByKey(localSnap.sportSessions, remoteSnap.sportSessions, 'id'),
     meals: mergeArrayByKey(localSnap.meals, remoteSnap.meals, 'id'),
-    nutritionSettings:
-      remoteSnap.nutritionSettings || localSnap.nutritionSettings,
+    nutritionSettings: mergeNutritionHistory(localSnap.nutritionSettings, remoteSnap.nutritionSettings),
     weeklyCheckins: mergeArrayByKey(localSnap.weeklyCheckins, remoteSnap.weeklyCheckins, 'id'),
     savedRoadmaps: mergeArrayByKey(localSnap.savedRoadmaps, remoteSnap.savedRoadmaps, 'id'),
     customExercises: mergeArrayByKey(localSnap.customExercises, remoteSnap.customExercises, 'id'),

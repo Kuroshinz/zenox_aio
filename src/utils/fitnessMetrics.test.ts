@@ -58,6 +58,13 @@ const mockSettings: NutritionSettings = {
   tdeeOffset: 0,
 };
 
+const kcalOnlyOverride = macroTargets(2800, 75, 'maintain', {
+  ...mockSettings, overrides: { maintain: { kcal: 2200 } },
+});
+if (kcalOnlyOverride.kcal !== 2200 || kcalOnlyOverride.carbs !== 278 || kcalOnlyOverride.fat !== 61) {
+  throw new Error('A calorie-only override must supply the energy used to fill the remaining macros.');
+}
+
 function assert(condition: boolean, msg: string) {
   if (!condition) {
     throw new Error(`Assertion failed: ${msg}`);

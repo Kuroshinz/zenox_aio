@@ -61,6 +61,8 @@ import {
 import type { ProductivitySnapshotData } from '../utils/productivityBackup';
 import { generateSplitSessions } from '../utils/fitnessMetrics';
 import { applyWorkoutWeekPlacements } from '../utils/workoutTracking';
+import { mergeWorkoutPlanDeletions, mergeWorkoutPlans, WORKOUT_PLAN_DELETIONS_KEY } from '../utils/workoutPlanSync';
+import { mergeDailyTargetSnapshots } from '../utils/dailyMacroTargets';
 
 const KEYS = {
   tasks: 'gcal_prod_tasks',
@@ -289,9 +291,14 @@ export function useProductivityStore(): ProductivityStore {
     KEYS.bodyPoints,
     getAccountScopedSeed(SEED_BODY_POINTS, [])
   );
-  const [plannedSessions, setPlannedSessions] = usePersistentState<PlannedSession[]>(
+  const [storedPlannedSessions, setPlannedSessions] = usePersistentState<PlannedSession[]>(
     KEYS.plannedSessions,
     getAccountScopedSeed(SEED_PLANNED_SESSIONS, [])
+  );
+  const [plannedSessionDeletions, setPlannedSessionDeletions] = usePersistentState<Record<string, number>>(WORKOUT_PLAN_DELETIONS_KEY, {});
+  const plannedSessions = useMemo(
+    () => mergeWorkoutPlans(storedPlannedSessions, [], plannedSessionDeletions),
+    [storedPlannedSessions, plannedSessionDeletions],
   );
   const [workoutSessions, setWorkoutSessions] = usePersistentState<WorkoutSession[]>(
     KEYS.workoutSessions,
@@ -893,24 +900,41 @@ export function useProductivityStore(): ProductivityStore {
     [setCustomExercises]
   );
 
+  const recordDeletedPlans = useCallback((plans: PlannedSession[]) => {
+    if (plans.length === 0) return;
+    const now = Date.now();
+    const removed = Object.fromEntries(plans.map((plan) => [plan.id, Math.max(now, plan.createdAt ?? 0)]));
+    setPlannedSessionDeletions((previous) => mergeWorkoutPlanDeletions(previous, removed));
+  }, [setPlannedSessionDeletions]);
+
+  const replacePlannedSessions = useCallback((sessions: PlannedSession[]) => {
+    const ids = new Set(sessions.map((session) => session.id));
+    recordDeletedPlans(plannedSessions.filter((plan) => !ids.has(plan.id)));
+    const now = Date.now();
+    const previousById = new Map(plannedSessions.map((plan) => [plan.id, plan]));
+    setPlannedSessions(sessions.map((session) => {
+      const createdAt = Math.max(now, (plannedSessionDeletions[session.id] ?? 0) + 1,
+        (previousById.get(session.id)?.createdAt ?? 0) + 1);
+      return { ...session, createdAt, updatedAt: createdAt };
+    }));
+  }, [plannedSessions, plannedSessionDeletions, recordDeletedPlans, setPlannedSessions]);
+
   const applySplitTemplate = useCallback(
-    (template: RoutineSplitTemplate) => {
-      const sessions = generateSplitSessions(template);
-      setPlannedSessions(sessions);
-    },
-    [setPlannedSessions]
+    (template: RoutineSplitTemplate) => replacePlannedSessions(generateSplitSessions(template)),
+    [replacePlannedSessions],
   );
 
   const addPlannedSession = useCallback(
     (session: PlannedSession) => {
-      setPlannedSessions((prev) => [...prev, session]);
+      const createdAt = Math.max(Date.now(), (plannedSessionDeletions[session.id] ?? 0) + 1);
+      setPlannedSessions((prev) => [...prev, { ...session, createdAt, updatedAt: createdAt }]);
     },
-    [setPlannedSessions]
+    [plannedSessionDeletions, setPlannedSessions]
   );
 
   const updatePlannedSession = useCallback(
     (session: PlannedSession) => {
-      setPlannedSessions((prev) => prev.map((s) => (s.id === session.id ? { ...session, updatedAt: Date.now() } : s)));
+      setPlannedSessions((prev) => prev.map((s) => (s.id === session.id ? { ...session, createdAt: s.createdAt, updatedAt: Date.now() } : s)));
     },
     [setPlannedSessions]
   );
@@ -922,14 +946,15 @@ export function useProductivityStore(): ProductivityStore {
 
   const deletePlannedSession = useCallback(
     (id: string) => {
+      recordDeletedPlans(plannedSessions.filter((plan) => plan.id === id));
       setPlannedSessions((prev) => prev.filter((s) => s.id !== id));
     },
-    [setPlannedSessions]
+    [plannedSessions, recordDeletedPlans, setPlannedSessions]
   );
 
   const clearAllPlannedSessions = useCallback(() => {
-    setPlannedSessions([]);
-  }, [setPlannedSessions]);
+    replacePlannedSessions([]);
+  }, [replacePlannedSessions]);
 
   const logWorkoutSession = useCallback(
     (input: Omit<WorkoutSession, 'id'>) => {
@@ -1006,7 +1031,11 @@ export function useProductivityStore(): ProductivityStore {
 
   const updateNutritionSettings = useCallback(
     (patch: Partial<NutritionSettings>) => {
-      setNutritionSettings((prev) => ({ ...prev, ...patch }));
+      setNutritionSettings((prev) => ({
+        ...prev,
+        ...patch,
+        targetSnapshots: mergeDailyTargetSnapshots(prev.targetSnapshots, patch.targetSnapshots),
+      }));
     },
     [setNutritionSettings]
   );
@@ -1026,6 +1055,7 @@ export function useProductivityStore(): ProductivityStore {
       ctgProfile,
       bodyPoints,
       plannedSessions,
+      plannedSessionDeletions,
       workoutSessions,
       sportSessions,
       meals,
@@ -1050,6 +1080,7 @@ export function useProductivityStore(): ProductivityStore {
       ctgProfile,
       bodyPoints,
       plannedSessions,
+      plannedSessionDeletions,
       workoutSessions,
       sportSessions,
       meals,
@@ -1077,10 +1108,19 @@ export function useProductivityStore(): ProductivityStore {
       if (data.ctgProfile) setCtgProfile(data.ctgProfile);
       if (data.bodyPoints) setBodyPoints(data.bodyPoints);
       if (data.plannedSessions) setPlannedSessions(data.plannedSessions);
+      if (data.plannedSessionDeletions) {
+        setPlannedSessionDeletions((previous) => mergeWorkoutPlanDeletions(previous, data.plannedSessionDeletions));
+      }
       if (data.workoutSessions) setWorkoutSessions(data.workoutSessions);
       if (data.sportSessions) setSportSessions(data.sportSessions);
       if (data.meals) setMeals(data.meals);
-      if (data.nutritionSettings) setNutritionSettings(data.nutritionSettings);
+      const incomingNutrition = data.nutritionSettings;
+      if (incomingNutrition) {
+        setNutritionSettings((previous) => ({
+          ...incomingNutrition,
+          targetSnapshots: mergeDailyTargetSnapshots(previous.targetSnapshots, incomingNutrition.targetSnapshots),
+        }));
+      }
       if (data.weeklyCheckins) setWeeklyCheckins(data.weeklyCheckins);
       if (data.savedRoadmaps) setSavedRoadmaps(data.savedRoadmaps);
       if (data.customExercises) setCustomExercises(data.customExercises);
@@ -1101,6 +1141,7 @@ export function useProductivityStore(): ProductivityStore {
       setCtgProfile,
       setBodyPoints,
       setPlannedSessions,
+      setPlannedSessionDeletions,
       setWorkoutSessions,
       setSportSessions,
       setMeals,
@@ -1124,7 +1165,7 @@ export function useProductivityStore(): ProductivityStore {
     setHabits(SEED_HABITS);
     setCtgProfile(SEED_CTG_PROFILE);
     setBodyPoints(SEED_BODY_POINTS);
-    setPlannedSessions(SEED_PLANNED_SESSIONS);
+    replacePlannedSessions(SEED_PLANNED_SESSIONS);
     setWorkoutSessions(SEED_WORKOUT_SESSIONS);
     setSportSessions(SEED_SPORTS);
     setMeals(SEED_MEALS);
@@ -1148,7 +1189,7 @@ export function useProductivityStore(): ProductivityStore {
     setHabits,
     setCtgProfile,
     setBodyPoints,
-    setPlannedSessions,
+    replacePlannedSessions,
     setWorkoutSessions,
     setSportSessions,
     setMeals,

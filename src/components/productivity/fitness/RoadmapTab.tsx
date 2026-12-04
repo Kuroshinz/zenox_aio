@@ -80,6 +80,7 @@ import { CtgCalendarSyncModal } from './CtgCalendarSyncModal';
 import { CtgCheckinExportModal } from './CtgCheckinExportModal';
 import { CtgRoadmapPreview } from './CtgRoadmapPreview';
 import { RoadmapCheckinCards } from './RoadmapCheckinCards';
+import { CompetitionMilestoneCard } from './CompetitionMilestoneCard';
 import { RoadmapAdjustmentDialog } from './RoadmapAdjustmentDialog';
 import { buildRoadmapCheckin, getRoadmapCalorieDelta, getRoadmapWeightTrend } from '../../../utils/roadmapCheckin';
 import type { RoadmapAdjustment } from '../../../types/productivity';
@@ -723,6 +724,7 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
 
   return (
     <div className="space-y-6 animate-fadeIn pb-12">
+      <CompetitionMilestoneCard milestone={profile.competition} onChange={(competition) => onUpdateProfile({ competition })} />
       {/* Applied Banner Toast Alert */}
       {appliedBanner && (
         <div className="rounded-2xl border border-emerald-500/40 bg-emerald-950/40 p-4 text-xs text-emerald-200 flex items-start gap-3 animate-fadeIn">

@@ -149,6 +149,34 @@ test('hasMeaningfulProductivityData distinguishes empty starter shell from real 
   assert.equal(hasMeaningfulProductivityData(withBio), true);
 });
 
+test('deleted training days stay deleted when an older device syncs', () => {
+  const deleted = { id: 'upper', title: 'Upper', weekIndex: 0, dayIndex: 0, prescriptions: [], createdAt: 10, updatedAt: 500 };
+  const retained = { ...deleted, id: 'lower', title: 'Lower' };
+  const completed = { id: 'log', sessionId: deleted.id, date: '2026-12-04', title: 'Upper', startedAt: 1, finishedAt: 2, sets: [] };
+  const web = { ...emptySnapshot(), plannedSessionDeletions: { upper: 100 } };
+  const phone = { ...emptySnapshot(), plannedSessions: [deleted, retained], workoutSessions: [completed] };
+  assert.equal(hasMeaningfulProductivityData(web), true);
+  assert.deepEqual(mergeProductivitySnapshots(web, phone).plannedSessions, [retained]);
+  assert.deepEqual(mergeProductivitySnapshots(phone, web).workoutSessions, [completed]);
+  const reapplied = { ...deleted, createdAt: 101, updatedAt: 101, title: 'New Upper' };
+  assert.deepEqual(mergeProductivitySnapshots({ ...web, plannedSessions: [reapplied] }, phone).plannedSessions, [retained, reapplied]);
+});
+
+test('sync preserves macros locked on both devices and rejects a stale day target', () => {
+  const first = { date: '2026-12-03', kcal: 2000, protein: 150, carbs: 215, fat: 60, goal: 'maintain' as const, updatedAt: 10 };
+  const second = { ...first, date: '2026-12-04' };
+  const settings = { tdeeOffset: 0, overrides: {} };
+  const web = { ...emptySnapshot(), nutritionSettings: { ...settings, targetSnapshots: { [first.date]: first } } };
+  const phone = { ...emptySnapshot(), nutritionSettings: { ...settings, targetSnapshots: {
+    [first.date]: { ...first, kcal: 1700, updatedAt: 9 },
+    [second.date]: second,
+  } } };
+  assert.deepEqual(mergeProductivitySnapshots(web, phone).nutritionSettings?.targetSnapshots, {
+    [first.date]: first,
+    [second.date]: second,
+  });
+});
+
 test('mergeProductivitySnapshots preserves Web and iPhone items without overwriting', () => {
   const iphoneEmpty = emptySnapshot();
   const webFull = emptySnapshot();
