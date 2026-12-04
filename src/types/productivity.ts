@@ -417,6 +417,22 @@ export type RoutineSplitTemplate =
 
 export type CtgPhaseType = 'cut' | 'bulk' | 'minicut' | 'maintain' | 'final_cut';
 
+export interface RoadmapNutritionTarget {
+  kcal: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+}
+
+export interface RoadmapAdjustment {
+  appliedAt: number;
+  measuredFrom: string;
+  measuredThrough: string;
+  weeklyRateKg: number;
+  before: RoadmapNutritionTarget;
+  after: RoadmapNutritionTarget;
+}
+
 export interface CtgRoadmapPhase {
   id: string;
   name: string; // 'Giảm mỡ', 'Tăng cơ', 'Mini-cut', 'Giảm mỡ hoàn thiện'
@@ -443,6 +459,7 @@ export interface CtgRoadmapPhase {
   isCurrent?: boolean;
   weeks?: number;
   block?: string;
+  adjustments?: RoadmapAdjustment[];
 }
 
 export interface CtgPeriodizedRoadmap {

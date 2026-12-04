@@ -73,14 +73,16 @@ import {
   parseAnyDateStr,
 } from '../../../utils/fitnessMetrics';
 export { parseVnDate };
-import { notifySuccess } from '../../../utils/notify';
+import { notifyInfo, notifySuccess } from '../../../utils/notify';
 import { CtgTrajectoryChart } from './CtgTrajectoryChart';
 import { CtgWeeklyAdvisor } from './CtgWeeklyAdvisor';
 import { CtgCalendarSyncModal } from './CtgCalendarSyncModal';
 import { CtgCheckinExportModal } from './CtgCheckinExportModal';
 import { CtgRoadmapPreview } from './CtgRoadmapPreview';
 import { RoadmapCheckinCards } from './RoadmapCheckinCards';
-import { buildRoadmapCheckin } from '../../../utils/roadmapCheckin';
+import { RoadmapAdjustmentDialog } from './RoadmapAdjustmentDialog';
+import { buildRoadmapCheckin, getRoadmapCalorieDelta, getRoadmapWeightTrend } from '../../../utils/roadmapCheckin';
+import type { RoadmapAdjustment } from '../../../types/productivity';
 import { CalendarEvent } from '../../../types/calendar';
 import { PlannedSession } from '../../../types/productivity';
 
@@ -166,6 +168,13 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
   const [carbCyclingMode, setCarbCyclingMode] = useState<'standard' | 'carb_cycling'>('standard');
   const [isCalendarSyncModalOpen, setIsCalendarSyncModalOpen] = useState<boolean>(false);
   const [isCheckinExportModalOpen, setIsCheckinExportModalOpen] = useState<boolean>(false);
+  const [adjustmentReview, setAdjustmentReview] = useState<{
+    roadmapId: string;
+    phase: CtgRoadmapPhase;
+    trend: NonNullable<ReturnType<typeof getRoadmapWeightTrend>>;
+    nutrition: NutritionSettings | undefined;
+    change: Omit<RoadmapAdjustment, 'appliedAt'>;
+  } | null>(null);
   const [confirmPhaseSwitch, setConfirmPhaseSwitch] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem('gcal_ctg_confirm_phase_switch');
@@ -259,6 +268,16 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
     () => activePhase ? buildRoadmapCheckin(activePhase, bodyPoints, checkinDate) : null,
     [activePhase, bodyPoints, checkinDate],
   );
+  const trend = useMemo(
+    () => activePhase ? getRoadmapWeightTrend(activePhase, bodyPoints, checkinDate) : null,
+    [activePhase, bodyPoints, checkinDate],
+  );
+  const adjustmentStale = Boolean(adjustmentReview && (
+    adjustmentReview.phase !== activePhase ||
+    adjustmentReview.roadmapId !== activeRoadmap?.id ||
+    adjustmentReview.trend !== trend ||
+    adjustmentReview.nutrition !== nutritionSettings
+  ));
 
   const daysRemaining = useMemo(() => {
     if (!activePhase?.endDate) return 0;
@@ -305,35 +324,47 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
   }, [savedCtgRoadmaps, activeRoadmap]);
 
   // Actions
-  const handleApplyAdjustment = (calorieDelta: number, reason: string) => {
-    if (!activePhase || !activeRoadmap) return;
-    const rawNewKcal = Math.max(1200, activePhase.targetKcal + calorieDelta);
+  const reviewAdjustment = () => {
+    if (!activePhase || !activeRoadmap || !trend || activePhase.adjustments?.some((entry) => entry.measuredThrough === trend.last.date)) return;
+    const delta = getRoadmapCalorieDelta(activePhase.phaseType, trend.weeklyRateKg);
+    if (!delta) return;
     const solved = computePhaseMacroTargets({
       phaseType: activePhase.phaseType,
-      targetKcal: rawNewKcal,
+      targetKcal: Math.max(1200, activePhase.targetKcal + delta),
       lbmKg: activePhase.startLbmKg || ctgAssessment.lbmKg,
     });
-    const updatedPhase: CtgRoadmapPhase = {
+    const before = { kcal: activePhase.targetKcal, ...activePhase.macros };
+    const after = { kcal: solved.targetKcal, protein: solved.protein, carbs: solved.carbs, fat: solved.fat };
+    if (before.kcal === after.kcal && before.protein === after.protein && before.carbs === after.carbs && before.fat === after.fat) {
+      notifyInfo('Mục tiêu hiện tại đã khớp với đề xuất.');
+      return;
+    }
+    setAdjustmentReview({
+      roadmapId: activeRoadmap.id,
+      phase: activePhase,
+      trend,
+      nutrition: nutritionSettings,
+      change: { before, after, measuredFrom: trend.first.date, measuredThrough: trend.last.date, weeklyRateKg: trend.weeklyRateKg },
+    });
+  };
+
+  const applyReviewedAdjustment = () => {
+    if (!adjustmentReview || adjustmentStale || !activePhase || !activeRoadmap || !onUpdateCtgPeriodizedRoadmap) return;
+    const change = adjustmentReview.change;
+    const { kcal, ...macros } = change.after;
+    const updatedPhase = {
       ...activePhase,
-      targetKcal: solved.targetKcal,
-      macros: {
-        protein: solved.protein,
-        carbs: solved.carbs,
-        fat: solved.fat,
-      },
-      note: `Đã tự động điều chỉnh ${calorieDelta > 0 ? '+' : ''}${calorieDelta} kcal: ${reason}`,
+      targetKcal: kcal,
+      macros,
+      adjustments: [...(activePhase.adjustments || []), { ...change, appliedAt: Date.now() }],
     };
-    const updatedPhases = phases.map((p) => (p.id === activePhase.id ? updatedPhase : p));
-    const updatedRoadmap: CtgPeriodizedRoadmap = {
+    onUpdateCtgPeriodizedRoadmap({
       ...activeRoadmap,
-      phases: updatedPhases,
-    };
-    onUpdateCtgPeriodizedRoadmap?.(updatedRoadmap);
-    handleApplySinglePhase(updatedPhase);
-    notifySuccess(
-      'Đã áp dụng điều chỉnh tuần!',
-      `Khẩu phần giai đoạn "${activePhase.name}" đã cập nhật thành ${solved.targetKcal.toLocaleString('vi-VN')} kcal/ngày (${solved.protein}P · ${solved.carbs}C · ${solved.fat}F).`
-    );
+      phases: phases.map((phase) => phase.id === activePhase.id ? updatedPhase : phase),
+    });
+    syncPhaseNutrition(updatedPhase);
+    setAdjustmentReview(null);
+    notifySuccess('Đã áp dụng điều chỉnh tuần', `Mục tiêu mới: ${kcal.toLocaleString('vi-VN')} kcal/ngày.`);
   };
 
   const ctgAssessment = useMemo(
@@ -389,15 +420,7 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
     );
   };
 
-  const handleApplySinglePhase = (phase: CtgRoadmapPhase) => {
-    if (onSetActiveRoadmapPhase) {
-      onSetActiveRoadmapPhase(phase.id);
-    }
-    onUpdateProfile({
-      goal: phase.phaseType === 'bulk' ? 'bulk' : phase.phaseType === 'maintain' ? 'maintain' : 'cut',
-      targetWeightKg: phase.targetWeightKg,
-      targetBodyFatPct: phase.targetBodyFatPct,
-    });
+  const syncPhaseNutrition = (phase: CtgRoadmapPhase) => {
     if (onUpdateNutritionSettings) {
       const goalKey: Goal = phase.phaseType === 'bulk' ? 'bulk' : phase.phaseType === 'maintain' ? 'maintain' : 'cut';
       onUpdateNutritionSettings({
@@ -415,6 +438,18 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
         appliedTdeeStartWeightKg: undefined,
       });
     }
+  };
+
+  const handleApplySinglePhase = (phase: CtgRoadmapPhase) => {
+    if (onSetActiveRoadmapPhase) {
+      onSetActiveRoadmapPhase(phase.id);
+    }
+    onUpdateProfile({
+      goal: phase.phaseType === 'bulk' ? 'bulk' : phase.phaseType === 'maintain' ? 'maintain' : 'cut',
+      targetWeightKg: phase.targetWeightKg,
+      targetBodyFatPct: phase.targetBodyFatPct,
+    });
+    syncPhaseNutrition(phase);
     setAppliedBanner(
       `Đã kích hoạt giai đoạn "${phase.name}"! Mục tiêu: ${phase.targetKcal.toLocaleString('vi-VN')} kcal (Đạm: ${phase.macros.protein}g · Carb: ${phase.macros.carbs}g · Fat: ${phase.macros.fat}g) đã được đồng bộ vào hệ thống.`
     );
@@ -1110,13 +1145,10 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
           {/* 2.5. CỐ VẤN ĐIỀU CHỈNH TUẦN TỰ ĐỘNG (CTG AUTO-ADJUSTMENT) */}
           {activePhase && (
             <CtgWeeklyAdvisor
-              activePhase={activePhase}
-              bodyPoints={bodyPoints}
-              currentWeight={currentWeight}
-              currentBf={currentBf}
-              onApplyAdjustment={handleApplyAdjustment}
+              phase={activePhase}
+              trend={trend}
+              onReview={onUpdateCtgPeriodizedRoadmap ? reviewAdjustment : undefined}
               onOpenCheckinExport={() => setIsCheckinExportModalOpen(true)}
-              lang={lang}
             />
           )}
 
@@ -2428,6 +2460,16 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
             </div>
           </div>
         </div>
+      )}
+      {adjustmentReview && (
+        <RoadmapAdjustmentDialog
+          phaseName={adjustmentReview.phase.name}
+          change={adjustmentReview.change}
+          stale={adjustmentStale}
+          syncNutrition={Boolean(onUpdateNutritionSettings)}
+          onApply={applyReviewedAdjustment}
+          onClose={() => setAdjustmentReview(null)}
+        />
       )}
     </div>
   );

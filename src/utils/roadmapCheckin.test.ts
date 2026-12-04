@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { BodyPoint } from '../types/productivity';
-import { buildRoadmapCheckin } from './roadmapCheckin';
+import { buildRoadmapCheckin, getRoadmapCalorieDelta, getRoadmapWeightTrend } from './roadmapCheckin';
 
 const phase = { startDate: '01/12/2026', endDate: '11/12/2026', startWeightKg: 80, targetWeightKg: 78, startBodyFatPct: 20, targetBodyFatPct: 18 };
 const point = (date: string, weightKg: number, createdAt = 1, bodyFatPct = 19): BodyPoint =>
@@ -22,4 +22,26 @@ test('shows no progress without a valid in-phase measurement and supports mainte
   assert.equal(result?.weightProgress, null);
   assert.equal(result?.bodyFat, null);
   assert.equal(result?.expectedWeight, 80);
+});
+
+test('uses dated measurements nearest one week in the phase, without counting same-day entries twice', () => {
+  const trend = getRoadmapWeightTrend(phase, [
+    point('2026-11-30', 60, 500), point('2026-12-12', 120, 1),
+    point('2026-12-02', 80, 100), point('2026-12-06', 100, 300),
+    point('2026-12-09', 90, 2), point('2026-12-09', 79, 3),
+  ], '2026-12-10');
+  assert.equal(trend?.first.date, '2026-12-02');
+  assert.equal(trend?.last.weightKg, 79);
+  assert.equal(trend?.weeklyRateKg, -1);
+  assert.equal(getRoadmapCalorieDelta('cut', -1), 150);
+  assert.equal(getRoadmapCalorieDelta('maintain', 0.5), 0);
+  assert.equal(getRoadmapCalorieDelta('bulk', 0.45), 0);
+});
+
+test('cannot suggest a change using closely spaced, expired or stale measurements', () => {
+  const short = [point('2026-12-06', 81), point('2026-12-08', 81)];
+  assert.equal(getRoadmapWeightTrend(phase, short, '2026-12-10'), null);
+  const valid = [point('2026-12-01', 82), point('2026-12-08', 81)];
+  assert.equal(getRoadmapWeightTrend(phase, valid, '2026-12-12'), null);
+  assert.equal(getRoadmapWeightTrend({ ...phase, endDate: '31/12/2026' }, valid, '2026-12-23'), null);
 });
