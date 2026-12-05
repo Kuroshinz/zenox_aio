@@ -146,7 +146,13 @@ private struct WorkoutTimeline: TimelineProvider {
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<WorkoutEntry>) -> Void) {
         let current = entry()
-        let entries = current.workout.map { [current, WorkoutEntry(date: $0.expiry, workout: nil)] } ?? [current]
+        var entries = [current]
+        if let workout = current.workout {
+            if let restEnd = workout.restDeadline, restEnd > current.date, restEnd < workout.expiry {
+                entries.append(WorkoutEntry(date: restEnd, workout: workout))
+            }
+            entries.append(WorkoutEntry(date: workout.expiry, workout: nil))
+        }
         completion(Timeline(entries: entries, policy: .never))
     }
 
@@ -161,6 +167,7 @@ private struct WorkoutTimeline: TimelineProvider {
 
 private struct WorkoutWidgetView: View {
     let entry: WorkoutEntry
+    @Environment(\.widgetFamily) private var family
 
     var body: some View {
         if #available(iOS 17.0, *) {
@@ -172,23 +179,39 @@ private struct WorkoutWidgetView: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if #available(iOS 16.0, *) {
-                Label("Zenox Workout", systemImage: "dumbbell")
-                    .font(.caption.bold()).lineLimit(1).widgetAccentable()
-            } else {
-                Label("Zenox Workout", systemImage: "dumbbell")
-                    .font(.caption.bold()).lineLimit(1)
-            }
             if let workout = entry.workout {
+                workoutStatus(workout)
                 Text(workout.next?.exercise ?? workout.title).font(.headline).lineLimit(1).privacySensitive()
-                Text("\(workout.completed)/\(workout.total) \(workout.lang == "vi" ? "hiệp" : "sets")")
-                    .font(.caption2).monospacedDigit()
+                if family == .systemSmall {
+                    Text(workout.next?.position ?? "\(workout.completed)/\(workout.total)")
+                        .font(.caption2).lineLimit(1).monospacedDigit()
+                }
             } else {
+                Label("Zenox Workout", systemImage: "dumbbell").font(.caption.bold()).lineLimit(1)
                 Text("Open training").font(.caption)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .widgetURL(workoutURL)
+    }
+
+    @ViewBuilder private func workoutStatus(_ workout: ZenoxWorkoutSnapshot) -> some View {
+        let vietnamese = workout.lang == "vi"
+        if #available(iOS 16.0, *),
+           let end = workout.restDeadline, end > entry.date {
+            HStack(spacing: 4) {
+                Label(vietnamese ? "Nghỉ" : "Rest", systemImage: "timer")
+                    .fixedSize()
+                Text(timerInterval: entry.date...end, countsDown: true, showsHours: false)
+                    .monospacedDigit()
+            }
+            .font(.caption.bold()).lineLimit(1).widgetAccentable()
+        } else if workout.next != nil {
+            Label(vietnamese ? "Hiệp tiếp theo" : "Next set", systemImage: "dumbbell")
+                .font(.caption.bold()).lineLimit(1)
+        } else {
+            Label("Zenox Workout", systemImage: "dumbbell").font(.caption.bold()).lineLimit(1)
+        }
     }
 }
 
@@ -203,7 +226,7 @@ private struct ZenoxWorkoutWidget: Widget {
             WorkoutWidgetView(entry: entry)
         }
         .configurationDisplayName("Zenox Workout")
-        .description("Resume a workout and see the next set.")
+        .description("See your rest timer and the next set.")
         .supportedFamilies(families)
     }
 }
@@ -266,8 +289,8 @@ private struct ZenoxLiveTimerWidget: Widget {
 
     @ViewBuilder private func workoutStatus(_ snapshot: ZenoxWorkoutSnapshot) -> some View {
         let now = Date()
-        if let end = snapshot.restEnd.map({ Date(timeIntervalSince1970: $0 / 1000) }), end > now {
-            Text(timerInterval: now...end, countsDown: true).monospacedDigit()
+        if let end = snapshot.restDeadline, end > now {
+            Text(timerInterval: now...end, countsDown: true, showsHours: false).monospacedDigit()
         } else {
             Text("\(snapshot.completed)/\(snapshot.total)").monospacedDigit()
         }

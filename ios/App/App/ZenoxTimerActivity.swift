@@ -17,6 +17,7 @@ struct ZenoxWorkoutSnapshot: Codable, Hashable {
     var lang: String
 
     var expiry: Date { Date(timeIntervalSince1970: startedAt / 1000 + 8 * 3600) }
+    var restDeadline: Date? { restEnd.map { Date(timeIntervalSince1970: $0 / 1000) } }
 }
 
 @available(iOS 16.2, *)

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { Capacitor } from '@capacitor/core';
 import {
   Dumbbell,
   Calendar,
@@ -105,7 +106,7 @@ import { WeeklyWorkoutSchedulerDialog } from './WeeklyWorkoutSchedulerDialog';
 import { validateWorkoutWeek, type WorkoutSchedulingInput } from '../../../utils/weeklyWorkoutScheduler';
 import {
   triggerHaptic,
-  scheduleRestTimerNotification,
+  scheduleWorkoutRestNotification,
   cancelRestTimerNotification,
   pulseWhileVisible,
   publishWorkoutActivity,
@@ -407,9 +408,22 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
   const allExercises = useMemo(() => [...EXERCISES, ...customExercises], [customExercises]);
   const getExercise = useCallback((id: string) => exerciseById(id, customExercises), [customExercises]);
   const mobileLayout = useMobileWorkoutLayout();
-  const activityPayload = useMemo(() => activeSession
-    ? JSON.stringify(workoutActivitySnapshot(activeSession, getExercise, currentRest?.endsAt, lang))
-    : '', [activeSession, getExercise, currentRest?.endsAt, lang]);
+  const activitySnapshot = useMemo(() => activeSession
+    ? workoutActivitySnapshot(activeSession, getExercise, currentRest?.endsAt, lang)
+    : null, [activeSession, getExercise, currentRest?.endsAt, lang]);
+  const activityPayload = activitySnapshot ? JSON.stringify(activitySnapshot) : '';
+  const nextSetExercise = activitySnapshot?.next?.exercise;
+  const nextSetPosition = activitySnapshot?.next?.position;
+  const restReadyTitle = lang === 'vi' ? 'Hết giờ nghỉ' : 'Rest complete';
+  const restReadyBody = nextSetExercise && nextSetPosition
+    ? `${nextSetExercise} · ${nextSetPosition}`
+    : lang === 'vi' ? 'Bạn có thể quay lại buổi tập.' : 'You can return to your workout.';
+  const restEndsAt = currentRest?.endsAt;
+  useEffect(() => {
+    if (restEndsAt && restEndsAt > Date.now()) {
+      void scheduleWorkoutRestNotification(restEndsAt, restReadyTitle, restReadyBody);
+    }
+  }, [restEndsAt, restReadyTitle, restReadyBody]);
   useEffect(() => {
     const publish = () => { if (!document.hidden) publishWorkoutActivity(activityPayload); };
     publish();
@@ -549,10 +563,12 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
 
   useEffect(() => {
     if (!currentRest || currentRest.endsAt > clockNow) return;
-    if (clockNow - currentRest.endsAt <= 1500 && !document.hidden) playBeep();
+    if (clockNow - currentRest.endsAt <= 1500 && !document.hidden) {
+      if (!Capacitor.isNativePlatform()) playBeep();
+      notifyInfo(restReadyTitle, restReadyBody);
+    }
     setRestTimer(null);
-    void cancelRestTimerNotification();
-  }, [clockNow, currentRest, setRestTimer]);
+  }, [clockNow, currentRest, setRestTimer, restReadyTitle, restReadyBody]);
 
   const stopRestTimer = () => {
     setRestTimer(null);
@@ -564,7 +580,6 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
     const now = Date.now();
     setClockNow(now);
     setRestTimer({ sessionStartedAt: activeSession.startedAt, endsAt: now + seconds * 1000, setKey });
-    void scheduleRestTimerNotification(seconds);
   };
 
   const handleApplyReadinessAdjustment = (adjustmentPct: number) => {
@@ -846,7 +861,7 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
     ).some((set) => set?.completed && set.setType !== 'warmup' && set.weightKg >= cur.weightKg);
     const isNewPr = willBeCompleted && cur.setType !== 'warmup' && cur.weightKg > curPr && curPr > 0 && !alreadyLifted;
 
-    setActiveSession({
+    const updatedSession = {
       ...activeSession,
       sets: {
         ...activeSession.sets,
@@ -856,7 +871,8 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
           isPr: isNewPr,
         },
       },
-    });
+    };
+    setActiveSession(updatedSession);
 
     if (willBeCompleted) {
       if (isNewPr) {
@@ -865,7 +881,11 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
       } else {
         triggerHaptic('light');
       }
-      startRestTimer(restPreset ?? (restSeconds || 90), key);
+      if (workoutActivitySnapshot(updatedSession, getExercise, undefined, lang).next) {
+        startRestTimer(restPreset ?? (restSeconds || 90), key);
+      } else {
+        stopRestTimer();
+      }
     } else if (currentRest?.setKey === key) {
       stopRestTimer();
     }

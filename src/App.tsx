@@ -124,7 +124,7 @@ import {
 } from './services/googleCalendarSync';
 import { fetchCalendarFromICalUrl } from './services/googleCalendarUrlSync';
 import { Bell, FileText, LayoutDashboard, CalendarDays, Dumbbell, ListChecks, Wallet } from 'lucide-react';
-import { isAppShellEnvironment, publishWorkoutActivity, syncNativeSystemTheme, triggerHaptic, ZenoxCalendarBridge } from './utils/nativeBridge';
+import { cancelRestTimerNotification, isAppShellEnvironment, publishWorkoutActivity, syncNativeSystemTheme, triggerHaptic, WORKOUT_REST_NOTIFICATION, ZenoxCalendarBridge } from './utils/nativeBridge';
 import { CalendarActionBar } from './components/CalendarActionBar';
 import { CalendarMobileActions, CalendarTodayPanel } from './components/CalendarTodayPanel';
 import { useCalendarNotices } from './hooks/useCalendarNotices';
@@ -508,17 +508,30 @@ export default function App() {
   useEffect(() => {
     if (!user || !isAppShell) return;
     let disposed = false;
+    const showTraining = () => {
+      if (disposed) return;
+      localStorage.setItem('vortex_health_subtab', 'training');
+      setView('health');
+      window.dispatchEvent(new Event('zenox-show-training'));
+    };
     const openWorkout = () => {
       void ZenoxCalendarBridge.consumeWorkoutOpen().then(({ open }) => {
-        if (!open || disposed) return;
-        localStorage.setItem('vortex_health_subtab', 'training');
-        setView('health');
-        window.dispatchEvent(new Event('zenox-show-training'));
+        if (open) showTraining();
       }).catch(() => undefined);
     };
+    const listener = import('@capacitor/local-notifications').then(({ LocalNotifications }) =>
+      LocalNotifications.addListener('localNotificationActionPerformed', ({ notification }) => {
+        if (notification.extra?.source === WORKOUT_REST_NOTIFICATION) showTraining();
+      }),
+    );
+    void listener.catch(() => undefined);
     window.addEventListener('zenox-open-workout', openWorkout);
     openWorkout();
-    return () => { disposed = true; window.removeEventListener('zenox-open-workout', openWorkout); };
+    return () => {
+      disposed = true;
+      window.removeEventListener('zenox-open-workout', openWorkout);
+      void listener.then((handle) => handle.remove()).catch(() => undefined);
+    };
   }, [user, isAppShell]);
   useEffect(() => {
     document.documentElement.dataset.zenoxReducedEffects = String(reduceCalendarEffects);
@@ -1563,6 +1576,7 @@ export default function App() {
 
   const handleGoogleSignOut = async () => {
     publishWorkoutActivity('');
+    void cancelRestTimerNotification();
     try {
       await logout();
     } catch (err) {

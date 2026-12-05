@@ -47,6 +47,7 @@ export function isAppShellEnvironment(): boolean {
 
 const REST_TIMER_NOTIF_ID = 9001;
 const FOCUS_TIMER_NOTIF_ID = 9002;
+export const WORKOUT_REST_NOTIFICATION = 'zenox-workout-rest';
 type TimerChannel = 'rest' | 'focus';
 const timerJobs: Partial<Record<TimerChannel, Promise<void>>> = {};
 const timerRevisions = { rest: 0, focus: 0 };
@@ -101,8 +102,22 @@ export async function scheduleRestTimerNotification(
   body: string = 'Sẵn sàng bước vào hiệp tiếp theo trên ZENOX.',
   channel: TimerChannel = 'rest',
 ): Promise<void> {
-  if (!isNativePlatform() || seconds <= 0) return;
-  const at = new Date(Date.now() + Math.round(seconds) * 1000);
+  if (!Number.isFinite(seconds) || seconds <= 0) return;
+  return scheduleTimerNotificationAt(Date.now() + Math.round(seconds) * 1000, title, body, channel);
+}
+
+export function scheduleWorkoutRestNotification(endsAt: number, title: string, body: string) {
+  return scheduleTimerNotificationAt(endsAt, title, body, 'rest');
+}
+
+async function scheduleTimerNotificationAt(
+  endsAt: number,
+  title: string,
+  body: string,
+  channel: TimerChannel,
+): Promise<void> {
+  if (!isNativePlatform() || !Number.isFinite(endsAt) || endsAt <= Date.now()) return;
+  const at = new Date(endsAt);
   const id = channel === 'focus' ? FOCUS_TIMER_NOTIF_ID : REST_TIMER_NOTIF_ID;
   return queueTimerUpdate(channel, async (current) => {
     const { LocalNotifications } = await import('@capacitor/local-notifications');
@@ -121,6 +136,7 @@ export async function scheduleRestTimerNotification(
           id,
           title,
           body,
+          ...(channel === 'rest' ? { sound: 'default', extra: { source: WORKOUT_REST_NOTIFICATION } } : {}),
           schedule: { at, allowWhileIdle: true },
         },
       ],
