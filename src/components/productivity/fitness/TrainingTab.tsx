@@ -958,6 +958,24 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
     });
   };
 
+  const handleApplyPreviousExercise = (exerciseId: string, previous: ReadonlyMap<number, SetLog>) => {
+    setActiveSession((session) => {
+      const prescription = session?.prescriptions.find((item) => item.exerciseId === exerciseId);
+      if (!session || !prescription) return session;
+      const sets = { ...session.sets };
+      for (let index = 0; index < prescription.sets; index++) {
+        const key = `${exerciseId}-${index}`;
+        const current = sets[key];
+        const old = previous.get(index);
+        if (current && !current.completed && old && isValidWorkoutSet(old) &&
+            (old.setType ?? 'normal') === (current.setType ?? 'normal')) {
+          sets[key] = { ...current, weightKg: old.weightKg, reps: old.reps };
+        }
+      }
+      return { ...session, sets };
+    });
+  };
+
   const handleApplyQuickScale = (
     exerciseId: string,
     setIndex: number,
@@ -1048,7 +1066,8 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
       finishedAt: Date.now(),
       sets,
       ...(sessionRpe !== undefined && Number.isInteger(sessionRpe) && sessionRpe >= 1 && sessionRpe <= 10 ? { sessionRpe } : {}),
-      note: `Tập trực tiếp với đồng hồ nghỉ: ${Math.round(elapsedSeconds / 60)} phút, hoàn thành ${sets.length} hiệp, đốt ~${burnedKcal} kcal.`,
+      note: activeSession.note?.trim() ||
+        `Tập trực tiếp với đồng hồ nghỉ: ${Math.round(elapsedSeconds / 60)} phút, hoàn thành ${sets.length} hiệp, đốt ~${burnedKcal} kcal.`,
     });
 
     // Auto-sync burned calories to Health Day Log
@@ -1481,6 +1500,8 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
           onInspectExercise={(id) => setInspectingExerciseId(id)}
           onFinishSession={() => handleFinishActiveSession()}
           onReviewFinish={handleFinishActiveSession}
+          onApplyPreviousExercise={handleApplyPreviousExercise}
+          onUpdateSessionNote={(note: string) => setActiveSession((session) => session ? { ...session, note } : session)}
           onCancelSession={() => {
             setActiveSession(null);
             stopRestTimer();
@@ -2477,7 +2498,7 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
                         )}
                       </div>
                       {session.note && (
-                        <p className="text-[11px] text-gray-500 dark:text-gray-400 italic mt-1">
+                        <p className="text-[11px] text-gray-500 dark:text-gray-400 italic mt-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
                           {session.note}
                         </p>
                       )}

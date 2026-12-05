@@ -62,6 +62,18 @@
 .zw-sheet::backdrop { background: #05060b99; }
 .zw-sheet h2 { padding-right: 45px; }
 .zw-sheet h3 { margin-top: 15px; font-size: 14px; font-weight: 700; }
+.zw-note { display: grid; gap: 5px; margin-top: 14px; font-size: 13px; font-weight: 650; }
+:is(.zw-note textarea,.zw-note-input) {
+  width: 100%;
+  border: 1px solid var(--zw-border);
+  border-radius: 10px;
+  background: var(--zw-field);
+  padding: 9px;
+  font-size: 16px;
+  font-weight: 400;
+  resize: vertical;
+}
+.zw-note-input { margin-top: 12px; }
 .zw-sheet-close { position: absolute; right: 10px; top: 8px; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; }
 .zw-review { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-block: 12px; }
 .zw-review > div { padding: 9px; background: var(--zw-field); border: 1px solid var(--zw-border); border-radius: 10px; }

@@ -98,6 +98,7 @@ export interface ActiveSessionState {
   date?: string;
   prescriptions: PlannedSession['prescriptions'];
   sets: Record<string, LiveSet>;
+  note?: string;
   structureChanged?: boolean;
 }
 

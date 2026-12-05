@@ -18,6 +18,26 @@ export function previousRoutineWorkout(session: ActiveSessionState, history: Wor
   ).sort((a, b) => (b.finishedAt ?? b.startedAt) - (a.finishedAt ?? a.startedAt))[0];
 }
 
+export function nextSetProgression(
+  target: Pick<ActiveSessionState['prescriptions'][number], 'reps' | 'rpe'>,
+  previous: WorkoutSession['sets'][number],
+  incrementKg: number,
+) {
+  const range = target.reps.trim().match(/^(\d+)(?:\s*[-–—]\s*(\d+))?$/);
+  if (!range || !isValidWorkoutSet(previous) || (previous.setType && previous.setType !== 'normal')) return;
+  const lower = Number(range[1]);
+  const upper = Number(range[2] ?? range[1]);
+  if (lower < 1 || upper < lower || !Number.isFinite(target.rpe) || target.rpe < 1 || target.rpe > 10) return;
+
+  const previousRir = previous.rir ?? (previous.rpe == null ? undefined : 10 - previous.rpe);
+  if (previousRir == null || !Number.isFinite(previousRir) || previousRir > 10 || previousRir < 10 - target.rpe) return;
+
+  if (previous.reps < upper) return { weightKg: previous.weightKg, reps: previous.reps + 1 };
+  if (previous.weightKg > 0 && Number.isFinite(incrementKg) && incrementKg > 0) {
+    return { weightKg: Math.round((previous.weightKg + incrementKg) * 1000) / 1000, reps: lower };
+  }
+}
+
 export function workoutActivitySnapshot(
   session: ActiveSessionState,
   getExercise: (id: string) => Exercise | undefined,
