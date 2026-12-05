@@ -1,0 +1,208 @@
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, Dumbbell, History, Pause, Plus, Timer, X } from 'lucide-react';
+import { calculateBarbellPlates, exerciseById, EXERCISES } from '../../../utils/fitnessMetrics';
+import { collectCompletedWorkoutSets, isValidWorkoutSet, previousWorkoutSets } from '../../../utils/workoutTracking';
+import { previousRoutineWorkout, summarizeWorkout } from '../../../utils/mobileWorkout';
+import type { LiveWorkoutSessionViewProps } from './LiveWorkoutSessionView';
+import './mobileWorkout.css';
+
+const mobileQuery = '(max-width: 767px), (max-width: 950px) and (pointer: coarse)';
+function subscribeMobile(listener: () => void) {
+  const query = window.matchMedia(mobileQuery);
+  query.addEventListener('change', listener);
+  return () => query.removeEventListener('change', listener);
+}
+export function useMobileWorkoutLayout() {
+  return useSyncExternalStore(subscribeMobile, () => window.matchMedia(mobileQuery).matches, () => false);
+}
+
+type Props = LiveWorkoutSessionViewProps & { onReviewFinish: (rpe?: number) => void };
+
+function clock(seconds: number) {
+  return String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
+}
+
+function NumericField({ value, label, decimal, disabled, onChange }: {
+  value: number; label: string; decimal?: boolean; disabled: boolean; onChange: (value: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input aria-label={label} inputMode={decimal ? 'decimal' : 'numeric'} disabled={disabled}
+      value={draft ?? String(value)} onFocus={(event) => event.currentTarget.select()} onBlur={() => setDraft(null)}
+      onChange={(event) => {
+        const input = event.target.value;
+        if (!(decimal ? /^\d*[.,]?\d*$/ : /^\d*$/).test(input)) return;
+        setDraft(input);
+        const next = Number(input.replace(',', '.'));
+        if (Number.isFinite(next)) onChange(next);
+      }} />
+  );
+}
+
+export function MobileWorkoutSession(props: Props) {
+  const { activeSession: session, workoutSessions, customExercises = [], restSecondsLeft, elapsedSeconds, lang, prs } = props;
+  const vi = lang !== 'en';
+  const [selected, setSelected] = useState<string>();
+  const [sheet, setSheet] = useState<'rest' | 'review' | 'cancel' | 'exercises' | 'plates'>();
+  const [rpe, setRpe] = useState<number>();
+  const [search, setSearch] = useState('');
+  const [swap, setSwap] = useState(false);
+  const [barWeight, setBarWeight] = useState(20);
+  const activeTab = useRef<HTMLButtonElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const prescriptions = session.prescriptions;
+  const index = Math.max(0, prescriptions.findIndex((item) => item.exerciseId === selected));
+  const current = prescriptions[index];
+  const id = current?.exerciseId ?? '';
+  const exerciseName = (exerciseId: string) => exerciseById(exerciseId, customExercises)?.name ?? exerciseId;
+  const logged = useMemo(() => collectCompletedWorkoutSets(session), [session]);
+  const totals = useMemo(() => summarizeWorkout(logged), [logged]);
+  const previous = useMemo(() => previousRoutineWorkout(session, workoutSessions), [session, workoutSessions]);
+  const previousStats = previous && summarizeWorkout(previous.sets);
+  const history = useMemo(() => previousWorkoutSets(workoutSessions, {
+    exerciseIds: [id], before: session.startedAt, date: session.date,
+  }), [workoutSessions, id, session.startedAt, session.date]);
+  const lastSets = history.get(id)?.sets;
+  const rows = Array.from({ length: current?.sets ?? 0 }, (_, i) => session.sets[id + '-' + i]);
+  const nextSet = rows.find((set) => set && !set.completed);
+  const plateTarget = nextSet?.weightKg ?? rows[0]?.weightKg ?? 0;
+  const totalSets = prescriptions.reduce((sum, item) => sum + item.sets, 0);
+
+  useEffect(() => {
+    activeTab.current?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+  }, [id]);
+  useEffect(() => {
+    const element = dialog.current;
+    if (!sheet || !element) return;
+    element.showModal();
+    return () => element.close();
+  }, [sheet]);
+  const move = (direction: number) => setSelected(prescriptions[index + direction]?.exerciseId ?? id);
+  const openPicker = (replace: boolean) => { setSearch(''); setSwap(replace); setSheet('exercises'); };
+
+  return (
+    <div className="zw-live" aria-label={vi ? 'Buổi tập đang diễn ra' : 'Active workout'}>
+      <header className="zw-header zw-glass">
+        <button type="button" className="zw-touch" aria-label={vi ? 'Thu nhỏ buổi tập' : 'Minimize workout'} onClick={props.onMinimize}><ArrowLeft size={20} /></button>
+        <div className="zw-heading"><strong>{session.planned.title}</strong><small>{logged.length}/{totalSets} {vi ? 'hiệp' : 'sets'} · {clock(elapsedSeconds)}</small></div>
+        <button type="button" className="zw-finish" disabled={!logged.length} onClick={() => setSheet('review')}>{vi ? 'Xong' : 'Finish'}</button>
+      </header>
+      <div className="zw-content">
+        <nav className="zw-exercises" aria-label={vi ? 'Các bài tập' : 'Exercises'}>
+          {prescriptions.map((item, position) => {
+            const selected = item.exerciseId === id;
+            const done = Array.from({ length: item.sets }, (_, i) => session.sets[item.exerciseId + '-' + i]).filter((set) => set?.completed).length;
+            return <button type="button" key={item.exerciseId} ref={selected ? activeTab : undefined}
+              aria-current={selected ? 'step' : undefined} onClick={() => setSelected(item.exerciseId)}>
+              <span>{position + 1} · {done}/{item.sets}</span><strong>{exerciseName(item.exerciseId)}</strong>
+            </button>;
+          })}
+          <button type="button" aria-label={vi ? 'Thêm bài tập' : 'Add exercise'} onClick={() => openPicker(false)}><Plus size={22} /></button>
+        </nav>
+        {current ? <>
+          <div className="zw-exercise-title">
+            <div><h2>{exerciseName(id)}</h2>
+              <p>{current.sets} {vi ? 'hiệp' : 'sets'} · {current.reps} reps{current.rpe > 0 ? ' · RIR ' + Math.max(0, 10 - current.rpe) : ''}{current.restSeconds > 0 ? ' · ' + current.restSeconds + 's' : ''}</p>
+            </div>
+            <button type="button" className="zw-touch" aria-label={vi ? 'Lịch sử và kỷ lục' : 'History and records'} onClick={() => props.onInspectExercise?.(id)}><History size={20} /></button>
+          </div>
+          {prs[id] && <p className="zw-pr">{vi ? 'Kỷ lục' : 'Best set'} · {prs[id].weightKg} kg × {prs[id].reps}</p>}
+          <div className="zw-set-grid zw-labels" aria-hidden="true"><span>#</span><span>kg</span><span>Reps</span><span>RIR</span><span /></div>
+          {rows.map((set, i) => {
+            if (!set) return null;
+            const old = lastSets?.get(i);
+            return (
+              <div key={id + '-' + i} className="zw-set" data-completed={set.completed}>
+                <div className="zw-set-grid">
+                  <button type="button" className="zw-set-type" disabled={set.completed}
+                    aria-label={(vi ? 'Đổi loại hiệp ' : 'Change set type ') + (i + 1)} onClick={() => props.onCycleSetType(id, i)}>
+                    {set.setType === 'warmup' ? 'W' : set.setType === 'dropset' ? 'D' : set.setType === 'failure' ? 'F' : i + 1}
+                  </button>
+                  <NumericField value={set.weightKg} decimal disabled={set.completed} label={(vi ? 'Tạ hiệp ' : 'Weight set ') + (i + 1)} onChange={(value) => props.onUpdateSet(id, i, value, set.reps)} />
+                  <NumericField value={set.reps} disabled={set.completed} label={'Reps ' + (i + 1)} onChange={(value) => props.onUpdateSet(id, i, set.weightKg, value)} />
+                  <select aria-label={'RIR ' + (i + 1)} disabled={set.completed} value={set.rir ?? ''} onChange={(event) => props.onUpdateRir(id, i, Number(event.target.value))}>
+                    <option value="" disabled>–</option>
+                    {Array.from({ length: 11 }, (_, n) => <option key={n} value={n}>{n}</option>)}
+                  </select>
+                  <button type="button" className="zw-log" aria-pressed={set.completed} disabled={!set.completed && !isValidWorkoutSet(set)}
+                    aria-label={(set.completed ? (vi ? 'Hoàn tác hiệp ' : 'Undo set ') : (vi ? 'Ghi hiệp ' : 'Log set ')) + (i + 1)}
+                    onClick={() => props.onToggleSet(id, i, current.restSeconds)}>{set.completed ? <Check size={20} /> : <Plus size={20} />}</button>
+                </div>
+                {!set.completed && old && <button type="button" className="zw-last" onClick={() => props.onApplyPreviousWorkoutSet(id, i, old)}>
+                  {vi ? 'Dùng lần trước' : 'Use previous'} · {old.weightKg} kg × {old.reps}{old.rir != null ? ' · RIR ' + old.rir : ''}
+                </button>}
+              </div>
+            );
+          })}
+          <div className="zw-actions">
+            <button type="button" onClick={() => props.onAddSet(id)}>{vi ? 'Thêm hiệp' : 'Add set'}</button>
+            {rows.length > 1 && !rows.at(-1)?.completed && <button type="button" onClick={() => props.onRemoveSet(id, rows.length - 1)}>{vi ? 'Bỏ hiệp cuối' : 'Remove last set'}</button>}
+          </div>
+          <details className="zw-more"><summary>{vi ? 'Tùy chọn buổi tập' : 'Workout options'}</summary>
+            <div className="zw-actions">
+              {props.onSwapExercise && !rows.some((row) => row?.completed) && <button type="button" onClick={() => openPicker(true)}>{vi ? 'Đổi bài' : 'Swap exercise'}</button>}
+              <button type="button" onClick={() => setSheet('plates')}>{vi ? 'Tính đĩa tạ' : 'Plate calculator'}</button>
+              <button type="button" onClick={() => setSheet('cancel')}>{vi ? 'Hủy buổi' : 'Discard workout'}</button>
+            </div>
+          </details>
+        </> : <button type="button" onClick={() => openPicker(false)}>{vi ? 'Thêm bài tập' : 'Add exercise'}</button>}
+      </div>
+      <nav className="zw-dock zw-glass" aria-label={vi ? 'Điều khiển buổi tập' : 'Workout controls'}>
+        <button type="button" disabled={index === 0} onClick={() => move(-1)}><ChevronLeft size={20} />{vi ? 'Bài trước' : 'Previous'}</button>
+        <button type="button" className={restSecondsLeft != null ? 'zw-rest-active' : ''} onClick={() => setSheet('rest')}>
+          {restSecondsLeft != null ? <Pause size={17} /> : <Timer size={19} />}
+          {restSecondsLeft != null ? clock(restSecondsLeft) : vi ? 'Nghỉ' : 'Rest'}
+        </button>
+        <button type="button" disabled={index >= prescriptions.length - 1} onClick={() => move(1)}>{vi ? 'Bài sau' : 'Next'}<ChevronRight size={20} /></button>
+      </nav>
+      {sheet && <dialog ref={dialog} className="zw-sheet" aria-label={vi ? 'Tùy chọn tập luyện' : 'Workout options'}
+        onCancel={(event) => { event.preventDefault(); setSheet(undefined); }}>
+        <button type="button" className="zw-sheet-close" aria-label={vi ? 'Đóng' : 'Close'} onClick={() => setSheet(undefined)}><X size={20} /></button>
+        {sheet === 'review' && <>
+          <h2>{vi ? 'Tổng kết buổi tập' : 'Workout summary'}</h2>
+          <div className="zw-review">
+            {([['exercises', vi ? 'Bài' : 'Exercises'], ['sets', vi ? 'Hiệp chính' : 'Working sets'], ['reps', 'Reps'], ['volume', vi ? 'Tổng tải (kg)' : 'Volume (kg)']] as const).map(([key, label]) => {
+              const delta = previousStats ? Math.round((totals[key] - previousStats[key]) * 10) / 10 : null;
+              return <div key={key}><span>{label}</span><strong>{totals[key].toLocaleString(lang)}{delta !== null && <small>{delta > 0 ? '+' : ''}{delta.toLocaleString(lang)}</small>}</strong></div>;
+            })}
+          </div>
+          {previous && <p className="zw-muted">{vi ? 'So với buổi cùng giáo án' : 'Compared with the same routine'} · {previous.date}</p>}
+          <h3>{vi ? 'Độ nặng cả buổi (RPE)' : 'Session effort (RPE)'}</h3>
+          <div className="zw-rpe">{Array.from({ length: 10 }, (_, i) => <button type="button" key={i} aria-pressed={rpe === i + 1} onClick={() => setRpe(i + 1)}>{i + 1}</button>)}</div>
+          <button type="button" className="zw-primary" onClick={() => props.onReviewFinish(rpe)}>{rpe ? (vi ? 'Lưu buổi tập' : 'Save workout') : (vi ? 'Lưu, bỏ qua RPE' : 'Save without RPE')}</button>
+        </>}
+        {sheet === 'rest' && <>
+          <h2>{vi ? 'Đồng hồ nghỉ' : 'Rest timer'}</h2>
+          {restSecondsLeft != null ? <>
+            <p className="zw-countdown">{clock(restSecondsLeft)}</p>
+            <div className="zw-actions"><button type="button" onClick={() => props.onAdjustRestTimer(-15)}>−15s</button><button type="button" onClick={() => props.onAdjustRestTimer(15)}>+15s</button>
+              <button type="button" onClick={props.onSkipRestTimer}>{vi ? 'Bỏ qua' : 'Skip'}</button></div>
+          </> : <div className="zw-actions">{[60, 90, 120, 180].map((seconds) =>
+            <button type="button" key={seconds} onClick={() => { props.onStartRestPreset(seconds); setSheet(undefined); }}>{seconds}s</button>)}</div>}
+        </>}
+        {sheet === 'cancel' && <>
+          <h2>{vi ? 'Hủy buổi tập này?' : 'Discard this workout?'}</h2>
+          <p className="zw-muted">{vi ? 'Các hiệp trong buổi đang tập sẽ bị bỏ.' : 'Sets in this active workout will be discarded.'}</p>
+          <button type="button" className="zw-primary" onClick={props.onCancelSession}>{vi ? 'Xác nhận hủy' : 'Discard workout'}</button>
+        </>}
+        {sheet === 'exercises' && <>
+          <h2>{swap ? (vi ? 'Đổi bài tập' : 'Swap exercise') : (vi ? 'Thêm bài tập' : 'Add exercise')}</h2>
+          <input className="zw-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} aria-label={vi ? 'Tìm bài tập' : 'Find exercise'} placeholder={vi ? 'Tìm bài tập' : 'Find exercise'} />
+          <ul className="zw-picker">{[...customExercises, ...EXERCISES].filter((exercise) =>
+            !prescriptions.some((item) => item.exerciseId === exercise.id) && exercise.name.toLowerCase().includes(search.trim().toLowerCase()),
+          ).slice(0, 25).map((exercise) => <li key={exercise.id}><button type="button" onClick={() => {
+            if (swap) props.onSwapExercise?.(id, exercise.id);
+            else props.onAddExercise(exercise.id);
+            setSelected(exercise.id);
+            setSheet(undefined);
+          }}><Dumbbell size={15} />{exercise.name}</button></li>)}</ul>
+        </>}
+        {sheet === 'plates' && <>
+          <h2>{vi ? 'Đĩa tạ mỗi bên' : 'Plates per side'}</h2>
+          <label className="zw-bar-weight">{vi ? 'Thanh đòn' : 'Bar weight'} <select value={barWeight} onChange={(e) => setBarWeight(Number(e.target.value))}>{[10, 15, 20].map((weight) => <option key={weight} value={weight}>{weight} kg</option>)}</select></label>
+          <p className="zw-muted">{calculateBarbellPlates(plateTarget, barWeight).platesPerSide.map((plate) => plate.count + ' × ' + plate.plateKg + ' kg').join(' + ') || '—'}</p>
+        </>}
+      </dialog>}
+    </div>
+  );
+}

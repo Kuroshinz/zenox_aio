@@ -564,6 +564,7 @@ export interface WorkoutSession {
   startedAt: number;
   finishedAt?: number;
   sets: SetLog[];
+  sessionRpe?: number;
   note?: string;
   /** Stable client key so finishing an interrupted draft can be retried. */
   recordingKey?: string;

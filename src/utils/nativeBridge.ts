@@ -1,10 +1,22 @@
-import { registerPlugin } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 
 export const ZenoxCalendarBridge = registerPlugin<{
   publish(data: { snapshot: string }): Promise<void>;
   consumeOpen(): Promise<{ open: boolean }>;
+  consumeWorkoutOpen(): Promise<{ open: boolean }>;
+  workout(data: { snapshot: string }): Promise<void>;
   timer(data: { channel: 'rest' | 'focus' | 'all'; endsAt?: number; title?: string }): Promise<void>;
 }>('ZenoxCalendarWidget');
+
+let latestWorkout = '';
+let workoutPublish = Promise.resolve();
+export function publishWorkoutActivity(snapshot: string) {
+  if (Capacitor.getPlatform() !== 'ios') return;
+  latestWorkout = snapshot;
+  workoutPublish = workoutPublish.then(async () => {
+    if (latestWorkout === snapshot) await ZenoxCalendarBridge.workout({ snapshot });
+  }).catch(() => undefined);
+}
 
 /**
  * Safe bridge for Capacitor iOS native ergonomics (Haptics & Rest Timer Notifications).

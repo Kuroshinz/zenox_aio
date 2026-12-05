@@ -3,6 +3,7 @@ import SwiftUI
 import WidgetKit
 
 private let calendarURL = URL(string: "io.zenox.app://calendar/today")
+private let workoutURL = URL(string: "io.zenox.app://workout/active")
 
 private struct CalendarSnapshot: Decodable {
     struct Item: Decodable {
@@ -131,30 +132,150 @@ private struct ZenoxCalendarWidget: Widget {
     }
 }
 
+private struct WorkoutEntry: TimelineEntry {
+    let date: Date
+    let workout: ZenoxWorkoutSnapshot?
+}
+
+private struct WorkoutTimeline: TimelineProvider {
+    func placeholder(in context: Context) -> WorkoutEntry { WorkoutEntry(date: .now, workout: nil) }
+
+    func getSnapshot(in context: Context, completion: @escaping (WorkoutEntry) -> Void) {
+        completion(entry())
+    }
+
+    func getTimeline(in context: Context, completion: @escaping (Timeline<WorkoutEntry>) -> Void) {
+        let current = entry()
+        let entries = current.workout.map { [current, WorkoutEntry(date: $0.expiry, workout: nil)] } ?? [current]
+        completion(Timeline(entries: entries, policy: .never))
+    }
+
+    private func entry() -> WorkoutEntry {
+        let now = Date()
+        guard let raw = UserDefaults(suiteName: "group.io.zenox.app.calendar")?.string(forKey: "workout-snapshot"),
+              let snapshot = try? JSONDecoder().decode(ZenoxWorkoutSnapshot.self, from: Data(raw.utf8)),
+              snapshot.expiry > now else { return WorkoutEntry(date: now, workout: nil) }
+        return WorkoutEntry(date: now, workout: snapshot)
+    }
+}
+
+private struct WorkoutWidgetView: View {
+    let entry: WorkoutEntry
+
+    var body: some View {
+        if #available(iOS 17.0, *) {
+            content.containerBackground(.fill.tertiary, for: .widget)
+        } else {
+            content.padding(8)
+        }
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if #available(iOS 16.0, *) {
+                Label("Zenox Workout", systemImage: "dumbbell")
+                    .font(.caption.bold()).lineLimit(1).widgetAccentable()
+            } else {
+                Label("Zenox Workout", systemImage: "dumbbell")
+                    .font(.caption.bold()).lineLimit(1)
+            }
+            if let workout = entry.workout {
+                Text(workout.next?.exercise ?? workout.title).font(.headline).lineLimit(1).privacySensitive()
+                Text("\(workout.completed)/\(workout.total) \(workout.lang == "vi" ? "hiệp" : "sets")")
+                    .font(.caption2).monospacedDigit()
+            } else {
+                Text("Open training").font(.caption)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .widgetURL(workoutURL)
+    }
+}
+
+private struct ZenoxWorkoutWidget: Widget {
+    private var families: [WidgetFamily] {
+        if #available(iOS 16.0, *) { return [.systemSmall, .accessoryRectangular] }
+        return [.systemSmall]
+    }
+
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "ZenoxWorkout", provider: WorkoutTimeline()) { entry in
+            WorkoutWidgetView(entry: entry)
+        }
+        .configurationDisplayName("Zenox Workout")
+        .description("Resume a workout and see the next set.")
+        .supportedFamilies(families)
+    }
+}
+
 @available(iOS 16.2, *)
 private struct ZenoxLiveTimerWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: ZenoxTimerActivity.self) { context in
-            HStack {
-                Label(context.attributes.title, systemImage: "timer").lineLimit(2)
-                Spacer()
-                timer(context)
+            if let workout = context.state.workout {
+                workoutActivity(workout)
+            } else {
+                HStack {
+                    Label(context.attributes.title, systemImage: "timer").lineLimit(2)
+                    Spacer()
+                    timer(context)
+                }
+                .padding()
+                .widgetURL(calendarURL)
             }
-            .padding()
-            .widgetURL(calendarURL)
         } dynamicIsland: { context in
             DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) { Image(systemName: "timer") }
-                DynamicIslandExpandedRegion(.trailing) { timer(context) }
-                DynamicIslandExpandedRegion(.bottom) { Text(context.attributes.title).lineLimit(1) }
+                DynamicIslandExpandedRegion(.leading) { Image(systemName: context.state.workout == nil ? "timer" : "dumbbell") }
+                DynamicIslandExpandedRegion(.trailing) { activityStatus(context) }
+                DynamicIslandExpandedRegion(.bottom) {
+                    Text(context.state.workout?.next?.exercise ?? context.attributes.title).lineLimit(1).privacySensitive()
+                }
             } compactLeading: {
-                Image(systemName: "timer")
+                Image(systemName: context.state.workout == nil ? "timer" : "dumbbell")
             } compactTrailing: {
-                timer(context).frame(maxWidth: 55)
+                activityStatus(context).frame(maxWidth: 55)
             } minimal: {
-                Image(systemName: "timer")
-            }.widgetURL(calendarURL)
+                Image(systemName: context.state.workout == nil ? "timer" : "dumbbell")
+            }.widgetURL(context.state.workout == nil ? calendarURL : workoutURL)
         }
+    }
+
+    private func workoutActivity(_ snapshot: ZenoxWorkoutSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Label(snapshot.title, systemImage: "dumbbell").font(.caption.bold()).lineLimit(1).privacySensitive()
+                Spacer()
+                workoutStatus(snapshot)
+            }
+            if let next = snapshot.next {
+                Text(next.exercise).font(.headline).lineLimit(1).privacySensitive()
+                Text([next.position, next.target].compactMap { $0 }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(.secondary).privacySensitive()
+            }
+            if let workoutURL {
+                Link(snapshot.lang == "vi" ? "Mở để ghi hiệp" : "Open to log a set", destination: workoutURL)
+                    .font(.subheadline.bold())
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                    .background(.thinMaterial, in: Capsule())
+            }
+        }
+        .padding()
+        .widgetURL(workoutURL)
+    }
+
+    @ViewBuilder private func workoutStatus(_ snapshot: ZenoxWorkoutSnapshot) -> some View {
+        let now = Date()
+        if let end = snapshot.restEnd.map({ Date(timeIntervalSince1970: $0 / 1000) }), end > now {
+            Text(timerInterval: now...end, countsDown: true).monospacedDigit()
+        } else {
+            Text("\(snapshot.completed)/\(snapshot.total)").monospacedDigit()
+        }
+    }
+
+    @ViewBuilder private func activityStatus(_ context: ActivityViewContext<ZenoxTimerActivity>) -> some View {
+        if let workout = context.state.workout { workoutStatus(workout) }
+        else { timer(context) }
     }
 
     @ViewBuilder private func timer(_ context: ActivityViewContext<ZenoxTimerActivity>) -> some View {
@@ -171,6 +292,7 @@ private struct ZenoxLiveTimerWidget: Widget {
 struct ZenoxWidgets: WidgetBundle {
     @WidgetBundleBuilder var body: some Widget {
         ZenoxCalendarWidget()
+        ZenoxWorkoutWidget()
         if #available(iOS 16.2, *) {
             ZenoxLiveTimerWidget()
         }

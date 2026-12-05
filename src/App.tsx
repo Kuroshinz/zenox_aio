@@ -124,7 +124,7 @@ import {
 } from './services/googleCalendarSync';
 import { fetchCalendarFromICalUrl } from './services/googleCalendarUrlSync';
 import { Bell, FileText, LayoutDashboard, CalendarDays, Dumbbell, ListChecks, Wallet } from 'lucide-react';
-import { isAppShellEnvironment, syncNativeSystemTheme, triggerHaptic } from './utils/nativeBridge';
+import { isAppShellEnvironment, publishWorkoutActivity, syncNativeSystemTheme, triggerHaptic, ZenoxCalendarBridge } from './utils/nativeBridge';
 import { CalendarActionBar } from './components/CalendarActionBar';
 import { CalendarMobileActions, CalendarTodayPanel } from './components/CalendarTodayPanel';
 import { useCalendarNotices } from './hooks/useCalendarNotices';
@@ -505,6 +505,21 @@ export default function App() {
     else setShowCalendarToday(true);
   });
   const noteCalendarUserEdit = calendarNotices.noteUserEdit;
+  useEffect(() => {
+    if (!user || !isAppShell) return;
+    let disposed = false;
+    const openWorkout = () => {
+      void ZenoxCalendarBridge.consumeWorkoutOpen().then(({ open }) => {
+        if (!open || disposed) return;
+        localStorage.setItem('vortex_health_subtab', 'training');
+        setView('health');
+        window.dispatchEvent(new Event('zenox-show-training'));
+      }).catch(() => undefined);
+    };
+    window.addEventListener('zenox-open-workout', openWorkout);
+    openWorkout();
+    return () => { disposed = true; window.removeEventListener('zenox-open-workout', openWorkout); };
+  }, [user, isAppShell]);
   useEffect(() => {
     document.documentElement.dataset.zenoxReducedEffects = String(reduceCalendarEffects);
     return () => { delete document.documentElement.dataset.zenoxReducedEffects; };
@@ -1547,6 +1562,7 @@ export default function App() {
   };
 
   const handleGoogleSignOut = async () => {
+    publishWorkoutActivity('');
     try {
       await logout();
     } catch (err) {

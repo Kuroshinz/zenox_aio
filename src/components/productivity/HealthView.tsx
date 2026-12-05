@@ -246,6 +246,11 @@ export const HealthView: React.FC<HealthViewProps> = ({
     }
     return 'overview';
   });
+  useEffect(() => {
+    const openTraining = () => setActiveSubTab('training');
+    window.addEventListener('zenox-show-training', openTraining);
+    return () => window.removeEventListener('zenox-show-training', openTraining);
+  }, []);
   const today = formatDateString(new Date());
   const todayLog = useMemo(
     () => healthLogs.find((l) => l.date === today) || emptyLog(today),

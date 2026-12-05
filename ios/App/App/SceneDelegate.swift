@@ -30,10 +30,19 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     @discardableResult
     private func handleCalendarURL(_ url: URL) -> Bool {
-        guard url.scheme == "io.zenox.app", url.host == "calendar", url.path == "/today" else { return false }
-        ZenoxCalendarWidgetPlugin.openRequested = true
+        guard url.scheme == "io.zenox.app" else { return false }
+        let event: String
+        if url.host == "calendar" && url.path == "/today" {
+            ZenoxCalendarWidgetPlugin.openRequested = true
+            event = "zenox-open-calendar"
+        } else if url.host == "workout" && url.path == "/active" {
+            ZenoxCalendarWidgetPlugin.workoutOpenRequested = true
+            event = "zenox-open-workout"
+        } else {
+            return false
+        }
         if let controller = window?.rootViewController as? ZenoxBridgeViewController {
-            controller.webView?.evaluateJavaScript("window.dispatchEvent(new Event('zenox-open-calendar'))")
+            controller.webView?.evaluateJavaScript("window.dispatchEvent(new Event('\(event)'))")
         }
         return true
     }

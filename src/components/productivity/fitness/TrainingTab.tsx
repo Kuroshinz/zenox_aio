@@ -81,6 +81,8 @@ import { BarChart, ProgressBar } from '../../charts/SimpleCharts';
 import { TrackedScheduleMatrix, dayOfWeekToIndex } from './TrackedScheduleMatrix';
 import { CtgDeloadAdvisor } from './CtgDeloadAdvisor';
 import { LiveWorkoutSessionView } from './LiveWorkoutSessionView';
+import { MobileWorkoutSession, useMobileWorkoutLayout } from './MobileWorkoutSession';
+import { workoutActivitySnapshot } from '../../../utils/mobileWorkout';
 import { ExerciseProgressDialog } from './ExerciseProgressDialog';
 import { CtgCalendarSyncModal } from './CtgCalendarSyncModal';
 import { SmartWorkoutImportModal } from './SmartWorkoutImportModal';
@@ -106,6 +108,7 @@ import {
   scheduleRestTimerNotification,
   cancelRestTimerNotification,
   pulseWhileVisible,
+  publishWorkoutActivity,
 } from '../../../utils/nativeBridge';
 
 interface TrainingTabProps {
@@ -403,6 +406,21 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
   // Combined Exercises & Lookup
   const allExercises = useMemo(() => [...EXERCISES, ...customExercises], [customExercises]);
   const getExercise = useCallback((id: string) => exerciseById(id, customExercises), [customExercises]);
+  const mobileLayout = useMobileWorkoutLayout();
+  const activityPayload = useMemo(() => activeSession
+    ? JSON.stringify(workoutActivitySnapshot(activeSession, getExercise, currentRest?.endsAt, lang))
+    : '', [activeSession, getExercise, currentRest?.endsAt, lang]);
+  useEffect(() => {
+    const publish = () => { if (!document.hidden) publishWorkoutActivity(activityPayload); };
+    publish();
+    document.addEventListener('visibilitychange', publish);
+    return () => document.removeEventListener('visibilitychange', publish);
+  }, [activityPayload]);
+  useEffect(() => {
+    const resume = () => setIsSessionMinimized(false);
+    window.addEventListener('zenox-show-training', resume);
+    return () => window.removeEventListener('zenox-show-training', resume);
+  }, []);
   const historyOptions = useMemo(() => {
     const exercises = new Map<string, string>();
     const routines = new Map<string, string>();
@@ -987,7 +1005,7 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
     notifySuccess('Đã kích hoạt Tuần Deload!', 'Các bài tập đã được giảm số hiệp (-40%). Hãy tập trung vào kỹ thuật, kiểm soát nhịp tạ và phục hồi!');
   };
 
-  const handleFinishActiveSession = () => {
+  const handleFinishActiveSession = (sessionRpe?: number) => {
     if (!activeSession || finishingSession.current === activeSession.startedAt) return;
     const sets = collectCompletedWorkoutSets(activeSession);
     if (sets.length === 0) return;
@@ -1009,6 +1027,7 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
       startedAt: activeSession.startedAt,
       finishedAt: Date.now(),
       sets,
+      ...(sessionRpe !== undefined && Number.isInteger(sessionRpe) && sessionRpe >= 1 && sessionRpe <= 10 ? { sessionRpe } : {}),
       note: `Tập trực tiếp với đồng hồ nghỉ: ${Math.round(elapsedSeconds / 60)} phút, hoàn thành ${sets.length} hiệp, đốt ~${burnedKcal} kcal.`,
     });
 
@@ -1417,9 +1436,10 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
 
   // Live Workout Workstation Full View (ZENOX dedicated workstation view)
   if (activeSession && !isSessionMinimized) {
+    const SessionView = mobileLayout ? MobileWorkoutSession : LiveWorkoutSessionView;
     return (
       <>
-        <LiveWorkoutSessionView
+        <SessionView
           activeSession={activeSession}
           activeMesoWeek={activeMesoWeek}
           elapsedSeconds={elapsedSeconds}
@@ -1439,7 +1459,8 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
           onSwapExercise={handleSwapExerciseInActiveSession}
           onMoveExercise={handleMoveExerciseInActiveSession}
           onInspectExercise={(id) => setInspectingExerciseId(id)}
-          onFinishSession={handleFinishActiveSession}
+          onFinishSession={() => handleFinishActiveSession()}
+          onReviewFinish={handleFinishActiveSession}
           onCancelSession={() => {
             setActiveSession(null);
             stopRestTimer();
@@ -1472,6 +1493,25 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
 
   return (
     <div className="space-y-6">
+      {mobileLayout && plannedSessions.length > 0 && (
+        <section className="space-y-2" aria-label={lang === 'vi' ? 'Giáo án tập nhanh' : 'Quick workouts'}>
+          <h3 className="text-base font-bold">{lang === 'vi' ? 'Giáo án của bạn' : 'Your routines'}</h3>
+          {plannedSessions.map((plan) => (
+            <article key={plan.id} className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-3 py-2 dark:border-white/10 dark:bg-white/5">
+              <div className="min-w-0">
+                <h4 className="break-words text-sm font-bold">{plan.title}</h4>
+                <p className="text-xs text-slate-600 dark:text-slate-300">
+                  {plan.prescriptions.length} {lang === 'vi' ? 'bài' : 'exercises'} · {plan.prescriptions.reduce((sum, item) => sum + item.sets, 0)} {lang === 'vi' ? 'hiệp' : 'sets'}
+                </p>
+              </div>
+              <button type="button" className="min-h-11 shrink-0 rounded-xl bg-[#f5c7ae] px-3 text-xs font-bold text-[#2d1b16]"
+                onClick={() => handleStartActiveSession(plan)}>
+                {activeSession ? (lang === 'vi' ? 'Tiếp tục' : 'Resume') : (lang === 'vi' ? 'Bắt đầu' : 'Start')}
+              </button>
+            </article>
+          ))}
+        </section>
+      )}
       {pendingPlanSync && (
         <div className="rounded-2xl border border-indigo-200 dark:border-indigo-800/60 bg-indigo-50/90 dark:bg-indigo-950/35 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
           <div className="flex items-start gap-3">
@@ -2401,6 +2441,9 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
                           <span className="text-[10px] text-gray-400">
                             ⏱ {durationMin} phút
                           </span>
+                        )}
+                        {session.sessionRpe !== undefined && (
+                          <span className="text-[10px] font-semibold text-gray-600 dark:text-gray-300">RPE {session.sessionRpe}/10</span>
                         )}
                         {attendanceOnly ? (
                           <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold dark:bg-white/10">Chỉ ghi ngày tập</span>

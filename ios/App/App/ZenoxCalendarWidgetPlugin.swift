@@ -10,12 +10,16 @@ public class ZenoxCalendarWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "publish", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "timer", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "consumeOpen", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "consumeWorkoutOpen", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "workout", returnType: CAPPluginReturnPromise),
     ]
 
     // Scene callbacks and consumeOpen run on the main queue.
     static var openRequested = false
+    static var workoutOpenRequested = false
     static let group = "group.io.zenox.app.calendar"
     static let snapshotKey = "calendar-snapshot"
+    static let workoutKey = "workout-snapshot"
 
     @objc func publish(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
@@ -42,6 +46,60 @@ public class ZenoxCalendarWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    @objc func consumeWorkoutOpen(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            let open = Self.workoutOpenRequested
+            Self.workoutOpenRequested = false
+            call.resolve(["open": open])
+        }
+    }
+
+    @objc func workout(_ call: CAPPluginCall) {
+        let raw = call.getString("snapshot") ?? ""
+        let snapshot = try? JSONDecoder().decode(ZenoxWorkoutSnapshot.self, from: Data(raw.utf8))
+        Task { @MainActor in
+            let data = UserDefaults(suiteName: Self.group)
+            let value = snapshot == nil ? nil : raw
+            if data?.string(forKey: Self.workoutKey) != value {
+                data?.set(value, forKey: Self.workoutKey)
+                WidgetCenter.shared.reloadTimelines(ofKind: "ZenoxWorkout")
+            }
+            guard #available(iOS 16.2, *) else { call.resolve(); return }
+            let activities = Activity<ZenoxTimerActivity>.activities
+            let workouts = activities.filter { $0.attributes.channel == "workout" }
+            guard let snapshot, snapshot.expiry > Date(), ActivityAuthorizationInfo().areActivitiesEnabled else {
+                for activity in workouts { await activity.end(nil, dismissalPolicy: .immediate) }
+                call.resolve()
+                return
+            }
+            let content = ActivityContent(
+                state: ZenoxTimerActivity.ContentState(endsAt: snapshot.expiry, workout: snapshot),
+                staleDate: snapshot.expiry
+            )
+            let matching = workouts.first { $0.content.state.workout?.sessionId == snapshot.sessionId }
+            do {
+                if let matching {
+                    if matching.content.state != content.state { await matching.update(content) }
+                } else {
+                    _ = try Activity.request(
+                        attributes: ZenoxTimerActivity(channel: "workout", title: snapshot.title),
+                        content: content,
+                        pushType: nil
+                    )
+                }
+                for activity in workouts where activity.id != matching?.id {
+                    await activity.end(nil, dismissalPolicy: .immediate)
+                }
+                for activity in activities where activity.attributes.channel == "rest" {
+                    await activity.end(nil, dismissalPolicy: .immediate)
+                }
+                call.resolve()
+            } catch {
+                call.reject("Unable to start workout Live Activity", nil, error)
+            }
+        }
+    }
+
     @objc func timer(_ call: CAPPluginCall) {
         guard #available(iOS 16.2, *) else { call.resolve(); return }
         guard let channel = call.getString("channel"), channel == "focus" || channel == "rest" || channel == "all" else {
@@ -49,6 +107,11 @@ public class ZenoxCalendarWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         Task { @MainActor in
+            if channel == "rest" && call.getDouble("endsAt") != nil &&
+                Activity<ZenoxTimerActivity>.activities.contains(where: { $0.attributes.channel == "workout" }) {
+                call.resolve()
+                return
+            }
             let current = Activity<ZenoxTimerActivity>.activities.filter {
                 channel == "all" || $0.attributes.channel == channel
             }
