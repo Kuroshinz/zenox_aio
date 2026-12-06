@@ -20,10 +20,13 @@ import {
 import { CalendarCategory, CalendarEvent } from '../types/calendar';
 import { isDemoEventId } from '../utils/calendarUtils';
 import type { CompetitionMilestone } from '../types/productivity';
-import { filterDeletedGoals, filterDeletedTasks, mergeTaskGoalDeletions, TASK_GOAL_DELETIONS_KEY, type TaskGoalDeletions } from '../utils/taskGoalSync';
 import type { ProductivitySnapshotData } from '../utils/productivityBackup';
 import { mergeWorkoutPlanDeletions, mergeWorkoutPlans, WORKOUT_PLAN_DELETIONS_KEY } from '../utils/workoutPlanSync';
 import { mergeDailyTargetSnapshots } from '../utils/dailyMacroTargets';
+import { buildSnapshotDocuments, readSnapshotDocument } from './productivitySnapshotStorage';
+import { FITNESS_HISTORY_DELETIONS_KEY, mergeFitnessHistory } from '../utils/fitnessHistorySync';
+import { mergeActiveRoadmapRevision } from '../utils/roadmapVersion';
+import { cleanTaskGoalSnapshot, filterGoals, filterTasks, mergeTaskGoalDeletions, TASK_GOAL_DELETIONS_KEY } from '../utils/taskGoalSync';
 
 function isNativeCapacitor(): boolean {
   return (
@@ -313,28 +316,26 @@ export function subscribeProductivitySnapshot(
   onSync: (docData: RemoteProductivityDoc | null) => void,
   onError?: (error: Error) => void
 ): Unsubscribe {
-  const snapRef = doc(getDb(), 'users', userId, 'productivity', 'snapshot');
-  return onSnapshot(
+  const db = getDb();
+  const path = ['users', userId, 'productivity'] as const;
+  const snapRef = doc(db, ...path, 'snapshot');
+  let revision = 0;
+  const stop = onSnapshot(
     snapRef,
     { includeMetadataChanges: true },
     (snap) => {
       if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
-      if (!snap.exists()) {
-        onSync(null);
-        return;
-      }
-      const raw = snap.data() as { data?: Record<string, unknown>; updatedAt?: number };
-      if (raw?.data && typeof raw.updatedAt === 'number') {
-        onSync({ data: raw.data, updatedAt: raw.updatedAt });
-      } else {
-        onSync(null);
-      }
+      const current = ++revision;
+      void readSnapshotDocument(snap.data(), async (id) => (await getDoc(doc(db, ...path, id))).data())
+        .then((data) => { if (current === revision) onSync(data); })
+        .catch((err: Error) => { if (current === revision) onError?.(err); });
     },
     (err) => {
       console.warn('Firestore productivity snapshot error:', err);
       if (onError) onError(err);
     }
   );
+  return () => { revision++; stop(); };
 }
 
 /**
@@ -346,28 +347,38 @@ export async function saveProductivitySnapshot(
   updatedAt: number = Date.now()
 ): Promise<void> {
   const sanitized = JSON.parse(JSON.stringify(snapshot)) as Record<string, unknown>;
+  const { root, chunks } = await buildSnapshotDocuments(sanitized, updatedAt);
+  const path = ['users', userId, 'productivity'] as const;
+  const saveViaRest = async (ctx: NonNullable<Awaited<ReturnType<typeof getRestAuthContext>>>) => {
+    const entries = [...chunks];
+    for (let index = 0; index < entries.length; index += 8) {
+      await Promise.all(entries.slice(index, index + 8).map(([id, chunk]) =>
+        setRestDoc(ctx.projectId, ctx.idToken, [...path, id], chunk)));
+    }
+    await setRestDoc(ctx.projectId, ctx.idToken, [...path, 'snapshot'], { ...root });
+  };
   if (isNativeCapacitor()) {
     const ctx = await getRestAuthContext();
     if (ctx) {
-      await setRestDoc(ctx.projectId, ctx.idToken, ['users', userId, 'productivity', 'snapshot'], {
-        data: sanitized,
-        updatedAt,
-      });
+      await saveViaRest(ctx);
       return;
     }
   }
   try {
-    const snapRef = doc(getDb(), 'users', userId, 'productivity', 'snapshot');
-    await setDoc(snapRef, { data: sanitized, updatedAt }, { merge: true });
+    const db = getDb();
+    const entries = [...chunks];
+    for (let index = 0; index < entries.length; index += 8) {
+      const batch = writeBatch(db);
+      for (const [id, chunk] of entries.slice(index, index + 8)) batch.set(doc(db, ...path, id), chunk);
+      await batch.commit();
+    }
+    await setDoc(doc(db, ...path, 'snapshot'), { ...root });
   } catch (err: any) {
     const code = String(err?.code || '');
     if (code.includes('unavailable') || String(err?.message || '').toLowerCase().includes('offline')) {
       const ctx = await getRestAuthContext();
       if (ctx) {
-        await setRestDoc(ctx.projectId, ctx.idToken, ['users', userId, 'productivity', 'snapshot'], {
-          data: sanitized,
-          updatedAt,
-        });
+        await saveViaRest(ctx);
         return;
       }
     }
@@ -465,13 +476,8 @@ export async function hydrateAccountSnapshotFromFirestore(userId: string): Promi
       ),
     ]);
 
-    let productivity: RemoteProductivityDoc | null = null;
-    if (prodSnap.exists()) {
-      const raw = prodSnap.data() as { data?: Record<string, unknown>; updatedAt?: number };
-      if (raw?.data && typeof raw.updatedAt === 'number') {
-        productivity = { data: raw.data, updatedAt: raw.updatedAt };
-      }
-    }
+    const productivity = await readSnapshotDocument(prodSnap.data(), async (id) =>
+      (await getDoc(doc(db, 'users', userId, 'productivity', id))).data());
 
     let preferences: WorkspacePreferencesDoc | null = null;
     if (prefSnap.exists()) {
@@ -530,15 +536,10 @@ export async function hydrateLocalAccountFromFirestore(
         ['wellness', 'gcal_prod_wellness'],
         ['healthProfile', 'gcal_prod_health_profile'],
         ['habits', 'gcal_prod_habits'],
-        ['bodyPoints', 'gcal_ctg_body_points'],
-        ['workoutSessions', 'gcal_ctg_workout_sessions'],
         ['sportSessions', 'gcal_ctg_sports'],
-        ['meals', 'gcal_ctg_meals'],
         ['weeklyCheckins', 'gcal_ctg_weekly_checkins'],
         ['savedRoadmaps', 'gcal_prod_saved_roadmaps'],
         ['customExercises', 'gcal_prod_custom_exercises'],
-        ['ctgPeriodizedRoadmap', 'gcal_ctg_periodized_roadmap'],
-        ['savedCtgRoadmaps', 'gcal_ctg_saved_roadmaps'],
       ];
       for (const [snapKey, storageKey] of mapping) {
         if (d[snapKey] !== undefined) {
@@ -555,23 +556,32 @@ export async function hydrateLocalAccountFromFirestore(
       };
       const incoming = d as Partial<ProductivitySnapshotData>;
       const taskGoalDeletions = mergeTaskGoalDeletions(
-        readStored<TaskGoalDeletions | null>(TASK_GOAL_DELETIONS_KEY, null),
-        incoming.taskGoalDeletions,
-      );
+        readStored<Record<string, number>>(TASK_GOAL_DELETIONS_KEY, {}), incoming.taskGoalDeletions);
       accountStorage.setItem(TASK_GOAL_DELETIONS_KEY, JSON.stringify(taskGoalDeletions), targetUid);
-
       const taskKey = 'gcal_prod_tasks';
       const goalKey = 'gcal_prod_goals';
-      const storedTasks = accountStorage.getItem(taskKey, targetUid);
-      const storedGoals = readStored<ProductivitySnapshotData['goals'] | null>(goalKey, null);
-      if (storedTasks !== null || Array.isArray(incoming.tasks)) {
-        const tasks = mergeTasksForHydration(storedTasks, Array.isArray(incoming.tasks) ? incoming.tasks : []);
-        accountStorage.setItem(taskKey, JSON.stringify(filterDeletedTasks(tasks, taskGoalDeletions)), targetUid);
-      }
-      if (Array.isArray(storedGoals) || Array.isArray(incoming.goals)) {
-        const goals = mergeArrayByKey(Array.isArray(storedGoals) ? storedGoals : [], Array.isArray(incoming.goals) ? incoming.goals : [], 'id');
-        accountStorage.setItem(goalKey, JSON.stringify(filterDeletedGoals(goals, taskGoalDeletions)), targetUid);
-      }
+      accountStorage.setItem(taskKey, JSON.stringify(mergeTasksForHydration(
+        accountStorage.getItem(taskKey, targetUid), Array.isArray(incoming.tasks) ? incoming.tasks : [], taskGoalDeletions,
+      )), targetUid);
+      const localGoals = readStored<ProductivitySnapshotData['goals']>(goalKey, []);
+      accountStorage.setItem(goalKey, JSON.stringify(filterGoals(mergeArrayByKey(
+        Array.isArray(localGoals) ? localGoals : [], Array.isArray(incoming.goals) ? incoming.goals : [], 'id',
+      ), taskGoalDeletions)), targetUid);
+      const historyDeletions = mergeWorkoutPlanDeletions(
+        readStored<Record<string, number>>(FITNESS_HISTORY_DELETIONS_KEY, {}), incoming.fitnessHistoryDeletions);
+      accountStorage.setItem(FITNESS_HISTORY_DELETIONS_KEY, JSON.stringify(historyDeletions), targetUid);
+      const workoutKey = 'gcal_ctg_workout_sessions';
+      const mealKey = 'gcal_ctg_meals';
+      const bodyKey = 'gcal_ctg_body_points';
+      const localWorkouts = readStored<ProductivitySnapshotData['workoutSessions']>(workoutKey, []);
+      const localMeals = readStored<ProductivitySnapshotData['meals']>(mealKey, []);
+      const localBodyPoints = readStored<ProductivitySnapshotData['bodyPoints']>(bodyKey, []);
+      if (incoming.workoutSessions || localWorkouts?.length) accountStorage.setItem(workoutKey,
+        JSON.stringify(mergeFitnessHistory(localWorkouts, incoming.workoutSessions, historyDeletions, 'workout')), targetUid);
+      if (incoming.meals || localMeals?.length) accountStorage.setItem(mealKey,
+        JSON.stringify(mergeFitnessHistory(localMeals, incoming.meals, historyDeletions, 'meal')), targetUid);
+      if (incoming.bodyPoints || localBodyPoints?.length) accountStorage.setItem(bodyKey,
+        JSON.stringify(mergeFitnessHistory(localBodyPoints, incoming.bodyPoints, historyDeletions, 'body')), targetUid);
       if (incoming.ctgProfile) {
         const profileKey = 'gcal_ctg_profile';
         const localProfile = readStored<ProductivitySnapshotData['ctgProfile']>(profileKey, undefined);
@@ -599,6 +609,19 @@ export async function hydrateLocalAccountFromFirestore(
         );
         accountStorage.setItem(WORKOUT_PLAN_DELETIONS_KEY, JSON.stringify(deletions), targetUid);
         accountStorage.setItem(planKey, JSON.stringify(plans), targetUid);
+      }
+      if (incoming.ctgPeriodizedRoadmap !== undefined) {
+        const roadmapKey = 'gcal_ctg_periodized_roadmap';
+        const localRoadmap = readStored<ProductivitySnapshotData['ctgPeriodizedRoadmap']>(roadmapKey, null);
+        const otherRoadmap = incoming.ctgPeriodizedRoadmap;
+        const active = localRoadmap && otherRoadmap?.id === localRoadmap.id
+          ? mergeActiveRoadmapRevision(localRoadmap, otherRoadmap) : otherRoadmap;
+        accountStorage.setItem(roadmapKey, JSON.stringify(active), targetUid);
+      }
+      if (Array.isArray(incoming.savedCtgRoadmaps)) {
+        const libraryKey = 'gcal_ctg_saved_roadmaps';
+        const localLibrary = readStored<ProductivitySnapshotData['savedCtgRoadmaps']>(libraryKey, []);
+        accountStorage.setItem(libraryKey, JSON.stringify(mergeArrayByKey(localLibrary, incoming.savedCtgRoadmaps, 'id')), targetUid);
       }
       accountStorage.setItem('gcal_prod_cloud_ts', String(remote.productivity.updatedAt), targetUid);
       hydratedProductivity = true;
@@ -675,7 +698,8 @@ export function hasMeaningfulProductivityData(
   snap: Partial<ProductivitySnapshotData> | null | undefined
 ): boolean {
   if (!snap) return false;
-  if (snap.taskGoalDeletions?.tasks?.length || snap.taskGoalDeletions?.goals?.length) return true;
+  if (Object.keys(snap.taskGoalDeletions ?? {}).length) return true;
+  if (Object.keys(snap.fitnessHistoryDeletions ?? {}).length > 0) return true;
   if (Object.keys(snap.plannedSessionDeletions ?? {}).length > 0) return true;
   if (Object.keys(snap.nutritionSettings?.targetSnapshots ?? {}).length > 0) return true;
   const listFields: (keyof ProductivitySnapshotData)[] = [
@@ -742,17 +766,18 @@ function mergeArrayByKey<T extends Record<string, any>>(
 
 export function mergeTasksForHydration(
   storedTasks: string | null,
-  remoteTasks: ProductivitySnapshotData['tasks']
+  remoteTasks: ProductivitySnapshotData['tasks'],
+  deletions: Record<string, number> = {},
 ): ProductivitySnapshotData['tasks'] {
   try {
     const localTasks: unknown = storedTasks ? JSON.parse(storedTasks) : null;
     if (Array.isArray(localTasks)) {
-      return mergeArrayByKey(localTasks, remoteTasks, 'id');
+      return filterTasks(mergeArrayByKey(localTasks, remoteTasks, 'id'), deletions);
     }
   } catch {
     // Recover the tasks from the cloud if the stored copy is malformed.
   }
-  return remoteTasks;
+  return filterTasks(remoteTasks, deletions);
 }
 
 export function serializeProductivitySnapshot(snapshot: unknown): string {
@@ -778,6 +803,17 @@ function latestCompetitionMilestone(local?: CompetitionMilestone, remote?: Compe
   return (local?.updatedAt ?? 0) > (remote?.updatedAt ?? 0) ? local : remote ?? local;
 }
 
+export function mergeFitnessSnapshotHistory(local: ProductivitySnapshotData, remote: Partial<ProductivitySnapshotData>) {
+  const fitnessHistoryDeletions = mergeWorkoutPlanDeletions(local.fitnessHistoryDeletions, remote.fitnessHistoryDeletions);
+  return {
+    fitnessHistoryDeletions,
+    healthLogs: mergeArrayByKey(local.healthLogs, remote.healthLogs, 'date'),
+    bodyPoints: mergeFitnessHistory(local.bodyPoints, remote.bodyPoints, fitnessHistoryDeletions, 'body'),
+    workoutSessions: mergeFitnessHistory(local.workoutSessions, remote.workoutSessions, fitnessHistoryDeletions, 'workout'),
+    meals: mergeFitnessHistory(local.meals, remote.meals, fitnessHistoryDeletions, 'meal'),
+  };
+}
+
 /**
  * Non-destructive two-way merge for Productivity & Fitness snapshots between Web and iPhone.
  * Preserves items created on either device and reconciles biometrics / roadmaps cleanly.
@@ -786,13 +822,7 @@ export function mergeProductivitySnapshots(
   localSnap: ProductivitySnapshotData,
   remoteSnap: Partial<ProductivitySnapshotData> | null | undefined
 ): ProductivitySnapshotData {
-  const taskGoalDeletions = mergeTaskGoalDeletions(localSnap.taskGoalDeletions, remoteSnap?.taskGoalDeletions);
-  if (!remoteSnap) return {
-    ...localSnap,
-    tasks: filterDeletedTasks(localSnap.tasks, taskGoalDeletions),
-    goals: filterDeletedGoals(localSnap.goals, taskGoalDeletions),
-    taskGoalDeletions,
-  };
+  if (!remoteSnap) return cleanTaskGoalSnapshot(localSnap);
 
   const localHasBio = Boolean(
     localSnap.ctgProfile?.biometricsCompleted && Number(localSnap.ctgProfile?.heightCm) > 0
@@ -809,14 +839,15 @@ export function mergeProductivitySnapshots(
       localSnap.ctgProfile?.biometricsCompleted || remoteSnap.ctgProfile?.biometricsCompleted
     ),
     trainingStartDate:
-      localSnap.ctgProfile?.trainingStartDate || remoteSnap.ctgProfile?.trainingStartDate,
+      localSnap.ctgProfile?.trainingStartDate ?? remoteSnap.ctgProfile?.trainingStartDate,
     competition: latestCompetitionMilestone(localSnap.ctgProfile?.competition, remoteSnap.ctgProfile?.competition),
   } as ProductivitySnapshotData['ctgProfile'];
 
   const plannedSessionDeletions = mergeWorkoutPlanDeletions(localSnap.plannedSessionDeletions, remoteSnap.plannedSessionDeletions);
-  return {
-    tasks: filterDeletedTasks(mergeArrayByKey(localSnap.tasks, remoteSnap.tasks, 'id'), taskGoalDeletions),
-    goals: filterDeletedGoals(mergeArrayByKey(localSnap.goals, remoteSnap.goals, 'id'), taskGoalDeletions),
+  const taskGoalDeletions = mergeTaskGoalDeletions(localSnap.taskGoalDeletions, remoteSnap.taskGoalDeletions);
+  return cleanTaskGoalSnapshot({
+    tasks: mergeArrayByKey(localSnap.tasks, remoteSnap.tasks, 'id'),
+    goals: mergeArrayByKey(localSnap.goals, remoteSnap.goals, 'id'),
     taskGoalDeletions,
     sessions: mergeArrayByKey(localSnap.sessions, remoteSnap.sessions, 'id'),
     transactions: mergeArrayByKey(localSnap.transactions, remoteSnap.transactions, 'id'),
@@ -824,7 +855,6 @@ export function mergeProductivitySnapshots(
       Number(localSnap.budget?.initialBalance || 0) !== 0
         ? localSnap.budget
         : remoteSnap.budget || localSnap.budget,
-    healthLogs: mergeArrayByKey(localSnap.healthLogs, remoteSnap.healthLogs, 'date'),
     workouts: mergeArrayByKey(localSnap.workouts, remoteSnap.workouts, 'id'),
     wellness: mergeArrayByKey(localSnap.wellness, remoteSnap.wellness, 'date'),
     healthProfile:
@@ -833,20 +863,17 @@ export function mergeProductivitySnapshots(
         : remoteSnap.healthProfile || localSnap.healthProfile,
     habits: mergeArrayByKey(localSnap.habits, remoteSnap.habits, 'id'),
     ctgProfile: mergedCtgProfile,
-    bodyPoints: mergeArrayByKey(localSnap.bodyPoints, remoteSnap.bodyPoints, 'id'),
     plannedSessions: mergeWorkoutPlans(localSnap.plannedSessions ?? [], remoteSnap.plannedSessions ?? [], plannedSessionDeletions),
     plannedSessionDeletions,
-    workoutSessions: mergeArrayByKey(localSnap.workoutSessions, remoteSnap.workoutSessions, 'id'),
+    ...mergeFitnessSnapshotHistory(localSnap, remoteSnap),
     sportSessions: mergeArrayByKey(localSnap.sportSessions, remoteSnap.sportSessions, 'id'),
-    meals: mergeArrayByKey(localSnap.meals, remoteSnap.meals, 'id'),
     nutritionSettings: mergeNutritionHistory(localSnap.nutritionSettings, remoteSnap.nutritionSettings),
     weeklyCheckins: mergeArrayByKey(localSnap.weeklyCheckins, remoteSnap.weeklyCheckins, 'id'),
     savedRoadmaps: mergeArrayByKey(localSnap.savedRoadmaps, remoteSnap.savedRoadmaps, 'id'),
     customExercises: mergeArrayByKey(localSnap.customExercises, remoteSnap.customExercises, 'id'),
-    ctgPeriodizedRoadmap:
-      localSnap.ctgPeriodizedRoadmap || remoteSnap.ctgPeriodizedRoadmap || null,
+    ctgPeriodizedRoadmap: mergeActiveRoadmapRevision(localSnap.ctgPeriodizedRoadmap, remoteSnap.ctgPeriodizedRoadmap),
     savedCtgRoadmaps: mergeArrayByKey(localSnap.savedCtgRoadmaps, remoteSnap.savedCtgRoadmaps, 'id'),
-  };
+  });
 }
 
 export function formatCloudSyncErrorMessage(err: unknown, lang: 'vi' | 'en' = 'vi'): string {

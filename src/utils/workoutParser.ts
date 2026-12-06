@@ -232,16 +232,6 @@ const SYNONYM_MAP: Record<string, string> = {
   'chạy bộ': 'treadmill',
 };
 
-export function findWorkoutExercise(name: string, customExercises: Exercise[] = []): Exercise | undefined {
-  const key = name.normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ');
-  const exact = [...customExercises, ...EXERCISES].find((exercise) => exercise.id === key ||
-    exercise.name.normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ') === key);
-  if (exact) return exact;
-
-  const alias = key.replace(/[:#\-_,.]/g, ' ').replace(/\s+/g, ' ');
-  return Object.hasOwn(SYNONYM_MAP, alias) ? exerciseById(SYNONYM_MAP[alias], customExercises) : undefined;
-}
-
 /**
  * Normalizes any free-form exercise string into an exact known Exercise
  */
@@ -709,7 +699,7 @@ export function workoutSnippetToPlannedSession(
       sets: numSets || 2,
       reps: g.prescribedReps || String(avgReps || 10),
       rpe: avgRpe,
-      restSeconds: g.restSeconds ?? 90,
+      restSeconds: g.restSeconds || 90,
     };
   });
 

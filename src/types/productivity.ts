@@ -168,10 +168,10 @@ export interface HealthDayLog {
   date: string; // YYYY-MM-DD
   weightKg?: number;
   caloriesIn?: number;
-  nutritionComplete?: boolean;
   protein?: number;
   carbs?: number;
   fat?: number;
+  nutritionComplete?: boolean;
   caloriesBurned?: number;
   waterMl?: number;
   sleepHours?: number;
@@ -331,6 +331,7 @@ export interface CtgProfile {
   isGoogleLinked?: boolean;
   sex: Sex;
   age: number;
+  birthYear?: number | null;
   heightCm: number;
   goal: Goal;
   activity: ActivityLevel;
@@ -361,6 +362,7 @@ export interface BodyCheckPhoto {
 
 export interface BodyPoint {
   id: string;
+  updatedAt?: number;
   date: string; // YYYY-MM-DD
   weightKg: number;
   bodyFatPct: number;
@@ -469,10 +471,17 @@ export interface CtgRoadmapPhase {
   adjustments?: RoadmapAdjustment[];
 }
 
+export interface RoadmapRevisionRef {
+  roadmapId: string;
+  phaseId: string;
+  revision: number;
+}
+
 export interface CtgPeriodizedRoadmap {
   id: string;
   title: string;
   createdAt: number;
+  updatedAt?: number;
   phases: CtgRoadmapPhase[];
   activePhaseId?: string;
   previousPhaseId?: string;
@@ -481,7 +490,15 @@ export interface CtgPeriodizedRoadmap {
   heightCm?: number;
   initialWeightKg?: number;
   initialBodyFatPct?: number;
+  trainingMonths?: number;
   targetFfmi?: number;
+  targetBodyFatPct?: number;
+  activityInputs?: {
+    steps: number;
+    trainDays: number;
+    trainDurationMin: number;
+    sports: { id: string; name: string; met: number; minutes: number; sessionsPerWeek: number }[];
+  };
   sex?: Sex;
   totalWeeks?: number;
   totalMonths?: number;
@@ -560,13 +577,16 @@ export interface SetLog {
 
 export interface WorkoutSession {
   id: string;
+  updatedAt?: number;
   date: string;
   sessionId?: string;
   title: string;
   startedAt: number;
   finishedAt?: number;
   sets: SetLog[];
+  logMode?: 'attendance' | 'detailed';
   sessionRpe?: number;
+  roadmapRef?: RoadmapRevisionRef;
   note?: string;
   /** Stable client key so finishing an interrupted draft can be retried. */
   recordingKey?: string;
@@ -648,6 +668,7 @@ export interface FoodItem {
 
 export interface MealLog {
   id: string;
+  updatedAt?: number;
   date: string;
   slot: MealSlot;
   description: string;
@@ -664,6 +685,7 @@ export interface MacroOverride {
   carbs?: number;
   fat?: number;
   kcal?: number;
+  source?: 'roadmap' | 'manual';
 }
 
 export interface CustomRecipe {
@@ -686,6 +708,7 @@ export interface DailyTargetSnapshot {
   goal: Goal;
   template?: DailyMacroTemplate;
   source?: 'template' | 'roadmap' | 'manual' | 'estimate';
+  roadmapRef?: RoadmapRevisionRef;
   updatedAt?: number;
 }
 

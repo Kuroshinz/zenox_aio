@@ -1,4 +1,5 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
+import { filterGoals, filterTasks, mergeTaskGoalDeletions, TASK_GOAL_DELETIONS_KEY } from '../utils/taskGoalSync';
 import {
   BodyCheckPhoto,
   BodyPoint,
@@ -53,17 +54,18 @@ import {
 } from '../data/productivitySeed';
 import { usePersistentState } from './usePersistentState';
 import { formatDateString } from '../utils/calendarUtils';
+import { activeRoadmapReference, stampRoadmapRevision } from '../utils/roadmapVersion';
 import {
   computeGoalProgress,
   monthPrefixOf,
   summarizeFinance,
 } from '../utils/productivityUtils';
-import { filterDeletedGoals, filterDeletedTasks, mergeTaskGoalDeletions, TASK_GOAL_DELETIONS_KEY, type TaskGoalDeletions } from '../utils/taskGoalSync';
 import type { ProductivitySnapshotData } from '../utils/productivityBackup';
 import { generateSplitSessions } from '../utils/fitnessMetrics';
 import { applyWorkoutWeekPlacements } from '../utils/workoutTracking';
 import { mergeWorkoutPlanDeletions, mergeWorkoutPlans, WORKOUT_PLAN_DELETIONS_KEY } from '../utils/workoutPlanSync';
 import { mergeDailyTargetSnapshots } from '../utils/dailyMacroTargets';
+import { FITNESS_HISTORY_DELETIONS_KEY, mergeFitnessHistory } from '../utils/fitnessHistorySync';
 
 const KEYS = {
   tasks: 'gcal_prod_tasks',
@@ -180,7 +182,7 @@ export interface ProductivityStore {
   clearAllPlannedSessions: () => void;
   workoutSessions: WorkoutSession[];
   logWorkoutSession: (session: Omit<WorkoutSession, 'id'>) => WorkoutSession;
-  updateWorkoutSession: (session: WorkoutSession) => void;
+  updateWorkoutSession: (session: WorkoutSession) => Promise<boolean>;
   deleteWorkoutSession: (id: string) => void;
   sportSessions: SportSession[];
   addSportSession: (sport: Omit<SportSession, 'id' | 'createdAt'>) => SportSession;
@@ -229,12 +231,14 @@ export function useProductivityStore(): ProductivityStore {
     KEYS.goals,
     getAccountScopedSeed(SEED_GOALS, [])
   );
-  const [taskGoalDeletions, setTaskGoalDeletions] = usePersistentState<TaskGoalDeletions>(
-    TASK_GOAL_DELETIONS_KEY,
-    { tasks: [], goals: [] },
-  );
-  const tasks = useMemo(() => filterDeletedTasks(storedTasks, taskGoalDeletions), [storedTasks, taskGoalDeletions]);
-  const goals = useMemo(() => filterDeletedGoals(storedGoals, taskGoalDeletions), [storedGoals, taskGoalDeletions]);
+  const [storedTaskGoalDeletions, setTaskGoalDeletions] = usePersistentState<Record<string, number>>(TASK_GOAL_DELETIONS_KEY, {});
+  const taskGoalDeletions = useMemo(() => mergeTaskGoalDeletions(storedTaskGoalDeletions), [storedTaskGoalDeletions]);
+  const tasks = useMemo(() => filterTasks(storedTasks, taskGoalDeletions), [storedTasks, taskGoalDeletions]);
+  const goals = useMemo(() => filterGoals(storedGoals, taskGoalDeletions), [storedGoals, taskGoalDeletions]);
+  useEffect(() => {
+    if (tasks !== storedTasks) setTasks((previous) => filterTasks(previous, taskGoalDeletions));
+    if (goals !== storedGoals) setGoals((previous) => filterGoals(previous, taskGoalDeletions));
+  }, [tasks, storedTasks, goals, storedGoals, taskGoalDeletions, setTasks, setGoals]);
   const [sessions, setSessions] = usePersistentState<FocusSession[]>(
     KEYS.focus,
     getAccountScopedSeed(SEED_FOCUS_SESSIONS, [])
@@ -294,7 +298,7 @@ export function useProductivityStore(): ProductivityStore {
       })(),
     })
   );
-  const [bodyPoints, setBodyPoints] = usePersistentState<BodyPoint[]>(
+  const [storedBodyPoints, setBodyPoints] = usePersistentState<BodyPoint[]>(
     KEYS.bodyPoints,
     getAccountScopedSeed(SEED_BODY_POINTS, [])
   );
@@ -307,7 +311,10 @@ export function useProductivityStore(): ProductivityStore {
     () => mergeWorkoutPlans(storedPlannedSessions, [], plannedSessionDeletions),
     [storedPlannedSessions, plannedSessionDeletions],
   );
-  const [workoutSessions, setWorkoutSessions] = usePersistentState<WorkoutSession[]>(
+  const [fitnessHistoryDeletions, setFitnessHistoryDeletions] = usePersistentState<Record<string, number>>(FITNESS_HISTORY_DELETIONS_KEY, {});
+  const bodyPoints = useMemo(() => mergeFitnessHistory(storedBodyPoints, [], fitnessHistoryDeletions, 'body'),
+    [storedBodyPoints, fitnessHistoryDeletions]);
+  const [storedWorkoutSessions, setWorkoutSessions, persistWorkoutSessions] = usePersistentState<WorkoutSession[]>(
     KEYS.workoutSessions,
     getAccountScopedSeed(SEED_WORKOUT_SESSIONS, [])
   );
@@ -315,10 +322,14 @@ export function useProductivityStore(): ProductivityStore {
     KEYS.sportSessions,
     getAccountScopedSeed(SEED_SPORTS, [])
   );
-  const [meals, setMeals] = usePersistentState<MealLog[]>(
+  const [storedMeals, setMeals] = usePersistentState<MealLog[]>(
     KEYS.meals,
     getAccountScopedSeed(SEED_MEALS, [])
   );
+  const workoutSessions = useMemo(() => mergeFitnessHistory(storedWorkoutSessions, [], fitnessHistoryDeletions, 'workout'),
+    [storedWorkoutSessions, fitnessHistoryDeletions]);
+  const meals = useMemo(() => mergeFitnessHistory(storedMeals, [], fitnessHistoryDeletions, 'meal'),
+    [storedMeals, fitnessHistoryDeletions]);
   const [nutritionSettings, setNutritionSettings] = usePersistentState<NutritionSettings>(
     KEYS.nutritionSettings,
     DEFAULT_NUTRITION_SETTINGS
@@ -363,10 +374,11 @@ export function useProductivityStore(): ProductivityStore {
 
   const deleteTask = useCallback(
     (id: string) => {
-      setTaskGoalDeletions((previous) => mergeTaskGoalDeletions(previous, { tasks: [id], goals: [] }));
+      const deletedAt = Math.max(Date.now(), tasks.find((task) => task.id === id)?.createdAt ?? 0);
+      setTaskGoalDeletions((previous) => mergeTaskGoalDeletions(previous, { ['task:' + id]: deletedAt }));
       setTasks((prev) => prev.filter((t) => t.id !== id));
     },
-    [setTaskGoalDeletions, setTasks]
+    [tasks, setTaskGoalDeletions, setTasks]
   );
 
   const setTaskStatus = useCallback(
@@ -456,20 +468,24 @@ export function useProductivityStore(): ProductivityStore {
 
   const updateGoal = useCallback(
     (id: string, patch: Partial<GoalItem>) => {
-      setGoals((prev) => prev.map((g) => (g.id === id ? { ...g, ...patch, updatedAt: Date.now() } : g)));
+      const now = Date.now();
+      setGoals((prev) => prev.map((goal) => goal.id === id
+        ? { ...goal, ...patch, updatedAt: Math.max(now, (goal.updatedAt ?? goal.createdAt) + 1) }
+        : goal));
     },
     [setGoals]
   );
 
   const deleteGoal = useCallback(
     (id: string) => {
-      setTaskGoalDeletions((previous) => mergeTaskGoalDeletions(previous, { tasks: [], goals: [id] }));
+      const deletedAt = Math.max(Date.now(), goals.find((goal) => goal.id === id)?.createdAt ?? 0);
+      setTaskGoalDeletions((previous) => mergeTaskGoalDeletions(previous, { ['goal:' + id]: deletedAt }));
       setGoals((prev) => prev.filter((g) => g.id !== id));
       // Detach tasks so the goal progress of other goals stays correct and the
       // tasks themselves are preserved.
-      setTasks((prev) => prev.map((t) => (t.goalId === id ? { ...t, goalId: undefined } : t)));
+      setTasks((prev) => prev.map((t) => (t.goalId === id ? { ...t, goalId: undefined, updatedAt: deletedAt } : t)));
     },
-    [setTaskGoalDeletions, setGoals, setTasks]
+    [goals, setTaskGoalDeletions, setGoals, setTasks]
   );
 
   const goalProgress = useMemo(
@@ -705,6 +721,11 @@ export function useProductivityStore(): ProductivityStore {
 
   // --- CTG Fitness Handlers ------------------------------------------------
 
+  const recordHistoryDeletion = useCallback((key: string, previousTime: number) => {
+    const deletedAt = Math.max(Date.now(), Number.isFinite(previousTime) ? previousTime : 0);
+    setFitnessHistoryDeletions((previous) => mergeWorkoutPlanDeletions(previous, { [key]: deletedAt }));
+  }, [setFitnessHistoryDeletions]);
+
   const updateCtgProfile = useCallback(
     (patch: Partial<CtgProfile>) => {
       setCtgProfile((prev) => ({ ...prev, ...patch }));
@@ -727,15 +748,19 @@ export function useProductivityStore(): ProductivityStore {
 
   const deleteBodyPoint = useCallback(
     (id: string) => {
+      const point = bodyPoints.find((item) => item.id === id);
+      if (point) recordHistoryDeletion('body:' + id, point.updatedAt ?? point.createdAt);
       setBodyPoints((prev) => prev.filter((p) => p.id !== id));
     },
-    [setBodyPoints]
+    [bodyPoints, recordHistoryDeletion, setBodyPoints]
   );
 
   const updateBodyPoint = useCallback(
     (id: string, patch: Partial<BodyPoint>) => {
+      const now = Date.now();
       setBodyPoints((prev) =>
-        prev.map((p) => (p.id === id ? { ...p, ...patch } : p)).sort((a, b) => a.date.localeCompare(b.date))
+        prev.map((p) => (p.id === id ? { ...p, ...patch, id, updatedAt: Math.max(now, (p.updatedAt ?? p.createdAt) + 1) } : p))
+          .sort((a, b) => a.date.localeCompare(b.date))
       );
     },
     [setBodyPoints]
@@ -803,31 +828,32 @@ export function useProductivityStore(): ProductivityStore {
 
   const updateCtgPeriodizedRoadmap = useCallback(
     (roadmap: CtgPeriodizedRoadmap | null) => {
-      setCtgPeriodizedRoadmap(roadmap);
-      if (roadmap && roadmap.phases && roadmap.phases.length > 0) {
+      const nextRoadmap = roadmap ? stampRoadmapRevision(roadmap, ctgPeriodizedRoadmap) : null;
+      setCtgPeriodizedRoadmap(nextRoadmap);
+      if (nextRoadmap?.phases.length) {
         setSavedCtgRoadmaps((prev) => {
-          const idx = prev.findIndex((r) => r.id === roadmap.id);
+          const idx = prev.findIndex((r) => r.id === nextRoadmap.id);
           if (idx >= 0) {
             const next = [...prev];
-            next[idx] = roadmap;
+            next[idx] = nextRoadmap;
             return next;
           }
-          return [roadmap, ...prev];
+          return [nextRoadmap, ...prev];
         });
       }
     },
-    [setCtgPeriodizedRoadmap, setSavedCtgRoadmaps]
+    [ctgPeriodizedRoadmap, setCtgPeriodizedRoadmap, setSavedCtgRoadmaps]
   );
 
   const setActiveRoadmapPhase = useCallback(
     (phaseId: string) => {
       setCtgPeriodizedRoadmap((prev) => {
-        if (!prev) return null;
+        if (!prev || prev.activePhaseId === phaseId || !prev.phases.some((phase) => phase.id === phaseId)) return prev;
         const previousPhaseId =
           prev.activePhaseId && prev.activePhaseId !== phaseId
             ? prev.activePhaseId
             : prev.previousPhaseId;
-        const updated = {
+        const updated = stampRoadmapRevision({
           ...prev,
           activePhaseId: phaseId,
           previousPhaseId,
@@ -835,7 +861,7 @@ export function useProductivityStore(): ProductivityStore {
             ...p,
             isCurrent: p.id === phaseId,
           })),
-        };
+        }, prev);
         setSavedCtgRoadmaps((list) => list.map((item) => (item.id === updated.id ? updated : item)));
         return updated;
       });
@@ -845,14 +871,15 @@ export function useProductivityStore(): ProductivityStore {
 
   const saveCtgRoadmapToList = useCallback(
     (roadmap: CtgPeriodizedRoadmap) => {
+      const savedAt = Date.now();
       setSavedCtgRoadmaps((prev) => {
         const idx = prev.findIndex((r) => r.id === roadmap.id);
         if (idx >= 0) {
           const next = [...prev];
-          next[idx] = roadmap;
+          next[idx] = stampRoadmapRevision(roadmap, prev[idx], savedAt);
           return next;
         }
-        return [roadmap, ...prev];
+        return [stampRoadmapRevision(roadmap, undefined, savedAt), ...prev];
       });
     },
     [setSavedCtgRoadmaps]
@@ -970,25 +997,31 @@ export function useProductivityStore(): ProductivityStore {
       const session: WorkoutSession = {
         ...input,
         id: input.recordingKey ? `ws-${input.recordingKey}` : uid('ws'),
+        roadmapRef: input.roadmapRef ?? activeRoadmapReference(ctgPeriodizedRoadmap, input.date),
       };
       setWorkoutSessions((prev) => prev.some((item) => item.id === session.id) ? prev : [session, ...prev]);
       return session;
     },
-    [setWorkoutSessions]
+    [ctgPeriodizedRoadmap, setWorkoutSessions]
   );
 
   const deleteWorkoutSession = useCallback(
     (id: string) => {
+      const session = workoutSessions.find((item) => item.id === id);
+      if (session) recordHistoryDeletion('workout:' + id, session.updatedAt ?? session.finishedAt ?? session.startedAt);
       setWorkoutSessions((prev) => prev.filter((s) => s.id !== id));
     },
-    [setWorkoutSessions]
+    [setWorkoutSessions, workoutSessions, recordHistoryDeletion]
   );
 
   const updateWorkoutSession = useCallback(
     (session: WorkoutSession) => {
-      setWorkoutSessions((prev) => prev.map((s) => (s.id === session.id ? session : s)));
+      if (!workoutSessions.some((item) => item.id === session.id)) return Promise.resolve(false);
+      const now = Date.now();
+      return persistWorkoutSessions((prev) => prev.map((s) => s.id === session.id
+        ? { ...session, updatedAt: Math.max(now, (s.updatedAt ?? s.finishedAt ?? s.startedAt) + 1) } : s));
     },
-    [setWorkoutSessions]
+    [persistWorkoutSessions, workoutSessions]
   );
 
   const addSportSession = useCallback(
@@ -1026,14 +1059,18 @@ export function useProductivityStore(): ProductivityStore {
 
   const deleteMealLog = useCallback(
     (id: string) => {
+      const meal = meals.find((item) => item.id === id);
+      if (meal) recordHistoryDeletion('meal:' + id, meal.updatedAt ?? meal.createdAt);
       setMeals((prev) => prev.filter((m) => m.id !== id));
     },
-    [setMeals]
+    [setMeals, meals, recordHistoryDeletion]
   );
 
   const updateMealLog = useCallback(
     (id: string, patch: Partial<MealLog>) => {
-      setMeals((prev) => prev.map((m) => (m.id === id ? { ...m, ...patch } : m)));
+      const now = Date.now();
+      setMeals((prev) => prev.map((m) => m.id === id
+        ? { ...m, ...patch, updatedAt: Math.max(now, (m.updatedAt ?? m.createdAt) + 1) } : m));
     },
     [setMeals]
   );
@@ -1066,6 +1103,7 @@ export function useProductivityStore(): ProductivityStore {
       bodyPoints,
       plannedSessions,
       plannedSessionDeletions,
+      fitnessHistoryDeletions,
       workoutSessions,
       sportSessions,
       meals,
@@ -1092,6 +1130,7 @@ export function useProductivityStore(): ProductivityStore {
       bodyPoints,
       plannedSessions,
       plannedSessionDeletions,
+      fitnessHistoryDeletions,
       workoutSessions,
       sportSessions,
       meals,
@@ -1106,11 +1145,11 @@ export function useProductivityStore(): ProductivityStore {
 
   const restore = useCallback(
     (data: ProductivitySnapshotData) => {
+      setTasks(data.tasks);
+      setGoals(data.goals);
       if (data.taskGoalDeletions) {
         setTaskGoalDeletions((previous) => mergeTaskGoalDeletions(previous, data.taskGoalDeletions));
       }
-      setTasks(data.tasks);
-      setGoals(data.goals);
       setSessions(data.sessions);
       setTransactions(data.transactions);
       setBudget(data.budget);
@@ -1126,6 +1165,9 @@ export function useProductivityStore(): ProductivityStore {
         setPlannedSessionDeletions((previous) => mergeWorkoutPlanDeletions(previous, data.plannedSessionDeletions));
       }
       if (data.workoutSessions) setWorkoutSessions(data.workoutSessions);
+      if (data.fitnessHistoryDeletions) {
+        setFitnessHistoryDeletions((previous) => mergeWorkoutPlanDeletions(previous, data.fitnessHistoryDeletions));
+      }
       if (data.sportSessions) setSportSessions(data.sportSessions);
       if (data.meals) setMeals(data.meals);
       const incomingNutrition = data.nutritionSettings;
@@ -1157,6 +1199,7 @@ export function useProductivityStore(): ProductivityStore {
       setBodyPoints,
       setPlannedSessions,
       setPlannedSessionDeletions,
+      setFitnessHistoryDeletions,
       setWorkoutSessions,
       setSportSessions,
       setMeals,
@@ -1168,8 +1211,9 @@ export function useProductivityStore(): ProductivityStore {
   );
 
   const resetAll = useCallback(() => {
-    setTasks(SEED_TASKS);
-    setGoals(SEED_GOALS);
+    const now = Date.now();
+    setTasks(SEED_TASKS.map((task) => ({ ...task, createdAt: Math.max(now, (taskGoalDeletions['task:' + task.id] ?? 0) + 1) })));
+    setGoals(SEED_GOALS.map((goal) => ({ ...goal, createdAt: Math.max(now, (taskGoalDeletions['goal:' + goal.id] ?? 0) + 1) })));
     setSessions(SEED_FOCUS_SESSIONS);
     setTransactions(SEED_TRANSACTIONS);
     setBudget(DEFAULT_BUDGET);
@@ -1192,6 +1236,7 @@ export function useProductivityStore(): ProductivityStore {
     setSavedCtgRoadmaps([SEED_CTG_PERIODIZED_ROADMAP]);
     setCustomExercises([]);
   }, [
+    taskGoalDeletions,
     setTasks,
     setGoals,
     setSessions,

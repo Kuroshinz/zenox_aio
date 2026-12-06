@@ -30,7 +30,6 @@ import {
   Calculator,
   Compass,
   Target,
-  Upload,
   TrendingUp,
   RefreshCw,
   Pencil,
@@ -75,7 +74,7 @@ import {
   addDays,
   startOfWeek,
 } from '../../../utils/fitnessMetrics';
-import { filterTrainingHistory } from '../../../utils/trainingInsights';
+import { buildTrainingHistoryCsv, filterTrainingHistory, recordedHistorySets, summarizeTrainingHistory } from '../../../utils/trainingInsights';
 import { notifySuccess, notifyInfo } from '../../../utils/notify';
 import { formatDateString, resolveNonConflictingSlot } from '../../../utils/calendarUtils';
 import { BarChart, ProgressBar } from '../../charts/SimpleCharts';
@@ -87,8 +86,8 @@ import { workoutActivitySnapshot } from '../../../utils/mobileWorkout';
 import { ExerciseProgressDialog } from './ExerciseProgressDialog';
 import { CtgCalendarSyncModal } from './CtgCalendarSyncModal';
 import { SmartWorkoutImportModal } from './SmartWorkoutImportModal';
-import { WorkoutScheduleImportDialog } from './WorkoutScheduleImportDialog';
-import { plannedWorkoutsToWeeklyCsv } from '../../../utils/workoutScheduleImport';
+import { WorkoutScheduleImportDialog, downloadWorkoutFile } from './WorkoutScheduleImportDialog';
+import { WorkoutHistoryEditor } from './WorkoutHistoryEditor';
 import { CalendarEvent } from '../../../types/calendar';
 import { getAccessToken, googleSignIn } from '../../../services/auth';
 import { accountStorage, getActiveUserUid } from '../../../services/accountStorage';
@@ -115,6 +114,7 @@ import {
 } from '../../../utils/nativeBridge';
 
 interface TrainingTabProps {
+  historyEntry?: { date?: string };
   plannedSessions: PlannedSession[];
   workoutSessions: WorkoutSession[];
   sportSessions: SportSession[];
@@ -125,7 +125,7 @@ interface TrainingTabProps {
   onApplySplitTemplate?: (template: RoutineSplitTemplate) => void;
   lang: 'vi' | 'en';
   onLogWorkoutSession: (w: Omit<WorkoutSession, 'id'>) => WorkoutSession;
-  onUpdateWorkoutSession?: (session: WorkoutSession) => void;
+  onUpdateWorkoutSession?: (session: WorkoutSession) => Promise<boolean>;
   onDeleteWorkoutSession: (id: string) => void;
   onAddSportSession: (s: Omit<SportSession, 'id' | 'createdAt'>) => SportSession;
   onDeleteSportSession: (id: string) => void;
@@ -157,6 +157,7 @@ const SPORT_OPTIONS: SportType[] = [
 ];
 
 export const TrainingTab: React.FC<TrainingTabProps> = ({
+  historyEntry,
   plannedSessions,
   workoutSessions,
   sportSessions,
@@ -228,7 +229,10 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
 
   // Workout Days Calendar & Manual Logger State
   const [calendarMonth, setCalendarMonth] = useState(() => todayString().slice(0, 7)); // YYYY-MM
-  const [selectedDayFilter, setSelectedDayFilter] = useState<string | null>(null);
+  const [selectedDayFilter, setSelectedDayFilter] = useState<string | null>(historyEntry?.date ?? null);
+  useEffect(() => {
+    if (historyEntry) document.getElementById('zenox-workout-history')?.scrollIntoView({ block: 'start' });
+  }, [historyEntry]);
   const [historyMonth, setHistoryMonth] = useState('');
   const [historyExercise, setHistoryExercise] = useState('');
   const [historyRoutine, setHistoryRoutine] = useState('');
@@ -276,11 +280,10 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
     };
   }
   const [showSmartImportModal, setShowSmartImportModal] = useState(false);
-  const [weeklyImportContent, setWeeklyImportContent] = useState<string | null>(null);
+  const [showScheduleImport, setShowScheduleImport] = useState(false);
   const [hasGoogleToken, setHasGoogleToken] = useState(false);
   const [googleUserEmail, setGoogleUserEmail] = useState<string | null>(null);
   const [isConnectingGoogle, setIsConnectingGoogle] = useState(false);
-  const [isClearingWorkouts, setIsClearingWorkouts] = useState(false);
 
   useEffect(() => {
     getAccessToken()
@@ -310,40 +313,6 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
     }
   };
 
-  const workoutEventsCount = useMemo(() => {
-    return (events || []).filter(
-      (e) =>
-        e.id.startsWith('scheduled-wo-') ||
-        e.id.startsWith('ctg-workout-') ||
-        (e.calendarId === 'health' && (e.title.includes('💪') || e.title.includes('[ZENOX]')))
-    ).length;
-  }, [events]);
-
-  const handleClearScheduledWorkouts = async () => {
-    if (workoutEventsCount === 0) return;
-    if (
-      !window.confirm(
-        `Bạn có chắc chắn muốn gỡ bỏ toàn bộ ${workoutEventsCount} buổi tập đã lên lịch khỏi Lịch Zenox và Google Calendar không?`
-      )
-    ) {
-      return;
-    }
-    setIsClearingWorkouts(true);
-    try {
-      if (onClearWorkoutEventsFromCalendar) {
-        const removed = await onClearWorkoutEventsFromCalendar();
-        if (typeof removed === 'number' && removed === 0) {
-          notifyInfo('Lịch đã được cập nhật', 'Không còn buổi tập nào để gỡ.');
-        } else {
-          notifySuccess('Đã gỡ lịch tập!', `Đã xóa ${removed ?? workoutEventsCount} buổi tập khỏi Lịch.`);
-        }
-      }
-    } catch (err: any) {
-      notifyError('Lỗi xóa lịch tập', err?.message || 'Không thể xóa các buổi tập.');
-    } finally {
-      setIsClearingWorkouts(false);
-    }
-  };
   const [extraExerciseId, setExtraExerciseId] = useState('');
   const [isSessionMinimized, setIsSessionMinimized] = useState<boolean>(false);
   const [activeMesoWeek, setActiveMesoWeek] = useState<number>(() => {
@@ -417,9 +386,10 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
   const activityPayload = activitySnapshot ? JSON.stringify(activitySnapshot) : '';
   const nextSetExercise = activitySnapshot?.next?.exercise;
   const nextSetPosition = activitySnapshot?.next?.position;
-  const restReadyTitle = lang === 'vi' ? 'Hết giờ nghỉ' : 'Rest complete';
+  const nextSetTarget = activitySnapshot?.next?.target;
+  const restReadyTitle = lang === 'vi' ? 'Hết giờ nghỉ · Vào hiệp tiếp' : 'Rest complete · Next set';
   const restReadyBody = nextSetExercise && nextSetPosition
-    ? `${nextSetExercise} · ${nextSetPosition}`
+    ? [nextSetExercise, nextSetPosition, nextSetTarget].filter(Boolean).join(' · ')
     : lang === 'vi' ? 'Bạn có thể quay lại buổi tập.' : 'You can return to your workout.';
   const restEndsAt = currentRest?.endsAt;
   useEffect(() => {
@@ -458,6 +428,17 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
     day: selectedDayFilter, month: historyMonth, exerciseId: historyExercise, routine: historyRoutine,
   }), [workoutSessions, selectedDayFilter, historyMonth, historyExercise, historyRoutine]);
   const hasHistoryFilter = Boolean(selectedDayFilter || historyMonth || historyExercise || historyRoutine);
+  const [historyLimit, setHistoryLimit] = useState(20);
+  const [editingHistory, setEditingHistory] = useState<WorkoutSession | null>(null);
+  useEffect(() => setHistoryLimit(20), [selectedDayFilter, historyMonth, historyExercise, historyRoutine]);
+  const historyTotals = useMemo(
+    () => summarizeTrainingHistory(visibleHistory, historyExercise),
+    [visibleHistory, historyExercise],
+  );
+  const exportHistory = () => {
+    const csv = buildTrainingHistoryCsv(visibleHistory, historyExercise, (id) => getExercise(id)?.name ?? id);
+    downloadWorkoutFile('zenox-lich-su-tap.csv', csv, 'text/csv;charset=utf-8');
+  };
 
   // Custom Exercise Modal state
   const [showAddExerciseModal, setShowAddExerciseModal] = useState(false);
@@ -471,6 +452,9 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
 
   // Workout History details state
   const [expandedWorkoutId, setExpandedWorkoutId] = useState<string | null>(null);
+  const [confirmDeleteHistoryId, setConfirmDeleteHistoryId] = useState<string | null>(null);
+  const [confirmDeleteCustomExId, setConfirmDeleteCustomExId] = useState<string | null>(null);
+  const [confirmOptimalSplit, setConfirmOptimalSplit] = useState(false);
 
   // Custom Plan Creation / Edit Modal state
   const [showAddPlanModal, setShowAddPlanModal] = useState(false);
@@ -568,6 +552,7 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
     if (!currentRest || currentRest.endsAt > clockNow) return;
     if (clockNow - currentRest.endsAt <= 1500 && !document.hidden) {
       if (!Capacitor.isNativePlatform()) playBeep();
+      else triggerHaptic('medium');
       notifyInfo(restReadyTitle, restReadyBody);
     }
     setRestTimer(null);
@@ -1030,7 +1015,6 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
 
   const handleApplyDeloadWeek = () => {
     if (plannedSessions.length === 0) return;
-    if (!confirm('Bạn có muốn kích hoạt Tuần Deload? Số sets của các bài tập sẽ được giảm 40% để khớp và hệ thần kinh hồi phục mà không làm mất cơ bắp.')) return;
 
     plannedSessions.forEach((session) => {
       const updatedPrescriptions = session.prescriptions.map((p) => ({
@@ -1265,10 +1249,7 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
       const names = resolution.remainingConflicts
         .map((c) => `"${c.title}" (${c.startTime}–${c.endTime})`)
         .join(', ');
-      const ok = window.confirm(
-        `Cảnh báo trùng lịch vào ngày ${targetDateStr} lúc 17:30–18:45 với ${names} và không còn khung trống 75 phút phù hợp trong ngày. Bạn vẫn muốn thêm buổi tập "${session.title}" chứ?`
-      );
-      if (!ok) return;
+      notifyWarning('Lên lịch (đang trùng giờ)', `Ngày ${targetDateStr} trùng với ${names}.`);
     }
 
     const newEvent: CalendarEvent = {
@@ -1359,10 +1340,7 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
     });
 
     if (conflictSummary.length > 0) {
-      const ok = window.confirm(
-        `Cảnh báo: Có ${conflictSummary.length} buổi không còn khung trống trong ngày và vẫn trùng lịch (${conflictSummary.join('; ')}). Bạn có muốn tiếp tục đồng bộ không, hay mở "Lên Lịch Thông Minh" để chọn giờ riêng?`
-      );
-      if (!ok) return;
+      notifyWarning('Đồng bộ có lịch trùng', `Có ${conflictSummary.length} buổi trùng lịch (${conflictSummary.join('; ')}).`);
     }
 
     if (onBatchScheduleToCalendar) {
@@ -1639,30 +1617,48 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0 self-end md:self-center">
-            {onApplySplitTemplate && (
-              <button
-                type="button"
-                onClick={() => {
-                  const suggested = ctgActivePhase.phaseType === 'bulk' ? 'ppl' : 'upper_lower';
-                  if (plannedSessions.length > 0) {
-                    const confirmMsg = lang === 'vi'
-                      ? `Bạn hiện đã có ${plannedSessions.length} buổi tập trong lịch cá nhân. Nạp giáo án mẫu (${suggested.toUpperCase()}) sẽ thay thế lịch tập hiện tại. Bạn có chắc chắn muốn nạp lại không?`
-                      : `You already have ${plannedSessions.length} planned sessions. Applying preset (${suggested.toUpperCase()}) will replace your schedule. Proceed?`;
-                    if (!window.confirm(confirmMsg)) return;
-                  }
-                  onApplySplitTemplate(suggested);
-                  notifySuccess(
-                    lang === 'vi' ? 'Đã áp dụng giáo án tối ưu!' : 'Preset applied!',
-                    lang === 'vi' ? `Đã nạp giáo án (${suggested.toUpperCase()}) cho giai đoạn ${ctgActivePhase.name}!` : `Applied ${suggested.toUpperCase()} template.`
-                  );
-                }}
-                className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-semibold text-xs cursor-pointer transition-colors flex items-center gap-1.5"
-                title={plannedSessions.length > 0 ? (lang === 'vi' ? 'Lưu ý: Sẽ hỏi xác nhận trước khi thay thế lịch tập hiện tại' : 'Will confirm before replacing schedule') : undefined}
-              >
-                <Zap className="w-3.5 h-3.5" />
-                <span>Nạp Giáo Án Tối Ưu ({ctgActivePhase.phaseType === 'bulk' ? 'PPL' : 'Upper/Lower'})</span>
-              </button>
-            )}
+            {onApplySplitTemplate && (() => {
+              const suggested = ctgActivePhase.phaseType === 'bulk' ? 'ppl' : 'upper_lower';
+              const applyOptimal = () => {
+                onApplySplitTemplate(suggested);
+                setConfirmOptimalSplit(false);
+                notifySuccess(
+                  lang === 'vi' ? 'Đã áp dụng giáo án tối ưu!' : 'Preset applied!',
+                  lang === 'vi' ? `Đã nạp giáo án (${suggested.toUpperCase()}) cho giai đoạn ${ctgActivePhase.name}!` : `Applied ${suggested.toUpperCase()} template.`
+                );
+              };
+              if (confirmOptimalSplit && plannedSessions.length > 0) {
+                return (
+                  <div className="flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5">
+                    <span className="text-[11px] font-semibold text-amber-200">
+                      {lang === 'vi' ? `Thay ${plannedSessions.length} buổi bằng ${suggested.toUpperCase()}?` : `Replace ${plannedSessions.length} sessions?`}
+                    </span>
+                    <button type="button" onClick={applyOptimal} className="px-2 py-1 rounded-lg bg-amber-500 text-slate-950 text-[11px] font-bold cursor-pointer">
+                      {lang === 'vi' ? 'Xác nhận' : 'Confirm'}
+                    </button>
+                    <button type="button" onClick={() => setConfirmOptimalSplit(false)} className="px-2 py-1 rounded-lg bg-white/10 text-white text-[11px] font-semibold cursor-pointer">
+                      {lang === 'vi' ? 'Hủy' : 'Cancel'}
+                    </button>
+                  </div>
+                );
+              }
+              return (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (plannedSessions.length > 0) {
+                      setConfirmOptimalSplit(true);
+                      return;
+                    }
+                    applyOptimal();
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-semibold text-xs cursor-pointer transition-colors flex items-center gap-1.5"
+                >
+                  <Zap className="w-3.5 h-3.5" />
+                  <span>Nạp Giáo Án Tối Ưu ({ctgActivePhase.phaseType === 'bulk' ? 'PPL' : 'Upper/Lower'})</span>
+                </button>
+              );
+            })()}
 
             <button
               type="button"
@@ -1787,6 +1783,15 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
         onScheduleToCalendar={handleSchedule}
         onQuickLog={handleQuickLog}
         onOpenWeeklyScheduler={onUpdateWorkoutWeek && ((weekStart) => setWeeklyScheduler({ weekStart, account: currentAccount }))}
+        onImportSchedule={onAddCustomExercise && onAddPlannedSession ? () => setShowScheduleImport(true) : undefined}
+        onViewHistory={(date) => {
+          setSelectedDayFilter(date);
+          setHistoryMonth('');
+          setHistoryExercise('');
+          setHistoryRoutine('');
+          document.getElementById('zenox-workout-history')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }}
+        customExercises={customExercises}
         onMoveSessionForWeek={onUpdatePlannedSession && ((session, weekStart, date) => {
           const moved = moveWorkoutWeekDate(session, weekStart, date, addDays);
           if (moved !== session) onUpdatePlannedSession(moved);
@@ -1842,15 +1847,6 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
             >
               <Calendar className="w-3.5 h-3.5 text-zinc-400" />
               <span>Đồng bộ Google Calendar</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onAddPlannedSession ? setWeeklyImportContent('') : setShowSmartImportModal(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 dark:bg-zinc-800 hover:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-100 border border-zinc-700/60 dark:border-white/10 text-xs font-semibold cursor-pointer transition-colors"
-              title="Nhập lịch tập tuần từ Markdown hoặc CSV"
-            >
-              <Upload className="w-3.5 h-3.5 text-zinc-400" />
-              <span>Nhập lịch tập</span>
             </button>
             <button
               type="button"
@@ -2384,7 +2380,7 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
       </div>
 
       {/* Workout Sessions History Card */}
-      <div className="bg-white dark:bg-white/[0.03] backdrop-blur-xl rounded-2xl border border-slate-200 dark:border-white/[0.08] p-4 shadow-xs">
+      <div id="zenox-workout-history" className="scroll-mt-6 bg-white dark:bg-white/[0.03] backdrop-blur-xl rounded-2xl border border-slate-200 dark:border-white/[0.08] p-4 shadow-xs">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
             <History className="w-4 h-4 text-orange-500" />
@@ -2392,10 +2388,13 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
               Lịch Sử Buổi Tập Kháng Lực ({visibleHistory.length})
             </h3>
           </div>
-          <span className="text-[10px] text-gray-400">
-            Chi tiết tải trọng &amp; từng hiệp đã hoàn thành
-          </span>
+          <button type="button" onClick={exportHistory} disabled={!visibleHistory.length}
+            className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold disabled:opacity-40 dark:bg-white/10">Xuất CSV</button>
         </div>
+        <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
+          {selectedDayFilter && <span>{selectedDayFilter} · </span>}
+          {historyTotals.sets} hiệp chính · {historyTotals.volume.toLocaleString('vi-VN', { maximumFractionDigits: 1 })} kg tổng tải
+        </p>
 
         <div className="mb-3 grid gap-2 sm:grid-cols-3">
           <label className="min-w-0 text-xs font-semibold">
@@ -2445,23 +2444,23 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
           </div>
         ) : (
           <div className="space-y-3">
-            {visibleHistory.map((session) => {
+            {visibleHistory.slice(0, historyLimit).map((session) => {
               const isExpanded = expandedWorkoutId === session.id;
               const attendanceOnly = isLegacyQuickWorkoutLog(session) || session.sets.length === 0;
-              const recordedSets = attendanceOnly ? [] : session.sets.filter(isValidWorkoutSet);
-              const workingSets = recordedSets.filter((set) => set.setType !== 'warmup');
-              const totalSetsCount = recordedSets.length;
+              const recordedSets = recordedHistorySets(session);
+              const detailSets = historyExercise ? recordedHistorySets(session, historyExercise) : recordedSets;
+              const workingSets = detailSets.filter((set) => set.setType !== 'warmup');
+              const totalSetsCount = detailSets.length;
               const sessionVolume = workingSets.reduce((sum, s) => sum + s.weightKg * s.reps, 0);
               const estKcal = gymCalories(recordedSets, userWeightKg);
-              const durationMin =
-                session.finishedAt && session.startedAt
-                  ? Math.round((session.finishedAt - session.startedAt) / 60000)
-                  : 45;
+              const durationMin = !attendanceOnly && session.finishedAt
+                ? Math.round((session.finishedAt - session.startedAt) / 60000)
+                : 0;
               const hasDetailGap = recordedSets.length < session.sets.length;
 
               // Group sets by exercise
               const setsByEx: Record<string, typeof session.sets> = {};
-              recordedSets.forEach((st) => {
+              detailSets.forEach((st) => {
                 if (!setsByEx[st.exerciseId]) setsByEx[st.exerciseId] = [];
                 setsByEx[st.exerciseId].push(st);
               });
@@ -2507,8 +2506,8 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
                       )}
                     </div>
 
-                    <div className="flex items-center gap-3">
-                      {totalSetsCount > 0 && <div className="flex items-center gap-2 text-right">
+                    <div className="flex flex-wrap items-center gap-3">
+                      {totalSetsCount > 0 && <div className="flex flex-wrap items-center gap-2 text-right">
                         <div className="px-2 py-1 rounded-lg bg-orange-50 dark:bg-orange-950/30 border border-orange-200 dark:border-orange-900/40">
                           <div className="text-[9px] uppercase font-bold text-orange-600 dark:text-orange-400">Tải hiệp chính</div>
                           <div className="text-xs font-bold text-gray-800 dark:text-gray-100 font-mono">
@@ -2522,7 +2521,7 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
                           </div>
                         </div>
                         <div className="px-2 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40">
-                          <div className="text-[9px] uppercase font-bold text-rose-600 dark:text-rose-400">Tiêu thụ</div>
+                          <div className="text-[9px] uppercase font-bold text-rose-600 dark:text-rose-400">{historyExercise ? 'Tiêu thụ cả buổi' : 'Tiêu thụ'}</div>
                           <div className="text-xs font-bold text-gray-800 dark:text-gray-100 font-mono">
                             {estKcal} kcal
                           </div>
@@ -2530,10 +2529,14 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
                       </div>}
 
                       <div className="flex items-center gap-1">
+                        {onUpdateWorkoutSession && <button type="button" onClick={() => setEditingHistory(session)}
+                          aria-label={`Sửa buổi tập ${session.title}`} className="grid min-h-11 min-w-11 place-items-center rounded-lg hover:bg-slate-200 dark:hover:bg-white/10">
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>}
                         {totalSetsCount > 0 && <button
                           type="button"
                           onClick={() => setExpandedWorkoutId(isExpanded ? null : session.id)}
-                          className="p-1.5 rounded-lg border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer flex items-center gap-1 text-xs"
+                          className="min-h-11 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer flex items-center gap-1 text-xs"
                           title="Xem chi tiết các hiệp"
                         >
                           <span className="text-[11px] font-semibold hidden sm:inline">
@@ -2541,18 +2544,36 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
                           </span>
                           {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                         </button>}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (confirm(`Bạn có chắc muốn xóa buổi tập "${session.title}" ngày ${session.date}?`)) {
-                              onDeleteWorkoutSession(session.id);
-                            }
-                          }}
-                          className="p-1.5 rounded-lg text-gray-300 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer transition-colors"
-                          title="Xóa buổi tập này"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {confirmDeleteHistoryId === session.id ? (
+                          <div className="flex items-center gap-1 px-1.5 py-1 rounded-lg bg-rose-500/15 border border-rose-500/40">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onDeleteWorkoutSession(session.id);
+                                setConfirmDeleteHistoryId(null);
+                              }}
+                              className="px-2 py-1 rounded bg-rose-600 text-white text-[11px] font-bold cursor-pointer"
+                            >
+                              Xóa
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteHistoryId(null)}
+                              className="px-2 py-1 rounded bg-slate-200 dark:bg-white/10 text-slate-700 dark:text-slate-200 text-[11px] font-semibold cursor-pointer"
+                            >
+                              Hủy
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteHistoryId(session.id)}
+                            className="grid min-h-11 min-w-11 place-items-center rounded-lg text-gray-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer transition-colors"
+                            title="Xóa buổi tập này"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -2594,12 +2615,12 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
                                     key={st.id || sIdx}
                                     className="flex items-center justify-between text-[11px] px-2 py-1 rounded-lg bg-white dark:bg-gray-800/80 border border-gray-100 dark:border-white/[0.1]/60 font-mono"
                                   >
-                                    <span className="text-gray-400">Hiệp {sIdx + 1}</span>
+                                    <span className="text-gray-400">Hiệp {sIdx + 1}{st.setType === 'warmup' && ' · Khởi động'}</span>
                                     <span className="font-bold text-gray-900 dark:text-gray-100">
                                       {st.weightKg} kg × {st.reps} reps
                                     </span>
                                     <span className="text-[10px] text-gray-400">
-                                      Vol: {st.weightKg * st.reps} kg
+                                      {st.setType === 'warmup' ? 'Không tính tải' : `Vol: ${st.weightKg * st.reps} kg`}
                                     </span>
                                   </div>
                                 ))}
@@ -2615,6 +2636,10 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
             })}
           </div>
         )}
+        {visibleHistory.length > historyLimit && <button type="button" onClick={() => setHistoryLimit((limit) => limit + 20)}
+          className="mt-3 rounded-lg border border-slate-200 px-4 py-2 text-sm dark:border-white/10">
+          Xem thêm buổi tập ({visibleHistory.length - historyLimit})
+        </button>}
       </div>
 
       {/* Bottom Grid: Personal Records + Sports Log */}
@@ -2631,7 +2656,7 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
               <p className="text-xs text-gray-400 py-4 text-center">Chưa có kỷ lục nào.</p>
             ) : (
               Object.entries(prs).map(([exId, record]) => {
-                const ex = exerciseById(exId);
+                const ex = getExercise(exId);
                 return (
                   <div key={exId} className="py-2 flex items-center justify-between text-xs">
                     <div>
@@ -2856,18 +2881,36 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
                           {MUSCLE_LABEL[ex.muscle]} · {ex.equipment}
                         </span>
                         {ex.isCustom && onDeleteCustomExercise && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (window.confirm(`Xóa bài tập ngoài "${ex.name}" khỏi thư viện?`)) {
-                                onDeleteCustomExercise(ex.id);
-                              }
-                            }}
-                            className="p-1 rounded text-gray-400 hover:text-rose-500 cursor-pointer transition-colors"
-                            title="Xóa bài tập ngoài"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          confirmDeleteCustomExId === ex.id ? (
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onDeleteCustomExercise(ex.id);
+                                  setConfirmDeleteCustomExId(null);
+                                }}
+                                className="px-2 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold cursor-pointer"
+                              >
+                                Xóa
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteCustomExId(null)}
+                                className="px-2 py-0.5 rounded bg-gray-200 dark:bg-white/10 text-gray-700 dark:text-gray-200 text-[10px] font-semibold cursor-pointer"
+                              >
+                                Hủy
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteCustomExId(ex.id)}
+                              className="p-1 rounded text-gray-400 hover:text-rose-500 cursor-pointer transition-colors"
+                              title="Xóa bài tập ngoài"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )
                         )}
                       </div>
                     </div>
@@ -3684,17 +3727,16 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
         lang={lang}
       />
 
-      {weeklyImportContent !== null && onAddPlannedSession && <WorkoutScheduleImportDialog
-        plannedSessions={plannedSessions}
-        customExercises={customExercises}
-        initialContent={weeklyImportContent || undefined}
-        onAdd={onAddPlannedSession}
-        onUpdate={onUpdatePlannedSession}
-        onClose={() => setWeeklyImportContent(null)}
-        onOpenJournal={() => { setWeeklyImportContent(null); setShowSmartImportModal(true); }}
-      />}
+      {editingHistory && onUpdateWorkoutSession && <WorkoutHistoryEditor session={editingHistory}
+        exercises={allExercises}
+        exerciseName={(id) => getExercise(id)?.name ?? id}
+        onClose={() => setEditingHistory(null)}
+        onSave={onUpdateWorkoutSession} />}
+      {showScheduleImport && onAddCustomExercise && onAddPlannedSession && <WorkoutScheduleImportDialog
+        plans={plannedSessions} customExercises={customExercises} addExercise={onAddCustomExercise}
+        addPlan={onAddPlannedSession} onClose={() => setShowScheduleImport(false)}
+        onOpenLegacy={() => { setShowScheduleImport(false); setShowSmartImportModal(true); }} />}
 
-      {/* ZENOX Smart Workout Text & File Importer Studio Modal */}
       <SmartWorkoutImportModal
         isOpen={showSmartImportModal}
         onClose={() => setShowSmartImportModal(false)}
@@ -3702,10 +3744,7 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
         customExercises={customExercises}
         prs={prs}
         onLogWorkoutSession={onLogWorkoutSession}
-        onReviewPlannedSessions={onAddPlannedSession && ((plans) => {
-          setShowSmartImportModal(false);
-          setWeeklyImportContent(plannedWorkoutsToWeeklyCsv(plans));
-        })}
+        onAddPlannedSession={onAddPlannedSession}
         onOpenSyncStudio={() => setShowCalendarSyncModal(true)}
         lang={lang}
       />

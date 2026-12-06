@@ -1,5 +1,6 @@
 import { CalendarCategory, CalendarEvent } from '../types/calendar';
 import type { RemoteProductivityDoc, WorkspacePreferencesDoc } from './firestoreSync';
+import { readSnapshotDocument } from './productivitySnapshotStorage';
 
 type FirestoreValue =
   | { nullValue: null }
@@ -249,13 +250,8 @@ export async function hydrateAccountSnapshotViaRest(
     listRestCollection(projectId, idToken, ['users', userId, 'events']),
   ]);
 
-  let productivity: RemoteProductivityDoc | null = null;
-  if (prodRaw?.data && typeof prodRaw.updatedAt === 'number') {
-    productivity = {
-      data: prodRaw.data as Record<string, unknown>,
-      updatedAt: prodRaw.updatedAt,
-    };
-  }
+  const productivity = await readSnapshotDocument(prodRaw, (id) =>
+    getRestDoc(projectId, idToken, ['users', userId, 'productivity', id]));
 
   let preferences: WorkspacePreferencesDoc | null = null;
   if (prefRaw && typeof prefRaw.updatedAt === 'number') {

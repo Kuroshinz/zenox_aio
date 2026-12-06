@@ -271,10 +271,25 @@ export function etaWeeks(current: number, target: number, ratePerWeek: number): 
 // Energy & Metabolism
 // ---------------------------------------------------------------------------
 
+export function getCtgProfileAge(profile: Pick<CtgProfile, 'age' | 'birthYear'>, year = new Date().getFullYear()): number {
+  const ageFromYear = year - Number(profile.birthYear);
+  if (Number.isInteger(profile.birthYear) && ageFromYear >= 10 && ageFromYear <= 120) return ageFromYear;
+  return Number.isFinite(profile.age) && profile.age > 0 ? profile.age : 0;
+}
+
+export function getCtgTrainingMonths(startDate?: string, asOf = new Date()): number | undefined {
+  if (!startDate) return undefined;
+  const start = parseAnyDateStr(startDate);
+  if (formatDateString(start) !== startDate || startDate > formatDateString(asOf)) return undefined;
+  const yearMonths = (asOf.getFullYear() - start.getFullYear()) * 12;
+  return yearMonths + asOf.getMonth() - start.getMonth() - Number(asOf.getDate() < start.getDate());
+}
+
 /** Mifflin–St Jeor formula */
 export function bmr(profile: CtgProfile, weightKg: number): number {
-  if (![weightKg, profile.heightCm, profile.age].every((value) => Number.isFinite(value) && value > 0)) return 0;
-  const base = 10 * weightKg + 6.25 * profile.heightCm - 5 * profile.age;
+  const age = getCtgProfileAge(profile);
+  if (![weightKg, profile.heightCm, age].every((value) => Number.isFinite(value) && value > 0)) return 0;
+  const base = 10 * weightKg + 6.25 * profile.heightCm - 5 * age;
   const value = profile.sex === 'male' ? base + 5 : base - 161;
   return Math.round(value);
 }
@@ -350,11 +365,6 @@ export function macroTargets(
   };
 }
 
-export function isUsableDailyTarget(target: Pick<DailyTargetSnapshot, 'kcal' | 'protein' | 'carbs' | 'fat'>): boolean {
-  return target.kcal > 0 && [target.kcal, target.protein, target.carbs, target.fat]
-    .every((value) => Number.isFinite(value) && value >= 0);
-}
-
 /** MET-based estimate for non-gym sports. */
 export function sportCalories(session: SportSession, weightKg: number): number {
   if (weightKg <= 0 || session.durationMin <= 0) return 0;
@@ -384,10 +394,10 @@ const EMPTY_TOTALS: MealTotals = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
 export function mealTotals(meal: MealLog): MealTotals {
   return meal.items.reduce<MealTotals>(
     (acc, item) => ({
-      kcal: acc.kcal + item.kcal,
-      protein: acc.protein + item.protein,
-      carbs: acc.carbs + item.carbs,
-      fat: acc.fat + item.fat,
+      kcal: acc.kcal + (item.kcal || 0),
+      protein: acc.protein + (item.protein || 0),
+      carbs: acc.carbs + (item.carbs || 0),
+      fat: acc.fat + (item.fat || 0),
     }),
     { ...EMPTY_TOTALS }
   );
@@ -408,59 +418,6 @@ export function dayTotals(meals: MealLog[], date: string): MealTotals {
       },
       { ...EMPTY_TOTALS }
     );
-}
-
-const nutritionFields = {
-  kcal: 'caloriesIn', protein: 'protein', carbs: 'carbs', fat: 'fat',
-} as const;
-
-type NutritionField = keyof typeof nutritionFields;
-
-const nutritionKeys = Object.keys(nutritionFields) as NutritionField[];
-const hasNutritionValue = (value: number | undefined): value is number =>
-  value !== undefined && Number.isFinite(value) && value >= 0;
-
-/** Takes the values in the health log first, including zero, and fills gaps with meals for that day. */
-export function resolveDailyIntake(dayMeals: readonly MealLog[], log?: HealthDayLog) {
-  const mealValues: Partial<MealTotals> = {};
-  for (const meal of dayMeals) {
-    for (const item of meal.items ?? []) {
-      for (const key of nutritionKeys) {
-        const value = item[key];
-        if (hasNutritionValue(value)) mealValues[key] = (mealValues[key] ?? 0) + value;
-      }
-    }
-  }
-  const values: Partial<MealTotals> = {};
-  const fromHealthLog: NutritionField[] = [];
-  for (const key of nutritionKeys) {
-    const value = log?.[nutritionFields[key]];
-    if (hasNutritionValue(value)) {
-      values[key] = value;
-      fromHealthLog.push(key);
-    } else if (mealValues[key] !== undefined) {
-      const scale = key === 'kcal' ? 1 : 10;
-      values[key] = Math.round(mealValues[key] * scale) / scale;
-    }
-  }
-  return { values, fromHealthLog, totals: { ...EMPTY_TOTALS, ...values } };
-}
-
-function intakeByDate(meals: MealLog[], healthLogs: HealthDayLog[], start: string, end: string) {
-  const inRange = (date: string) => date >= start && date <= end;
-  const mealDays = new Map<string, MealLog[]>();
-  for (const meal of meals) {
-    if (!inRange(meal.date)) continue;
-    const day = mealDays.get(meal.date);
-    if (day) day.push(meal);
-    else mealDays.set(meal.date, [meal]);
-  }
-  const logs = new Map<string, HealthDayLog>();
-  for (const log of healthLogs) {
-    if (inRange(log.date) && !logs.has(log.date)) logs.set(log.date, log);
-  }
-  const dates = new Set([...mealDays.keys(), ...logs.keys()]);
-  return new Map([...dates].map((date) => [date, resolveDailyIntake(mealDays.get(date) ?? [], logs.get(date)).values]));
 }
 
 export function averageIntake(meals: MealLog[], days: number, today: string): number {
@@ -813,7 +770,8 @@ export function buildWorkoutEvents(
   for (const w of workoutSessions) {
     const started = new Date(w.startedAt);
     const finished = w.finishedAt && w.finishedAt > w.startedAt ? new Date(w.finishedAt) : null;
-    const hasDuration = finished !== null || w.sets.length > 0;
+    const sets = isLegacyQuickWorkoutLog(w) ? [] : w.sets.filter(isValidWorkoutSet);
+    const hasDuration = !isLegacyQuickWorkoutLog(w) && (finished !== null || sets.length > 0);
     const hasActualDate = formatDateString(started) === w.date;
     const startTimeStr = hasDuration ? `${String(started.getHours()).padStart(2, '0')}:${String(started.getMinutes()).padStart(2, '0')}` : '00:00';
     const startMinute = Math.floor(w.startedAt / 60_000) * 60_000;
@@ -826,8 +784,8 @@ export function buildWorkoutEvents(
     events.push({
       id: `wo-ev-${w.id}`,
       title: `💪 ${w.title}`,
-      description: w.sets.length
-        ? `Đã hoàn thành ${w.sets.length} hiệp tập. Tổng khối lượng: ${setVolume(w.sets).toLocaleString()} kg.`
+      description: sets.length
+        ? `Đã hoàn thành ${sets.length} hiệp tập. Tổng khối lượng: ${setVolume(sets.filter((set) => set.setType !== 'warmup')).toLocaleString()} kg.`
         : w.note || 'Đã tập. Chưa ghi chi tiết từng hiệp.',
       startDate: w.date,
       startTime: hasActualDate ? startTimeStr : '00:00',
@@ -855,6 +813,7 @@ export function buildWorkoutEvents(
       if (!slot && week !== currentWeekStart) continue;
       const dayPlans = schedule.filter((item) => item.date === sessionDate).map((item) => item.plan);
       if (isPlannedWorkoutCompleted(p, sessionDate, workoutSessions, dayPlans)) continue;
+      const endMinute = slot ? timeToMinutes(slot.startTime) + slot.durationMinutes : undefined;
       events.push({
         id: slot ? `plan-ev-${p.id}-${week}-confirmed` : `plan-ev-${p.id}-${sessionDate}`,
         title: `🏋️ Giáo án: ${p.title}`,
@@ -862,7 +821,7 @@ export function buildWorkoutEvents(
         startDate: sessionDate,
         startTime: slot?.startTime ?? '17:30',
         endDate: sessionDate,
-        endTime: slot ? minutesToHHmm(timeToMinutes(slot.startTime) + slot.durationMinutes) : '18:45',
+        endTime: endMinute === undefined ? '18:45' : endMinute === 1440 ? '24:00' : minutesToHHmm(endMinute),
         allDay: false,
         calendarId: 'health',
         color: '#2f86e8',
@@ -1553,6 +1512,7 @@ export interface GenerateCtgRoadmapParams {
   steps?: number;
   trainDays?: number;
   trainDurationMin?: number;
+  trainingMonths?: number;
   otherSports?: readonly { met: number; minutes: number; sessionsPerWeek: number }[];
   startDate?: string;
 }
@@ -1883,6 +1843,13 @@ export function generateCtgPeriodizedRoadmap(
   const u = Math.max(Gm[r], Math.min(45, c));
   const f = Ul[r];
   const d = zje((params.trainDays ?? 4) * (params.trainDurationMin ?? 60));
+  const trainingMonths = params.trainingMonths !== undefined && Number.isFinite(params.trainingMonths)
+    ? Math.max(0, Math.floor(params.trainingMonths))
+    : undefined;
+  // Planning heuristic for future gain. Current body composition always comes from the user's measurements.
+  const trainingExperienceFactor = (weeks: number) => trainingMonths === undefined
+    ? 1
+    : Math.max(0.4, 24 / (24 + trainingMonths + weeks / 4.33));
 
   let v = 0, y = false, x = false;
   const b = () => p * (1 - g / 100);
@@ -1902,7 +1869,7 @@ export function generateCtgPeriodizedRoadmap(
     startMacros: { caloGoal: number; protein: number; fat: number; carb: number; pct: number };
     phaseNum: number;
     isSpecialPhase: 'minicut' | 'dietbreak' | null;
-    block: 'block1' | 'block2' | 'block3';
+    block: 'block1' | 'block2' | 'block3' | 'maintenance';
     startW: number;
     endW: number;
     startBF: number;
@@ -1924,7 +1891,7 @@ export function generateCtgPeriodizedRoadmap(
     F: string,
     T: string,
     L: string,
-    $: 'block1' | 'block2' | 'block3',
+    $: RawPhase['block'],
     K: () => boolean,
     Q = 0,
     te?: (B: number, le: number, be: number) => boolean,
@@ -1942,7 +1909,7 @@ export function generateCtgPeriodizedRoadmap(
       A = Math.max(oe, st);
       je = st < oe;
       const Ze = (A - ue) * 7;
-      const Mt = fS(b(), w(), r, d, Ze);
+      const Mt = $ === 'maintenance' ? 0 : fS(b(), w(), r, d * trainingExperienceFactor(v), Ze);
       if (se && Mt < j(b())) {
         y = true;
         G = 'kịch trần thực tế';
@@ -2024,9 +1991,16 @@ export function generateCtgPeriodizedRoadmap(
   };
 
   let I = 0;
-  // Block 1: Initial Cut to ideal bodyfat if needed
-  for (; g > f + 0.05 && I++ < Ku && (M('Giảm mỡ', 'cut', 'Block1', 'block1', () => g > f + 0.05, 0, E), g > f + 0.05); ) {
-    R('block1');
+  // When the plan has no pending muscle-gain work, the selected fat target takes priority.
+  // Legacy callers without training history retain the original initial-cut threshold.
+  const initialCutTarget = trainingMonths !== undefined && (k === 0 || d === 0) ? u : f;
+  const startsAtGoal = k === 0 && S === 0;
+  if (trainingMonths === undefined || !startsAtGoal) {
+    for (; g > initialCutTarget + 0.05 && I++ < Ku;) {
+      M('Giảm mỡ', 'cut', 'Block1', 'block1', () => g > initialCutTarget + 0.05, 0, E);
+      if (g <= initialCutTarget + 0.05) break;
+      R('block1');
+    }
   }
 
   // Block 2: Hypertrophy bulk waves with minicuts/diet breaks
@@ -2047,6 +2021,10 @@ export function generateCtgPeriodizedRoadmap(
     const F = M('Điều chỉnh %mỡ', Hje(w(), r), 'Block3', 'block3', () => g > u + 0.05, 0, E);
     if (g > u + 0.05 && F === 'chững') R('block3');
     else break;
+  }
+
+  if (C.length === 0 && trainingMonths !== undefined) {
+    M('Duy trì và theo dõi', 'maintain', 'Maintenance', 'maintenance', () => true, 4);
   }
 
   // Phase Merging ZENOX Wave Standard
@@ -2078,7 +2056,7 @@ export function generateCtgPeriodizedRoadmap(
 
     const mappedType: 'cut' | 'bulk' | 'minicut' | 'maintain' | 'final_cut' =
       pRaw.label === 'Mini-cut' ? 'minicut' :
-      pRaw.label === 'Diet break' ? 'maintain' :
+      pRaw.mealGoal === 'maintain' ? 'maintain' :
       pRaw.label === 'Tăng cơ' ? 'bulk' :
       pRaw.block === 'block3' ? 'final_cut' : 'cut';
 
@@ -2136,7 +2114,9 @@ export function generateCtgPeriodizedRoadmap(
     heightCm,
     initialWeightKg: currentWeightKg,
     initialBodyFatPct: currentBodyFatPct,
+    trainingMonths,
     targetFfmi,
+    targetBodyFatPct: targetBfPct,
     sex: r,
     phases,
     totalWeeks: v,
@@ -4349,7 +4329,11 @@ export function calculateDailyEnergyBalance(params: {
     .reduce((sum, s) => sum + sportCalories(s, safeWeight), 0);
   const exerciseBurnKcal = Math.round(dayWorkoutsBurn + daySportsBurn);
 
-  const consumedKcal = resolveDailyIntake(meals.filter((meal) => meal.date === date), dayLog).totals.kcal;
+  const consumedKcal = Math.round(
+    meals
+      .filter((m) => m.date === date)
+      .reduce((sum, m) => sum + (m.items || []).reduce((s, it) => s + (it.kcal || 0), 0), 0)
+  );
   const tefKcal = Math.round(consumedKcal * 0.1);
 
   const totalBurnedKcal =
@@ -5181,8 +5165,6 @@ export interface MacroAdherenceReport {
  */
 export function calculateMacroAdherenceReport(params: {
   meals: MealLog[];
-  healthLogs?: HealthDayLog[];
-  completedOnly?: boolean;
   currentTargets: { kcal: number; protein: number };
   targetSnapshots?: Record<string, DailyTargetSnapshot>;
   referenceDateStr?: string;
@@ -5190,18 +5172,26 @@ export function calculateMacroAdherenceReport(params: {
 }): MacroAdherenceReport {
   const {
     meals = [],
-    healthLogs = [],
-    completedOnly = false,
     currentTargets,
     targetSnapshots = {},
     referenceDateStr = todayString(),
     windowDays = 14,
   } = params;
 
-  const startStr = shiftDateYmd(referenceDateStr, 1 - Math.max(1, windowDays));
+  const refDate = new Date(referenceDateStr + 'T00:00:00');
+  const startDate = new Date(refDate.getTime() - (Math.max(1, windowDays) - 1) * 86400 * 1000);
+  const startStr = formatDateString(startDate);
 
-  const byDate = intakeByDate(meals, healthLogs, startStr, referenceDateStr);
-  const completedDates = new Set(healthLogs.filter((log) => log.nutritionComplete).map((log) => log.date));
+  const byDate = new Map<string, { kcal: number; protein: number }>();
+  for (const m of meals) {
+    if (m.date < startStr || m.date > referenceDateStr) continue;
+    const prev = byDate.get(m.date) || { kcal: 0, protein: 0 };
+    for (const it of m.items || []) {
+      prev.kcal += it.kcal || 0;
+      prev.protein += it.protein || 0;
+    }
+    byDate.set(m.date, prev);
+  }
 
   const dailyBreakdown: MacroAdherenceDayItem[] = [];
   let inRangeDays = 0;
@@ -5214,11 +5204,9 @@ export function calculateMacroAdherenceReport(params: {
   const sortedDates = Array.from(byDate.keys()).sort();
   for (const date of sortedDates) {
     const totals = byDate.get(date)!;
-    if (totals.kcal === undefined ||
-      (completedOnly && !completedDates.has(date))) continue;
+    if (totals.kcal <= 0) continue;
 
-    const stored = targetSnapshots[date];
-    const snap = stored && isUsableDailyTarget(stored) ? stored : undefined;
+    const snap = targetSnapshots[date];
     const histKcal = Math.max(1, snap?.kcal ?? currentTargets.kcal);
     const histProtein = Math.max(1, snap?.protein ?? currentTargets.protein);
     const ratio = totals.kcal / histKcal;
@@ -5234,7 +5222,7 @@ export function calculateMacroAdherenceReport(params: {
       inRangeDays++;
     }
 
-    const proteinMet = (totals.protein ?? 0) >= histProtein * 0.9;
+    const proteinMet = totals.protein >= histProtein * 0.9;
     if (proteinMet) proteinMetDays++;
 
     sumDeltaHistorical += totals.kcal - histKcal;
@@ -5243,7 +5231,7 @@ export function calculateMacroAdherenceReport(params: {
     dailyBreakdown.push({
       date,
       actualKcal: Math.round(totals.kcal),
-      actualProtein: Math.round(totals.protein ?? 0),
+      actualProtein: Math.round(totals.protein),
       historicalTargetKcal: Math.round(histKcal),
       historicalTargetProtein: Math.round(histProtein),
       hasLockedSnapshot: Boolean(snap),
@@ -5469,7 +5457,6 @@ export interface MacroConsistencyHeatmapResult {
  */
 export function calculateMacroConsistencyHeatmap(params: {
   meals: MealLog[];
-  healthLogs?: HealthDayLog[];
   currentTargets: { kcal: number; protein: number };
   targetSnapshots?: Record<string, DailyTargetSnapshot>;
   referenceDateStr: string;
@@ -5478,7 +5465,6 @@ export function calculateMacroConsistencyHeatmap(params: {
 }): MacroConsistencyHeatmapResult {
   const {
     meals = [],
-    healthLogs = [],
     currentTargets,
     targetSnapshots = {},
     referenceDateStr,
@@ -5487,7 +5473,17 @@ export function calculateMacroConsistencyHeatmap(params: {
   } = params;
 
   const totalDays = Math.max(7, weeksCount * 7);
-  const byDate = intakeByDate(meals, healthLogs, shiftDateYmd(referenceDateStr, 1 - totalDays), referenceDateStr);
+  const byDate = new Map<string, { kcal: number; protein: number }>();
+  for (const m of meals) {
+    let kcal = 0;
+    let protein = 0;
+    for (const it of m.items || []) {
+      kcal += it.kcal || 0;
+      protein += it.protein || 0;
+    }
+    const prev = byDate.get(m.date) || { kcal: 0, protein: 0 };
+    byDate.set(m.date, { kcal: prev.kcal + kcal, protein: prev.protein + protein });
+  }
 
   const cells: MacroHeatmapCell[] = [];
   let adherentDays = 0;
@@ -5498,14 +5494,13 @@ export function calculateMacroConsistencyHeatmap(params: {
 
   for (let offset = -(totalDays - 1); offset <= 0; offset++) {
     const date = shiftDateYmd(referenceDateStr, offset);
-    const stored = targetSnapshots[date];
-    const snap = stored && isUsableDailyTarget(stored) ? stored : undefined;
+    const snap = targetSnapshots[date];
     const targetKcal = Math.max(1, snap?.kcal ?? currentTargets.kcal);
     const targetProtein = Math.max(1, snap?.protein ?? currentTargets.protein);
     const dayTotals = byDate.get(date);
     const isAway = isDateInAwayPeriod(date, awayMode);
 
-    if (dayTotals?.kcal !== undefined) {
+    if (dayTotals && dayTotals.kcal > 0) {
       loggedDays++;
       const ratio = dayTotals.kcal / targetKcal;
       let status: MacroHeatmapCell['status'] = 'in_range';
@@ -5525,7 +5520,7 @@ export function calculateMacroConsistencyHeatmap(params: {
         status,
         actualKcal: Math.round(dayTotals.kcal),
         targetKcal: Math.round(targetKcal),
-        actualProtein: Math.round(dayTotals.protein ?? 0),
+        actualProtein: Math.round(dayTotals.protein),
         targetProtein: Math.round(targetProtein),
       });
     } else if (isAway) {
@@ -5578,7 +5573,6 @@ export function buildWeeklyCheckinDraft(params: {
   plannedSessions: PlannedSession[];
   workoutSessions: WorkoutSession[];
   meals: MealLog[];
-  healthLogs?: HealthDayLog[];
   currentTargets: { kcal: number; protein: number };
   targetSnapshots?: Record<string, DailyTargetSnapshot>;
   bodyPhotos?: BodyCheckPhoto[];
@@ -5591,7 +5585,6 @@ export function buildWeeklyCheckinDraft(params: {
     plannedSessions = [],
     workoutSessions = [],
     meals = [],
-    healthLogs = [],
     currentTargets,
     targetSnapshots = {},
     bodyPhotos = [],
@@ -5625,7 +5618,6 @@ export function buildWeeklyCheckinDraft(params: {
 
   const macroReport = calculateMacroAdherenceReport({
     meals,
-    healthLogs,
     currentTargets,
     targetSnapshots,
     referenceDateStr: weekEnd,

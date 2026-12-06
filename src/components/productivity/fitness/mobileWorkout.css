@@ -90,4 +90,23 @@
 .zw-picker button { width: 100%; display: flex; align-items: center; gap: 8px; text-align: left; }
 .zw-bar-weight { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
 .zw-bar-weight select { min-height: 44px; border-radius: 8px; }
+.zw-title-actions { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+.zw-rest-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; margin-bottom: 14px; border-radius: 14px; background: var(--zw-selected); border: 1px solid var(--zw-accent); }
+.zw-rest-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--zw-accent); font-variant-numeric: tabular-nums; }
+.zw-rest-meta span { color: var(--zw-text); font-size: 12px; }
+.zw-rest-btns { display: flex; gap: 6px; }
+.zw-rest-btns button { min-height: 38px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--zw-border); background: var(--zw-field); font-size: 12px; font-weight: 700; }
+.zw-rest-btns .zw-rest-skip { background: var(--zw-accent); color: var(--zw-surface); border-color: transparent; }
+.zw-steppers { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; padding-left: 2px; }
+.zw-steppers button { min-height: 36px; padding: 2px 9px; border-radius: 9px; border: 1px solid var(--zw-border); background: var(--zw-field); font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.zw-steppers .zw-copy-prev { color: var(--zw-accent); background: var(--zw-selected); border-color: transparent; }
+.zw-next-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px; margin-top: 12px; border-radius: 14px; background: var(--zw-selected); border: 1px solid var(--zw-accent); }
+.zw-next-banner > div { display: grid; gap: 2px; min-width: 0; }
+.zw-next-banner span { font-size: 11px; font-weight: 700; color: var(--zw-accent); text-transform: uppercase; letter-spacing: .04em; }
+.zw-next-banner strong { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zw-next-banner small { font-size: 12px; color: var(--zw-muted); }
+.zw-next-banner button { flex-shrink: 0; min-height: 44px; display: inline-flex; align-items: center; gap: 5px; padding: 0 13px; border-radius: 11px; background: var(--zw-accent); color: var(--zw-surface); font-size: 13px; font-weight: 750; }
+.zw-plates-visual { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; padding: 10px; border-radius: 12px; background: var(--zw-field); border: 1px solid var(--zw-border); }
+.zw-bar-core { padding: 4px 8px; border-radius: 6px; background: var(--zw-border); font-size: 12px; font-weight: 700; }
+.zw-plate-chip { min-width: 34px; padding: 6px 8px; border-radius: 8px; color: #fff; font-size: 12px; font-weight: 800; text-align: center; text-shadow: 0 1px 2px #0006; }
 @media (prefers-reduced-transparency: reduce) { .zw-glass { background: var(--zw-surface); backdrop-filter: none; } }

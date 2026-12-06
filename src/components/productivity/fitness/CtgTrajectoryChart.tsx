@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useId, useState, useMemo } from 'react';
 import { TrendingUp, Scale, Flame, Award, Eye, Calendar, Sparkles } from 'lucide-react';
 import { CtgRoadmapPhase } from '../../../types/productivity';
 
@@ -9,6 +9,7 @@ interface CtgTrajectoryChartProps {
   currentLbm: number;
   activePhaseId?: string;
   onSelectPhase?: (phaseId: string) => void;
+  preview?: boolean;
   lang?: 'vi' | 'en';
 }
 
@@ -44,8 +45,10 @@ export const CtgTrajectoryChart: React.FC<CtgTrajectoryChartProps> = ({
   currentLbm,
   activePhaseId,
   onSelectPhase,
+  preview = false,
   lang = 'vi',
 }) => {
+  const gradientId = useId();
   const [metricMode, setMetricMode] = useState<'all' | 'weight' | 'bodyFat' | 'lbm'>('all');
   const [hoveredPhase, setHoveredPhase] = useState<CtgRoadmapPhase | null>(null);
 
@@ -198,7 +201,7 @@ export const CtgTrajectoryChart: React.FC<CtgTrajectoryChartProps> = ({
 
   // Current Beacon Position
   const activeSlice = phaseSlices.find((s) => s.isActive) || phaseSlices[0];
-  const currentMarkerXPct = activeSlice ? (activeSlice.startXPct + activeSlice.endXPct) / 2 : 0.05;
+  const currentMarkerXPct = preview ? 0 : activeSlice ? (activeSlice.startXPct + activeSlice.endXPct) / 2 : 0.05;
   const currentMarkerX = mapX(currentMarkerXPct);
   const currentMarkerY = mapYWeight(currentWeight);
 
@@ -285,21 +288,21 @@ export const CtgTrajectoryChart: React.FC<CtgTrajectoryChartProps> = ({
           className="w-full h-auto overflow-visible"
         >
           <defs>
-            <linearGradient id="weightAreaGrad" x1="0" y1="0" x2="0" y2="1">
+            <linearGradient id={`${gradientId}-weight`} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="#f43f5e" stopOpacity="0.28" />
               <stop offset="65%" stopColor="#f43f5e" stopOpacity="0.08" />
               <stop offset="100%" stopColor="#f43f5e" stopOpacity="0" />
             </linearGradient>
 
-            <linearGradient id="bulkSliceGrad" x1="0" y1="0" x2="0" y2="1">
+            <linearGradient id={`${gradientId}-bulk`} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="#f59e0b" stopOpacity="0.14" />
               <stop offset="100%" stopColor="#f59e0b" stopOpacity="0.02" />
             </linearGradient>
-            <linearGradient id="cutSliceGrad" x1="0" y1="0" x2="0" y2="1">
+            <linearGradient id={`${gradientId}-cut`} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="#f43f5e" stopOpacity="0.14" />
               <stop offset="100%" stopColor="#f43f5e" stopOpacity="0.02" />
             </linearGradient>
-            <linearGradient id="maintainSliceGrad" x1="0" y1="0" x2="0" y2="1">
+            <linearGradient id={`${gradientId}-maintain`} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="#10b981" stopOpacity="0.12" />
               <stop offset="100%" stopColor="#10b981" stopOpacity="0.02" />
             </linearGradient>
@@ -311,7 +314,7 @@ export const CtgTrajectoryChart: React.FC<CtgTrajectoryChartProps> = ({
             const w = mapX(slice.endXPct) - x;
             const isBulk = slice.phase.phaseType === 'bulk';
             const isCut = slice.phase.phaseType === 'cut' || slice.phase.phaseType === 'minicut' || slice.phase.phaseType === 'final_cut';
-            const sliceGrad = isBulk ? 'url(#bulkSliceGrad)' : isCut ? 'url(#cutSliceGrad)' : 'url(#maintainSliceGrad)';
+              const sliceGrad = `url(#${gradientId}-${isBulk ? 'bulk' : isCut ? 'cut' : 'maintain'})`;
             const isHovered = hoveredPhase?.id === slice.phase.id;
 
             // Smart label formatting: avoid squished text collisions!
@@ -450,7 +453,7 @@ export const CtgTrajectoryChart: React.FC<CtgTrajectoryChartProps> = ({
 
           {/* 2. Weight Area Fill */}
           {(metricMode === 'all' || metricMode === 'weight') && (
-            <path d={weightAreaD} fill="url(#weightAreaGrad)" />
+            <path d={weightAreaD} fill={`url(#${gradientId}-weight)`} />
           )}
 
           {/* 3. Smooth Spline Curves */}
@@ -571,7 +574,7 @@ export const CtgTrajectoryChart: React.FC<CtgTrajectoryChartProps> = ({
                 fontWeight="bold"
                 fontFamily="monospace"
               >
-                Hiện tại: {currentWeight}kg ({currentBf}%)
+                {preview ? 'Bắt đầu' : 'Hiện tại'}: {currentWeight}kg ({currentBf}%)
               </text>
             </g>
           </g>
@@ -595,7 +598,7 @@ export const CtgTrajectoryChart: React.FC<CtgTrajectoryChartProps> = ({
           </div>
           <div className="flex items-center gap-1.5 font-mono text-emerald-400">
             <span className="w-2 h-2 rounded-full bg-emerald-400" />
-            <span>Mốc hiện tại</span>
+            <span>{preview ? 'Mốc xuất phát' : 'Mốc hiện tại'}</span>
           </div>
         </div>
 

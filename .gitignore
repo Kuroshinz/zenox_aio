@@ -11,3 +11,5 @@ coverage/
 logo.png
 
 .agents/
+# Playwright CLI output (may contain credentials)
+.playwright-cli/

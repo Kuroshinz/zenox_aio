@@ -17,9 +17,11 @@ import {
   Check,
   Zap,
   Layers,
+  Upload,
 } from 'lucide-react';
 import {
   CtgRoadmapPhase,
+  Exercise,
   MuscleGroup,
   PlannedSession,
   RoutineSplitTemplate,
@@ -42,12 +44,15 @@ export { WORKOUT_WEEKDAYS as DAYS_OF_WEEK, dayOfWeekToIndex } from '../../../uti
 export interface TrackedScheduleMatrixProps {
   plannedSessions: PlannedSession[];
   workoutSessions: WorkoutSession[];
+  customExercises?: Exercise[];
   activePhase?: CtgRoadmapPhase | null;
   onStartSession: (session: PlannedSession, date: string) => void;
   onScheduleToCalendar?: (session: PlannedSession, date: string) => void;
   onQuickLog?: (session: PlannedSession, date: string) => void;
   onMoveSessionForWeek?: (session: PlannedSession, weekStart: string, date: string | null) => void;
   onOpenWeeklyScheduler?: (weekStart: string) => void;
+  onImportSchedule?: () => void;
+  onViewHistory?: (date: string) => void;
   onSelectSplit?: (split: RoutineSplitTemplate) => void;
   currentSplit?: RoutineSplitTemplate;
   onOpenSyncStudio?: () => void;
@@ -61,11 +66,14 @@ export interface TrackedScheduleMatrixProps {
 export const TrackedScheduleMatrix: React.FC<TrackedScheduleMatrixProps> = ({
   plannedSessions,
   workoutSessions,
+  customExercises,
   onStartSession,
   onScheduleToCalendar,
   onQuickLog,
   onMoveSessionForWeek,
   onOpenWeeklyScheduler,
+  onImportSchedule,
+  onViewHistory,
   onSelectSplit,
   currentSplit,
   onOpenSyncStudio,
@@ -153,10 +161,9 @@ export const TrackedScheduleMatrix: React.FC<TrackedScheduleMatrixProps> = ({
     return mainMuscles.map((muscle) => {
       let latestTime = 0;
       for (const session of workoutSessions) {
-        const hasMuscle = session.sets.some((s) => {
-          const ex = exerciseById(s.exerciseId);
-          return ex?.muscle === muscle;
-        });
+        if (isLegacyQuickWorkoutLog(session)) continue;
+        const hasMuscle = session.sets.some((set) => set.setType !== 'warmup' && isValidWorkoutSet(set)
+          && exerciseById(set.exerciseId, customExercises)?.muscle === muscle);
         if (hasMuscle) {
           const t = new Date(`${session.date}T12:00:00`).getTime();
           if (t > latestTime) latestTime = t;
@@ -207,7 +214,7 @@ export const TrackedScheduleMatrix: React.FC<TrackedScheduleMatrixProps> = ({
         };
       }
     });
-  }, [workoutSessions]);
+  }, [workoutSessions, customExercises]);
 
   const splitLabel =
     currentSplit === 'ppl'
@@ -265,6 +272,11 @@ export const TrackedScheduleMatrix: React.FC<TrackedScheduleMatrixProps> = ({
                 <span>Tạo buổi tập</span>
               </button>
             )}
+
+            {onImportSchedule && <button type="button" onClick={onImportSchedule}
+              className="flex min-h-9 items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 text-xs font-semibold text-white hover:bg-white/10">
+              <Upload className="size-3.5" aria-hidden="true" /> Nhập lịch tập
+            </button>}
 
             {plannedSessions.length > 0 && onClearAllSessions && (
               confirmClearAll ? (
@@ -467,6 +479,11 @@ export const TrackedScheduleMatrix: React.FC<TrackedScheduleMatrixProps> = ({
                         {d.dayNum}
                       </span>
                     </div>
+
+                    {isDone && onViewHistory && <button type="button" onClick={() => onViewHistory(d.dateStr)}
+                      className="mb-2 text-left text-[10px] font-semibold text-emerald-300 underline underline-offset-2">
+                      Xem {d.completed.length} buổi đã ghi
+                    </button>}
 
                     {/* Workouts scheduled on this day */}
                     {hasWorkout ? (

@@ -109,7 +109,8 @@ interface PreviousExerciseSets {
 
 // Earlier Zenox versions created placeholder sets for this exact quick-log action.
 export const isLegacyQuickWorkoutLog = (session: WorkoutSession): boolean =>
-  session.note === 'Hoàn thành theo giáo án thể hình cá nhân.';
+  session.logMode === 'attendance' ||
+  (session.logMode !== 'detailed' && session.note === 'Hoàn thành theo giáo án thể hình cá nhân.');
 
 export function previousWorkoutSets(
   sessions: WorkoutSession[],

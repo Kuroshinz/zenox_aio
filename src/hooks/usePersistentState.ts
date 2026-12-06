@@ -1,5 +1,24 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { getAccountStorageKey } from '../services/accountStorage';
+import { isFitnessDeviceKey, readFitnessDeviceValue, writeFitnessDeviceValue } from '../services/fitnessDeviceStorage';
+
+function readValue(key: string) {
+  return isFitnessDeviceKey(key) ? readFitnessDeviceValue(key) : localStorage.getItem(key);
+}
+
+type Update<T> = T | ((prev: T) => T);
+
+async function persistValue<T>(key: string, value: T): Promise<boolean> {
+  try {
+    const serialized = JSON.stringify(value);
+    if (isFitnessDeviceKey(key)) return await writeFitnessDeviceValue(key, serialized);
+    localStorage.setItem(key, serialized);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Account-isolated, localStorage-backed state.
@@ -11,12 +30,12 @@ import { getAccountStorageKey } from '../services/accountStorage';
 export function usePersistentState<T>(
   baseKey: string,
   seed: T | (() => T)
-): [T, (next: T | ((prev: T) => T)) => void] {
+): [T, (next: Update<T>) => void, (next: Update<T>) => Promise<boolean>] {
   const key = getAccountStorageKey(baseKey);
 
   const [value, setValue] = useState<T>(() => {
     try {
-      const raw = localStorage.getItem(key);
+      const raw = readValue(key);
       if (raw !== null) return JSON.parse(raw) as T;
     } catch {
       // Malformed stored value: fall through to the seed
@@ -26,13 +45,15 @@ export function usePersistentState<T>(
 
   const isFirstRun = useRef(true);
   const prevKeyRef = useRef(key);
+  const committed = useRef({ key, value });
+  useLayoutEffect(() => { committed.current = { key, value }; }, [key, value]);
 
   // Re-read immediately when external hydration (cloud / non-destructive recovery) populates this key
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const handleHydrated = () => {
       try {
-        const raw = localStorage.getItem(key);
+        const raw = readValue(key);
         if (raw !== null) {
           setValue(JSON.parse(raw) as T);
         }
@@ -47,7 +68,7 @@ export function usePersistentState<T>(
     if (prevKeyRef.current !== key) {
       prevKeyRef.current = key;
       try {
-        const raw = localStorage.getItem(key);
+        const raw = readValue(key);
         if (raw !== null) {
           setValue(JSON.parse(raw) as T);
         } else {
@@ -63,16 +84,26 @@ export function usePersistentState<T>(
       isFirstRun.current = false;
       return;
     }
-    try {
-      localStorage.setItem(key, JSON.stringify(value));
-    } catch {
-      // Quota or privacy-mode failures must not break the UI.
-    }
+    void persistValue(key, value);
   }, [key, value]);
 
-  const update = useCallback((next: T | ((prev: T) => T)) => {
+  const update = useCallback((next: Update<T>) => {
     setValue((prev) => (typeof next === 'function' ? (next as (p: T) => T)(prev) : next));
   }, []);
 
-  return [value, update];
+  const updateAndPersist = useCallback((next: Update<T>) => {
+    // Capture the committed value including updates React already queued for this event.
+    const previous = committed.current;
+    flushSync(() => update(next));
+    const attempted = committed.current;
+    if (attempted.key !== key) return Promise.resolve(false);
+    return persistValue(key, attempted.value).then((saved) => {
+      if (!saved && committed.current === attempted && previous.key === key) {
+        setValue((value) => Object.is(value, attempted.value) ? previous.value : value);
+      }
+      return saved;
+    });
+  }, [key, update]);
+
+  return [value, update, updateAndPersist];
 }

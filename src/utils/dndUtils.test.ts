@@ -7,6 +7,7 @@ import {
   computeResizedEndTime,
   LAST_MINUTE_OF_DAY,
   moveTaskTimeRange,
+  moveWorkoutTimeRange,
   formatLiveDuration,
 } from './dndUtils';
 
@@ -44,6 +45,12 @@ assert(movedTask.endTime === '23:59' && movedTask.durationMinutes === 90,
 const earlyTask = moveTaskTimeRange('01:00', '02:30', -3 * 56);
 assert(earlyTask.startTime === '00:00' && earlyTask.endTime === '01:30',
   'an early task keeps its duration at the start of the day');
+const movedWorkout = moveWorkoutTimeRange('21:00', '22:00', 2.75 * 56);
+assert(movedWorkout.startTime === '23:00' && movedWorkout.endTime === '24:00' && movedWorkout.durationMinutes === 60,
+  'a workout dragged past the day boundary retains the entire hour');
+const beforeMidnight = moveWorkoutTimeRange('23:00', '24:00', -56);
+assert(beforeMidnight.startTime === '22:00' && beforeMidnight.endTime === '23:00',
+  'a workout with a midnight end can be moved back');
 
 // 5. computeResizedEndTime
 const resized = computeResizedEndTime('09:00', '10:00', 28, 56, 15, 15);

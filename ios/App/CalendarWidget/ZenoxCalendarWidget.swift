@@ -182,9 +182,13 @@ private struct WorkoutWidgetView: View {
             if let workout = entry.workout {
                 workoutStatus(workout)
                 Text(workout.next?.exercise ?? workout.title).font(.headline).lineLimit(1).privacySensitive()
-                if family == .systemSmall {
-                    Text(workout.next?.position ?? "\(workout.completed)/\(workout.total)")
-                        .font(.caption2).lineLimit(1).monospacedDigit()
+                if let next = workout.next {
+                    let detail = [next.position, next.target].compactMap { $0 }.joined(separator: " · ")
+                    Text(detail)
+                        .font(.caption2).foregroundStyle(.secondary).lineLimit(1).monospacedDigit().privacySensitive()
+                } else if family == .systemSmall {
+                    Text("\(workout.completed)/\(workout.total)")
+                        .font(.caption2).foregroundStyle(.secondary).lineLimit(1).monospacedDigit()
                 }
             } else {
                 Label("Zenox Workout", systemImage: "dumbbell").font(.caption.bold()).lineLimit(1)
@@ -251,7 +255,13 @@ private struct ZenoxLiveTimerWidget: Widget {
                 DynamicIslandExpandedRegion(.leading) { Image(systemName: context.state.workout == nil ? "timer" : "dumbbell") }
                 DynamicIslandExpandedRegion(.trailing) { activityStatus(context) }
                 DynamicIslandExpandedRegion(.bottom) {
-                    Text(context.state.workout?.next?.exercise ?? context.attributes.title).lineLimit(1).privacySensitive()
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(context.state.workout?.next?.exercise ?? context.attributes.title).lineLimit(1).privacySensitive()
+                        if let next = context.state.workout?.next {
+                            Text([next.position, next.target].compactMap { $0 }.joined(separator: " · "))
+                                .font(.caption2).foregroundStyle(.secondary).lineLimit(1).monospacedDigit().privacySensitive()
+                        }
+                    }
                 }
             } compactLeading: {
                 Image(systemName: context.state.workout == nil ? "timer" : "dumbbell")

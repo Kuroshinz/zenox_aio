@@ -1,7 +1,10 @@
-import type { GoalItem, TaskItem } from '../types/productivity';
-import { filterDeletedGoals, filterDeletedTasks, mergeTaskGoalDeletions, TASK_GOAL_DELETIONS_KEY, type TaskGoalDeletions } from '../utils/taskGoalSync';
 import { CalendarCategory, CalendarEvent } from '../types/calendar';
 import { deduplicateEvents, isDemoEventId } from '../utils/calendarUtils';
+import { fitnessDeviceKeys, isFitnessDeviceKey, readFitnessDeviceValue, writeFitnessDeviceValue } from './fitnessDeviceStorage';
+import { filterGoals, filterTasks, mergeTaskGoalDeletions, TASK_GOAL_DELETIONS_KEY } from '../utils/taskGoalSync';
+import type { BodyPoint, GoalItem, MealLog, TaskItem, WorkoutSession } from '../types/productivity';
+import { FITNESS_HISTORY_DELETIONS_KEY, mergeFitnessHistory } from '../utils/fitnessHistorySync';
+import { mergeWorkoutPlanDeletions } from '../utils/workoutPlanSync';
 
 /**
  * ZENOX Account-Scoped Storage Manager
@@ -58,7 +61,7 @@ export const accountStorage = {
     if (typeof localStorage === 'undefined') return null;
     const uid = explicitUid || getActiveUserUid();
     const scopedKey = getAccountStorageKey(key, uid);
-    const val = localStorage.getItem(scopedKey);
+    const val = isFitnessDeviceKey(scopedKey) ? readFitnessDeviceValue(scopedKey) : localStorage.getItem(scopedKey);
     if (val !== null) return val;
 
     // Only allow unscoped root fallback for unauthenticated guest sessions so a
@@ -74,6 +77,7 @@ export const accountStorage = {
   setItem(key: string, value: string, explicitUid?: string): void {
     if (typeof localStorage === 'undefined') return;
     const scopedKey = getAccountStorageKey(key, explicitUid);
+    if (isFitnessDeviceKey(scopedKey)) { writeFitnessDeviceValue(scopedKey, value); return; }
     try {
       localStorage.setItem(scopedKey, value);
     } catch (e) {
@@ -83,6 +87,7 @@ export const accountStorage = {
   removeItem(key: string, explicitUid?: string): void {
     if (typeof localStorage === 'undefined') return;
     const scopedKey = getAccountStorageKey(key, explicitUid);
+    if (isFitnessDeviceKey(scopedKey)) { writeFitnessDeviceValue(scopedKey, null); return; }
     localStorage.removeItem(scopedKey);
   },
   getScopedKey(key: string, explicitUid?: string): string {
@@ -140,7 +145,8 @@ function readBucketRaw(sourceUid: string, baseKey: string): string | null {
     return localStorage.getItem(baseKey);
   }
   const safeUid = String(sourceUid).replace(/[^a-zA-Z0-9_-]/g, '_');
-  return localStorage.getItem(`zenox_acc_${safeUid}__${baseKey}`);
+  const key = `zenox_acc_${safeUid}__${baseKey}`;
+  return isFitnessDeviceKey(key) ? readFitnessDeviceValue(key) : localStorage.getItem(key);
 }
 
 function parseJsonSafe<T>(raw: string | null): T | null {
@@ -172,8 +178,8 @@ export function scanRecoverableAccountBuckets(excludeUid?: string): RecoverableA
   if (typeof localStorage === 'undefined') return [];
 
   const discoveredUids = new Set<string>(['__ROOT__', 'zenox_guest']);
-  for (let i = 0; i < localStorage.length; i++) {
-    const k = localStorage.key(i);
+  const localKeys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index));
+  for (const k of [...localKeys, ...fitnessDeviceKeys()]) {
     if (!k) continue;
     const match = k.match(/^zenox_acc_(.+?)__(.+)$/);
     if (match && match[1]) {
@@ -363,17 +369,30 @@ export function mergeBucketNonDestructively(
   }
 
   const deletions = mergeTaskGoalDeletions(
-    parseJsonSafe<TaskGoalDeletions>(accountStorage.getItem(TASK_GOAL_DELETIONS_KEY, targetUid)),
-    parseJsonSafe<TaskGoalDeletions>(readBucketRaw(sourceUid, TASK_GOAL_DELETIONS_KEY)),
+    parseJsonSafe<Record<string, number>>(readBucketRaw(sourceUid, TASK_GOAL_DELETIONS_KEY)),
+    parseJsonSafe<Record<string, number>>(accountStorage.getItem(TASK_GOAL_DELETIONS_KEY, targetUid)),
   );
-  accountStorage.setItem(TASK_GOAL_DELETIONS_KEY, JSON.stringify(deletions), targetUid);
-  const tasks = parseJsonSafe<TaskItem[]>(accountStorage.getItem('gcal_prod_tasks', targetUid));
-  const goals = parseJsonSafe<GoalItem[]>(accountStorage.getItem('gcal_prod_goals', targetUid));
-  if (Array.isArray(tasks)) {
-    accountStorage.setItem('gcal_prod_tasks', JSON.stringify(filterDeletedTasks(tasks, deletions)), targetUid);
+  if (Object.keys(deletions).length > 0) {
+    accountStorage.setItem(TASK_GOAL_DELETIONS_KEY, JSON.stringify(deletions), targetUid);
   }
-  if (Array.isArray(goals)) {
-    accountStorage.setItem('gcal_prod_goals', JSON.stringify(filterDeletedGoals(goals, deletions)), targetUid);
+  const taskKey = 'gcal_prod_tasks';
+  const goalKey = 'gcal_prod_goals';
+  const tasks = parseJsonSafe<TaskItem[]>(accountStorage.getItem(taskKey, targetUid));
+  const goals = parseJsonSafe<GoalItem[]>(accountStorage.getItem(goalKey, targetUid));
+  if (Array.isArray(tasks)) accountStorage.setItem(taskKey, JSON.stringify(filterTasks(tasks, deletions)), targetUid);
+  if (Array.isArray(goals)) accountStorage.setItem(goalKey, JSON.stringify(filterGoals(goals, deletions)), targetUid);
+
+  const historyDeletions = mergeWorkoutPlanDeletions(
+    parseJsonSafe<Record<string, number>>(readBucketRaw(sourceUid, FITNESS_HISTORY_DELETIONS_KEY)),
+    parseJsonSafe<Record<string, number>>(accountStorage.getItem(FITNESS_HISTORY_DELETIONS_KEY, targetUid)),
+  );
+  if (Object.keys(historyDeletions).length > 0) {
+    accountStorage.setItem(FITNESS_HISTORY_DELETIONS_KEY, JSON.stringify(historyDeletions), targetUid);
+    for (const [key, collection] of [['gcal_ctg_workout_sessions', 'workout'], ['gcal_ctg_meals', 'meal'], ['gcal_ctg_body_points', 'body']] as const) {
+      const records = parseJsonSafe<Array<WorkoutSession | MealLog | BodyPoint>>(accountStorage.getItem(key, targetUid));
+      if (Array.isArray(records)) accountStorage.setItem(key,
+        JSON.stringify(mergeFitnessHistory(records, [], historyDeletions, collection)), targetUid);
+    }
   }
 
   for (const key of PRODUCTIVITY_OBJECT_KEYS) {

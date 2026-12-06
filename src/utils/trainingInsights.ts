@@ -1,14 +1,54 @@
 import type { SetLog, WorkoutSession } from '../types/productivity';
 import { addDays, calculate1RM } from './fitnessMetrics';
 import { isLegacyQuickWorkoutLog, isValidWorkoutSet } from './workoutTracking';
+import { csvCell } from './workoutScheduleImport';
 
 export type TrainingPeriod = 4 | 8 | 12;
 export type TrainingMetric = 'estimate' | 'load' | 'volume' | 'reps';
 
-export function exerciseHistorySets(session: WorkoutSession, exerciseId: string): SetLog[] {
+export function recordedHistorySets(session: WorkoutSession, exerciseId?: string): SetLog[] {
   if (isLegacyQuickWorkoutLog(session)) return [];
-  return session.sets.filter((set) => set.exerciseId === exerciseId && isValidWorkoutSet(set))
+  return session.sets.filter((set) => (!exerciseId || set.exerciseId === exerciseId) && isValidWorkoutSet(set));
+}
+
+export function exerciseHistorySets(session: WorkoutSession, exerciseId: string): SetLog[] {
+  return recordedHistorySets(session, exerciseId)
     .sort((a, b) => a.setIndex - b.setIndex);
+}
+
+export function summarizeTrainingHistory(sessions: WorkoutSession[], exerciseId?: string) {
+  let sets = 0;
+  let volume = 0;
+  for (const session of sessions) {
+    for (const set of recordedHistorySets(session, exerciseId)) {
+      if (set.setType === 'warmup') continue;
+      sets++;
+      volume += set.weightKg * set.reps;
+    }
+  }
+  return { sets, volume };
+}
+
+export function buildTrainingHistoryCsv(
+  sessions: WorkoutSession[], exerciseId: string | undefined, exerciseName: (id: string) => string,
+): string {
+  const rows: unknown[][] = [['Date', 'Workout', 'Exercise', 'Set', 'Kg', 'Reps', 'RIR', 'RPE', 'Set type', 'Note', 'Session ID', 'Roadmap ID', 'Phase ID', 'Roadmap revision']];
+  for (const session of sessions) {
+    const identity = [session.id, session.roadmapRef?.roadmapId, session.roadmapRef?.phaseId, session.roadmapRef?.revision];
+    const sets = recordedHistorySets(session, exerciseId);
+    if (!exerciseId && !sets.length) {
+      rows.push([session.date, session.title, '', '', '', '', '', '', '', session.note, ...identity]);
+    }
+    const counts = new Map<string, number>();
+    for (const set of sets) {
+      const count = (counts.get(set.exerciseId) ?? 0) + 1;
+      counts.set(set.exerciseId, count);
+      const setNumber = Number.isInteger(set.setIndex) && set.setIndex >= 0 ? set.setIndex + 1 : count;
+      rows.push([session.date, session.title, exerciseName(set.exerciseId), setNumber,
+        set.weightKg, set.reps, set.rir, set.rpe, set.setType, session.note, ...identity]);
+    }
+  }
+  return '\uFEFF' + rows.map((row) => row.map(csvCell).join(',')).join('\r\n');
 }
 
 export function filterTrainingHistory(

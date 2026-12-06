@@ -86,6 +86,19 @@ export function moveTaskTimeRange(startTime: string, endTime: string, deltaY: nu
   };
 }
 
+export function moveWorkoutTimeRange(startTime: string, endTime: string, deltaY: number) {
+  const originalStart = timeStringToMinutes(startTime);
+  const durationMinutes = timeStringToMinutes(endTime) - originalStart;
+  const deltaMinutes = snapDeltaMinutes((deltaY / HOUR_HEIGHT) * 60);
+  const start = Math.max(0, Math.min(1440 - durationMinutes, originalStart + deltaMinutes));
+  const end = start + durationMinutes;
+  return {
+    startTime: minutesToTimeString(start),
+    endTime: end === 1440 ? '24:00' : minutesToTimeString(end),
+    durationMinutes,
+  };
+}
+
 /**
  * Computes resized end time when dragging the bottom edge handle.
  */

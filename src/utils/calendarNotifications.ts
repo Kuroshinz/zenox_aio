@@ -108,7 +108,8 @@ export interface CalendarChange {
 }
 
 function occupiedTime(event: CalendarEvent, date: string) {
-  if (event.allDay || !timePattern.test(event.startTime) || !timePattern.test(event.endTime)) return undefined;
+  if (event.allDay || !timePattern.test(event.startTime) ||
+      (event.endTime !== '24:00' && !timePattern.test(event.endTime))) return undefined;
   if (event.recurrence && event.recurrence !== 'none') {
     if (doesEventOccurOnDate(event, date)) {
       return [event.startTime, event.endTime < event.startTime ? '24:00' : event.endTime];

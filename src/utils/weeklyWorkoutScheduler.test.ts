@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { CalendarEvent } from '../types/calendar';
 import type { PlannedSession } from '../types/productivity';
-import { getWorkoutSlotAlternatives, suggestWorkoutWeek, validateWorkoutWeek, type WorkoutSchedulingInput } from './weeklyWorkoutScheduler';
+import { getWorkoutSlotAlternatives, suggestWorkoutWeek, validateWorkoutWeek, workoutCalendarPlacement, type WorkoutSchedulingInput } from './weeklyWorkoutScheduler';
+import { applyWorkoutWeekPlacements } from './workoutTracking';
+import { buildWorkoutEvents } from './fitnessMetrics';
 
 const week = '2026-11-30';
 const monday = week;
@@ -51,6 +53,25 @@ test('handles midnight occupancy, all-day entries, and exact boundaries', () => 
   });
   assert.deepEqual(suggestWorkoutWeek(request)[0].slot, slot(tuesday, '01:00'));
   assert.equal(suggestWorkoutWeek({ ...request, endTime: '02:14' })[0].reason, 'no-time');
+});
+
+test('a confirmed workout calendar drag persists one slot ending at midnight on the original day', () => {
+  const planId = 'plan-with-dashes';
+  const original = { ...plan(planId, 0), weekSlots: { [week]: slot(monday, '21:00', 60) } };
+  const moved = workoutCalendarPlacement(event(monday, '23:00', '24:00', { id: `plan-ev-${planId}-${week}-confirmed` }));
+  assert.ok(moved);
+  assert.deepEqual(moved, { weekStart: week, placement: { planId, slot: slot(monday, '23:00', 60) } });
+  const request = input([original], { allowedDates: [monday], startTime: '00:00', endTime: '24:00',
+    selections: [{ planId, durationMinutes: 60, keepDate: false }] });
+  assert.deepEqual(validateWorkoutWeek(request, request, [moved.placement]), { ok: true });
+  const rescheduled = applyWorkoutWeekPlacements([original], week, [moved.placement], 2);
+  assert.equal(rescheduled[0].weekSlots?.[week].durationMinutes, 60);
+  const [scheduled] = buildWorkoutEvents([], rescheduled, week);
+  assert.equal(scheduled.startDate, monday);
+  assert.equal(scheduled.endDate, monday);
+  assert.equal(scheduled.startTime, '23:00');
+  assert.equal(scheduled.endTime, '24:00');
+  assert.equal(validateWorkoutWeek({ ...request, busyEvents: [event(monday, '23:30', '24:00')] }, request, [moved.placement]).ok, false);
 });
 
 test('keeps past, completed and active sessions out of the proposal; respects fixed dates and away days', () => {

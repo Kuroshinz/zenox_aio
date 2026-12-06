@@ -8,7 +8,9 @@ import {
   HOUR_HEIGHT,
   LAST_MINUTE_OF_DAY,
   moveTaskTimeRange,
+  moveWorkoutTimeRange,
 } from '../utils/dndUtils';
+import { isConfirmedWorkoutCalendarEvent } from '../utils/calendarUtils';
 import { playNotificationSound } from '../utils/sound';
 
 export interface UndoItem {
@@ -17,7 +19,7 @@ export interface UndoItem {
 }
 
 export function useCalendarDnD(
-  onUpdateEvent: (event: CalendarEvent) => void,
+  onUpdateEvent: (event: CalendarEvent) => boolean | void,
   lang: 'vi' | 'en' = 'vi'
 ) {
   const [dndState, setRenderedDnDState] = useState<DnDState>({
@@ -95,10 +97,12 @@ export function useCalendarDnD(
 
       const deltaY = clientY - state.dragStartY;
       const isProductivityTask = state.initialEvent.id.startsWith('task-');
+      const isWorkout = isConfirmedWorkoutCalendarEvent(state.initialEvent);
 
       if (state.isDragging) {
-        if (isProductivityTask) {
-          const range = moveTaskTimeRange(state.originalStartTime, state.originalEndTime, deltaY);
+        if (isProductivityTask || isWorkout) {
+          const move = isWorkout ? moveWorkoutTimeRange : moveTaskTimeRange;
+          const range = move(state.originalStartTime, state.originalEndTime, deltaY);
           setDndState({
             ...state,
             currentPreview: { date: targetDate || state.originalDate, ...range },
@@ -136,7 +140,8 @@ export function useCalendarDnD(
           currentPreview: {
             date: state.originalDate,
             startTime: state.originalStartTime,
-            endTime: resized.endTime,
+            endTime: isWorkout && timeStringToMinutes(state.originalStartTime) + resized.durationMinutes === 1440
+              ? '24:00' : resized.endTime,
             durationMinutes: resized.durationMinutes,
           },
         });
@@ -187,12 +192,15 @@ export function useCalendarDnD(
       updatedAt: Date.now(),
     };
 
+    if (onUpdateEvent(updatedEvent) === false) {
+      cancelDnD();
+      return null;
+    }
+
     // Save to undo stack
     setUndoStack((prev) => [...prev, { previousEvent: initialEvent, updatedEvent }]);
     setRedoStack([]); // Clear redo stack on new action
 
-    // Apply update
-    onUpdateEvent(updatedEvent);
     playNotificationSound();
 
     cancelDnD();
@@ -202,10 +210,10 @@ export function useCalendarDnD(
   const undo = useCallback((): boolean => {
     if (undoStack.length === 0) return false;
     const lastAction = undoStack[undoStack.length - 1];
+    if (onUpdateEvent(lastAction.previousEvent) === false) return false;
     setUndoStack((prev) => prev.slice(0, -1));
     setRedoStack((prev) => [...prev, lastAction]);
 
-    onUpdateEvent(lastAction.previousEvent);
     playNotificationSound();
     return true;
   }, [undoStack, onUpdateEvent]);
@@ -213,10 +221,10 @@ export function useCalendarDnD(
   const redo = useCallback((): boolean => {
     if (redoStack.length === 0) return false;
     const nextAction = redoStack[redoStack.length - 1];
+    if (onUpdateEvent(nextAction.updatedEvent) === false) return false;
     setRedoStack((prev) => prev.slice(0, -1));
     setUndoStack((prev) => [...prev, nextAction]);
 
-    onUpdateEvent(nextAction.updatedEvent);
     playNotificationSound();
     return true;
   }, [redoStack, onUpdateEvent]);

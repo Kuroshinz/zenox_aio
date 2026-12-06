@@ -1,4 +1,7 @@
 import React, { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { TaskDateField } from './TaskDateField';
+import { parseTaskDate, parseTaskSchedule } from '../../utils/taskScheduleInput';
 import {
   Plus,
   Target,
@@ -33,18 +36,15 @@ import {
   TaskStatus,
 } from '../../types/productivity';
 import { CalendarCategory } from '../../types/calendar';
-import { ProductivityDateField, ProductivityDialog, ProductivityTimeField } from './ProductivityForm';
 import { ProgressBar } from '../charts/SimpleCharts';
 import {
   computeTaskCompletionRatio,
   habitCurrentStreak,
   isHabitDoneOn,
   isTaskOverdue,
-  parseProductivityDate,
-  validateTaskSchedule,
   sortTasks,
 } from '../../utils/productivityUtils';
-import { formatDateString, parseDateString } from '../../utils/calendarUtils';
+import { formatDateString } from '../../utils/calendarUtils';
 import { notifySuccess, notifyInfo, notifyWarning, notifyError } from '../../utils/notify';
 
 interface TasksGoalsViewProps {
@@ -117,9 +117,6 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
   const [habitColor, setHabitColor] = useState('#039BE5');
 
   const today = formatDateString(new Date());
-  const nextDay = parseDateString(today);
-  nextDay.setDate(nextDay.getDate() + 1);
-  const tomorrow = formatDateString(nextDay);
 
   // --- View Mode & Quick Input
   const [viewMode, setViewMode] = useState<'list' | 'matrix'>('list');
@@ -134,7 +131,11 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
       quickDueOption === 'today'
         ? today
         : quickDueOption === 'tomorrow'
-          ? tomorrow
+          ? (() => {
+              const d = new Date();
+              d.setDate(d.getDate() + 1);
+              return formatDateString(d);
+            })()
           : undefined;
 
     const trimmed = quickTitle.trim();
@@ -254,16 +255,35 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
   const [formStartTime, setFormStartTime] = useState('');
   const [formEndTime, setFormEndTime] = useState('');
   const [formNotes, setFormNotes] = useState('');
-  const [scheduleError, setScheduleError] = useState('');
-  const [goalDateError, setGoalDateError] = useState('');
-  const dateError = lang === 'vi' ? 'Nhập ngày hợp lệ theo DD/MM/YYYY hoặc YYYY-MM-DD.' : 'Enter a valid date in YYYY-MM-DD or DD/MM/YYYY.';
+  const [scheduleError, setScheduleError] = useState<ReturnType<typeof parseTaskSchedule>['error']>();
 
   // --- New goal form state
-  const [editingGoal, setEditingGoal] = useState<GoalItem | null>(null);
   const [goalTitle, setGoalTitle] = useState('');
-  const [goalDescription, setGoalDescription] = useState('');
   const [goalCategory, setGoalCategory] = useState(categories[0]?.id || 'study');
   const [goalTargetDate, setGoalTargetDate] = useState('');
+  const [goalDescription, setGoalDescription] = useState('');
+  const [editingGoal, setEditingGoal] = useState<GoalItem | null>(null);
+  const [goalDateError, setGoalDateError] = useState(false);
+  const vi = lang === 'vi';
+
+  const openGoalForm = (goal?: GoalItem) => {
+    setEditingGoal(goal ?? null);
+    setGoalTitle(goal?.title ?? '');
+    setGoalDescription(goal?.description ?? '');
+    setGoalCategory(goal?.categoryId ?? categories[0]?.id ?? 'study');
+    setGoalTargetDate(goal?.targetDate ?? '');
+    setGoalDateError(false);
+    setShowGoalForm(true);
+  };
+
+  const scheduleMessages = {
+    date: vi ? 'Ngày không hợp lệ. Dùng DD/MM/YYYY hoặc YYYY-MM-DD.' : 'Enter a valid date as YYYY-MM-DD or DD/MM/YYYY.',
+    start: vi ? 'Giờ bắt đầu phải hợp lệ và trước 23:59.' : 'Enter a valid start time before 23:59.',
+    end: vi ? 'Giờ kết thúc không hợp lệ. Dùng giờ 24h, ví dụ 18:30.' : 'Enter a valid end time in 24-hour format, such as 18:30.',
+    missingDate: vi ? 'Chọn ngày để xếp công việc lên Lịch.' : 'Choose a date to schedule this task.',
+    missingStart: vi ? 'Điền giờ bắt đầu trước khi đặt giờ kết thúc.' : 'Enter a start time before setting an end time.',
+    order: vi ? 'Giờ kết thúc phải sau giờ bắt đầu trong cùng ngày.' : 'The end time must be later on the same day.',
+  };
 
   const resetTaskForm = () => {
     setFormTitle('');
@@ -274,34 +294,23 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
     setFormStartTime('');
     setFormEndTime('');
     setFormNotes('');
-    setScheduleError('');
     setEditingTask(null);
+    setScheduleError(undefined);
   };
 
   const handleSubmitTask = (e: React.FormEvent) => {
     e.preventDefault();
     if (!formTitle.trim()) return;
-
-    const schedule = validateTaskSchedule(formDueDate, formStartTime, formEndTime);
-    if (schedule.error) {
-      const messages = {
-        date: dateError,
-        time: lang === 'vi' ? 'Nhập giờ theo HH:mm hoặc HHmm, ví dụ 18:30.' : 'Use 24-hour time in HH:mm or HHmm, for example 18:30.',
-        missingStart: lang === 'vi' ? 'Hãy điền giờ bắt đầu trước.' : 'Enter a start time first.',
-        missingDate: lang === 'vi' ? 'Hãy chọn ngày cho công việc có giờ.' : 'Choose a date for the timed task.',
-        timeOrder: lang === 'vi' ? 'Giờ bắt đầu phải trước 23:59 và giờ kết thúc phải sau giờ bắt đầu.' : 'Start before 23:59 and end after the start time.',
-      };
-      setScheduleError(messages[schedule.error]);
-      return;
-    }
+    const timing = parseTaskSchedule(formDueDate, formStartTime, formEndTime);
+    if (timing.error) { setScheduleError(timing.error); return; }
 
     const payload = {
-      ...schedule,
       title: formTitle.trim(),
       notes: formNotes.trim() || undefined,
       priority: formPriority,
       categoryId: formCategory,
       goalId: formGoal || undefined,
+      ...timing.schedule,
     };
 
     if (editingTask) {
@@ -322,44 +331,29 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
     setShowTaskForm(false);
   };
 
-  const openGoalForm = (goal?: GoalItem) => {
-    setEditingGoal(goal ?? null);
-    setGoalTitle(goal?.title ?? '');
-    setGoalDescription(goal?.description ?? '');
-    setGoalCategory(goal?.categoryId ?? categories[0]?.id ?? 'study');
-    setGoalTargetDate(goal?.targetDate ?? '');
-    setGoalDateError('');
-    setShowGoalForm(true);
-  };
-
   const handleSubmitGoal = (e: React.FormEvent) => {
     e.preventDefault();
-    const title = goalTitle.trim();
-    if (!title) return;
-    const targetDate = parseProductivityDate(goalTargetDate);
-    if (goalTargetDate.trim() && !targetDate) {
-      setGoalDateError(dateError);
-      return;
-    }
-
+    if (!goalTitle.trim()) return;
+    const targetDate = parseTaskDate(goalTargetDate);
+    if (goalTargetDate.trim() && !targetDate) { setGoalDateError(true); return; }
     const cat = categories.find((c) => c.id === goalCategory);
+    const title = goalTitle.trim();
     const payload = {
       title,
       description: goalDescription.trim() || undefined,
       categoryId: goalCategory,
-      color: editingGoal?.categoryId === goalCategory ? editingGoal.color : cat?.color ?? '#3F51B5',
+      color: editingGoal?.categoryId === goalCategory ? editingGoal.color : cat?.color || '#3F51B5',
       targetDate,
     };
     if (editingGoal) onUpdateGoal(editingGoal.id, payload);
     else onAddGoal(payload);
     setShowGoalForm(false);
-    notifySuccess(
-      editingGoal
-        ? (lang === 'vi' ? 'Đã cập nhật mục tiêu' : 'Goal updated')
-        : (lang === 'vi' ? 'Đã tạo mục tiêu' : 'Goal created'),
-      title,
-      { category: 'task', targetView: 'tasks' },
-    );
+    notifySuccess(editingGoal
+      ? (vi ? 'Đã cập nhật mục tiêu!' : 'Goal updated!')
+      : (vi ? 'Đã tạo mục tiêu mới!' : 'Goal created!'), title, {
+      category: 'task',
+      targetView: 'tasks',
+    });
   };
 
   const handleSubmitHabit = (e: React.FormEvent) => {
@@ -1010,8 +1004,8 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                           <div className="flex items-center gap-1 shrink-0">
                             <button
                               onClick={() => {
-                                setScheduleError('');
                                 setEditingTask(task);
+                                setScheduleError(undefined);
                                 setFormTitle(task.title);
                                 setFormPriority(task.priority);
                                 setFormCategory(task.categoryId);
@@ -1059,8 +1053,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                             >
                               <CalIcon className="w-2.5 h-2.5" />
                               {task.dueDate}
-                              {task.startTime && ` · ${task.startTime}`}
-                              {task.startTime && task.endTime && `–${task.endTime}`}
+                              {task.startTime && ` · ${task.startTime}${task.endTime ? '–' + task.endTime : ''}`}
                             </span>
                           )}
                           {goal && (
@@ -1128,7 +1121,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                             <button
                               type="button"
                               onClick={() => {
-                                const baseDate = task.dueDate && task.dueDate >= today ? parseDateString(task.dueDate) : new Date();
+                                const baseDate = task.dueDate && task.dueDate >= today ? new Date(task.dueDate) : new Date();
                                 baseDate.setDate(baseDate.getDate() + 1);
                                 const nextDate = formatDateString(baseDate);
                                 onUpdateTask(task.id, { dueDate: nextDate });
@@ -1283,34 +1276,18 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                       )}
                     </div>
                     <div className="flex shrink-0 gap-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          resetTaskForm();
-                          setFormGoal(goal.id);
-                          setFormCategory(goal.categoryId);
-                          setShowTaskForm(true);
-                        }}
-                        className="p-1 text-gray-500 hover:text-rose-500 rounded cursor-pointer"
-                        title={lang === 'vi' ? 'Thêm công việc vào mục tiêu' : 'Add task to goal'}
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openGoalForm(goal)}
-                        className="p-1 text-gray-500 hover:text-rose-500 rounded cursor-pointer"
-                        title={lang === 'vi' ? 'Sửa mục tiêu' : 'Edit goal'}
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
+                      <button type="button" onClick={() => openGoalForm(goal)}
+                        className="grid size-8 place-items-center rounded text-gray-500 hover:bg-slate-100 hover:text-indigo-600 dark:hover:bg-white/10"
+                        aria-label={vi ? `Sửa mục tiêu ${goal.title}` : `Edit goal ${goal.title}`}>
+                        <Pencil size={15} aria-hidden />
                       </button>
                       <button
                         type="button"
                         onClick={() => handleDeleteGoalWithNotify(goal)}
-                        className="p-1 text-gray-500 hover:text-rose-500 rounded cursor-pointer"
-                        title={lang === 'vi' ? 'Xóa mục tiêu' : 'Delete goal'}
+                        className="grid size-8 place-items-center rounded text-gray-500 hover:text-rose-500"
+                        aria-label={vi ? `Xóa mục tiêu ${goal.title}` : `Delete goal ${goal.title}`}
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden />
                       </button>
                     </div>
                   </div>
@@ -1478,14 +1455,18 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
       </div>
 
       {/* Task form modal */}
-      {showTaskForm && (
-        <ProductivityDialog titleId="task-form-title" onClose={() => setShowTaskForm(false)}>
+      {showTaskForm && createPortal(
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
           <form
+            role="dialog" aria-modal="true" aria-labelledby="task-form-heading"
             onSubmit={handleSubmitTask}
-            className="flex max-h-[92dvh] flex-col"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') { event.stopPropagation(); setShowTaskForm(false); resetTaskForm(); }
+            }}
+            className="bg-white dark:bg-zinc-900 w-full max-w-lg rounded-2xl shadow-2xl border border-slate-200 dark:border-white/[0.08] overflow-hidden max-h-[92dvh] flex flex-col"
           >
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-gray-100 dark:border-white/[0.08]">
-              <h3 id="task-form-title" className="text-sm font-bold text-gray-900 dark:text-gray-100">
+              <h3 id="task-form-heading" className="text-sm font-bold text-gray-900 dark:text-gray-100">
                 {editingTask
                   ? lang === 'vi'
                     ? 'Sửa công việc'
@@ -1508,30 +1489,29 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
 
             <div className="p-5 space-y-3 overflow-y-auto">
               <div>
-                <label htmlFor="task-title" className="block text-[11px] font-semibold text-gray-600 dark:text-gray-300 mb-1">
+                <label htmlFor="task-form-title" className="block text-[11px] font-semibold text-gray-600 dark:text-gray-300 mb-1">
                   {lang === 'vi' ? 'Tiêu đề' : 'Title'}
                 </label>
                 <input
-                  id="task-title"
                   type="text"
+                  id="task-form-title"
                   value={formTitle}
                   onChange={(e) => setFormTitle(e.target.value)}
                   autoFocus
                   required
-                  className="w-full text-base sm:text-sm px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-black/60 text-gray-900 dark:text-gray-100"
+                  className="w-full text-xs px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-black/60 text-gray-900 dark:text-gray-100"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="task-priority" className="block text-[11px] font-semibold text-gray-600 dark:text-gray-300 mb-1">
+                  <label className="block text-[11px] font-semibold text-gray-600 dark:text-gray-300 mb-1">
                     {lang === 'vi' ? 'Ưu tiên' : 'Priority'}
                   </label>
                   <select
-                    id="task-priority"
                     value={formPriority}
                     onChange={(e) => setFormPriority(e.target.value as TaskPriority)}
-                    className="w-full text-base sm:text-sm px-2.5 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-black/60 text-gray-900 dark:text-gray-100"
+                    className="w-full text-xs px-2.5 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-black/60 text-gray-900 dark:text-gray-100"
                   >
                     <option value="high">{lang === 'vi' ? 'Cao' : 'High'}</option>
                     <option value="medium">{lang === 'vi' ? 'Trung bình' : 'Medium'}</option>
@@ -1539,14 +1519,13 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="task-category" className="block text-[11px] font-semibold text-gray-600 dark:text-gray-300 mb-1">
+                  <label className="block text-[11px] font-semibold text-gray-600 dark:text-gray-300 mb-1">
                     {lang === 'vi' ? 'Danh mục' : 'Category'}
                   </label>
                   <select
-                    id="task-category"
                     value={formCategory}
                     onChange={(e) => setFormCategory(e.target.value)}
-                    className="w-full text-base sm:text-sm px-2.5 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-black/60 text-gray-900 dark:text-gray-100"
+                    className="w-full text-xs px-2.5 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-black/60 text-gray-900 dark:text-gray-100"
                   >
                     {categories.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -1558,14 +1537,13 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
               </div>
 
               <div>
-                <label htmlFor="task-goal" className="block text-[11px] font-semibold text-gray-600 dark:text-gray-300 mb-1">
+                <label className="block text-[11px] font-semibold text-gray-600 dark:text-gray-300 mb-1">
                   {lang === 'vi' ? 'Thuộc mục tiêu' : 'Linked goal'}
                 </label>
                 <select
-                  id="task-goal"
                   value={formGoal}
                   onChange={(e) => setFormGoal(e.target.value)}
-                  className="w-full text-base sm:text-sm px-2.5 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-black/60 text-gray-900 dark:text-gray-100"
+                  className="w-full text-xs px-2.5 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-black/60 text-gray-900 dark:text-gray-100"
                 >
                   <option value="">{lang === 'vi' ? '— Không gắn —' : '— None —'}</option>
                   {goals.map((g) => (
@@ -1576,76 +1554,65 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                 </select>
               </div>
 
-              <ProductivityDateField
-                id="task-deadline"
-                label={lang === 'vi' ? 'Hạn chót' : 'Deadline'}
-                value={formDueDate}
-                onChange={(value) => {
-                  setFormDueDate(value);
-                  setScheduleError('');
-                }}
-                lang={lang}
-              />
-              <div className="grid grid-cols-2 gap-3">
-                <ProductivityTimeField
-                  id="task-start"
-                  label={lang === 'vi' ? 'Bắt đầu' : 'Start'}
-                  value={formStartTime}
-                  onChange={(value) => {
-                    setFormStartTime(value);
-                    setScheduleError('');
-                  }}
-                />
-                <ProductivityTimeField
-                  id="task-end"
-                  label={lang === 'vi' ? 'Kết thúc' : 'End'}
-                  value={formEndTime}
-                  onChange={(value) => {
-                    setFormEndTime(value);
-                    setScheduleError('');
-                  }}
-                />
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {[
-                  { date: today, label: lang === 'vi' ? 'Hôm nay' : 'Today' },
-                  { date: tomorrow, label: lang === 'vi' ? 'Ngày mai' : 'Tomorrow' },
-                  { date: '', label: lang === 'vi' ? 'Bỏ lịch' : 'Clear schedule' },
-                ].map(({ date, label }) => (
-                  <button
-                    key={label}
-                    type="button"
-                    className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium hover:bg-slate-100 dark:border-white/10 dark:hover:bg-white/10"
+              <fieldset className="space-y-3 rounded-xl border border-slate-200 p-3 dark:border-white/10">
+                <legend className="px-1 text-xs font-semibold">{vi ? 'Thời gian' : 'Schedule'}</legend>
+                <TaskDateField label={vi ? 'Hạn chót' : 'Deadline'} lang={lang} value={formDueDate}
+                  invalid={scheduleError === 'date' || scheduleError === 'missingDate'}
+                  onChange={(value) => { setFormDueDate(value); setScheduleError(undefined); }} />
+                <div className="flex flex-wrap gap-2 text-xs">
+                  <button type="button" className="rounded-md bg-slate-100 px-2.5 py-1.5 dark:bg-white/10"
+                    onClick={() => { setFormDueDate(today); setScheduleError(undefined); }}>{vi ? 'Hôm nay' : 'Today'}</button>
+                  <button type="button" className="rounded-md bg-slate-100 px-2.5 py-1.5 dark:bg-white/10"
                     onClick={() => {
-                      setFormDueDate(date);
-                      setScheduleError('');
-                      if (!date) {
-                        setFormStartTime('');
-                        setFormEndTime('');
-                      }
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <p className="text-xs text-gray-500 dark:text-gray-400">
-                {lang === 'vi'
-                  ? 'Công việc xuất hiện trên Lịch khi có hạn chót và giờ bắt đầu.'
-                  : 'Tasks with both a deadline and a start time appear on the Calendar.'}
-              </p>
-              {scheduleError && <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">{scheduleError}</p>}
+                      const tomorrow = new Date();
+                      tomorrow.setDate(tomorrow.getDate() + 1);
+                      setFormDueDate(formatDateString(tomorrow));
+                      setScheduleError(undefined);
+                    }}>{vi ? 'Ngày mai' : 'Tomorrow'}</button>
+                  <button type="button" className="rounded-md bg-slate-100 px-2.5 py-1.5 dark:bg-white/10"
+                    onClick={() => {
+                      setFormDueDate('');
+                      setFormStartTime('');
+                      setFormEndTime('');
+                      setScheduleError(undefined);
+                    }}>{vi ? 'Bỏ hạn và giờ' : 'Clear deadline and times'}</button>
+                  {(formStartTime || formEndTime) && <button type="button" className="rounded-md bg-slate-100 px-2.5 py-1.5 dark:bg-white/10"
+                    onClick={() => { setFormStartTime(''); setFormEndTime(''); setScheduleError(undefined); }}>
+                    {vi ? 'Bỏ giờ' : 'Clear times'}
+                  </button>}
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="min-w-0 text-xs font-semibold">
+                    {vi ? 'Bắt đầu' : 'Start'}
+                    <input type="text" inputMode="numeric" placeholder="09:00" autoComplete="off" value={formStartTime}
+                      aria-invalid={scheduleError === 'start' || scheduleError === 'missingStart' || undefined}
+                      onChange={(event) => { setFormStartTime(event.target.value); setScheduleError(undefined); }}
+                      className="mt-1 min-h-11 w-full rounded-lg border border-gray-300 bg-white px-3 font-mono text-sm dark:border-gray-600 dark:bg-black/30" />
+                  </label>
+                  <label className="min-w-0 text-xs font-semibold">
+                    {vi ? 'Kết thúc' : 'End'}
+                    <input type="text" inputMode="numeric" placeholder="10:00" autoComplete="off" value={formEndTime}
+                      aria-invalid={scheduleError === 'end' || scheduleError === 'order' || undefined}
+                      onChange={(event) => { setFormEndTime(event.target.value); setScheduleError(undefined); }}
+                      className="mt-1 min-h-11 w-full rounded-lg border border-gray-300 bg-white px-3 font-mono text-sm dark:border-gray-600 dark:bg-black/30" />
+                  </label>
+                </div>
+                <p className="text-xs text-gray-600 dark:text-gray-400">
+                  {vi ? 'Dùng giờ 24h. Bạn có thể gõ 0930 cho 09:30. Có ngày và giờ bắt đầu thì công việc sẽ hiện trên Lịch.'
+                    : 'Use 24-hour time. You can type 0930 for 09:30. A date and start time put the task on the Calendar.'}
+                </p>
+                {scheduleError && <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">{scheduleMessages[scheduleError]}</p>}
+              </fieldset>
 
               <div>
-                <label htmlFor="task-notes" className="block text-[11px] font-semibold text-gray-600 dark:text-gray-300 mb-1">
+                <label className="block text-[11px] font-semibold text-gray-600 dark:text-gray-300 mb-1">
                   {lang === 'vi' ? 'Ghi chú' : 'Notes'}
                 </label>
                 <textarea
-                  id="task-notes"
                   value={formNotes}
                   onChange={(e) => setFormNotes(e.target.value)}
                   rows={2}
-                  className="w-full text-base sm:text-sm px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-black/60 text-gray-900 dark:text-gray-100 resize-none"
+                  className="w-full text-xs px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-black/60 text-gray-900 dark:text-gray-100 resize-none"
                 />
               </div>
             </div>
@@ -1669,16 +1636,24 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
               </button>
             </div>
           </form>
-        </ProductivityDialog>
+        </div>,
+        document.body
       )}
 
       {/* Goal form modal */}
-      {showGoalForm && (
-        <ProductivityDialog titleId="goal-form-title" onClose={() => setShowGoalForm(false)}>
-          <form onSubmit={handleSubmitGoal}>
+      {showGoalForm && createPortal(
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+          <form
+            role="dialog" aria-modal="true" aria-labelledby="goal-form-heading"
+            onSubmit={handleSubmitGoal}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') { event.stopPropagation(); setShowGoalForm(false); }
+            }}
+            className="bg-white dark:bg-zinc-900 w-full max-w-md rounded-2xl shadow-2xl border border-slate-200 dark:border-white/[0.08] overflow-y-auto max-h-[92dvh]"
+          >
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-gray-100 dark:border-white/[0.08]">
-              <h3 id="goal-form-title" className="text-sm font-bold text-gray-900 dark:text-gray-100">
-                {editingGoal ? (lang === 'vi' ? 'Sửa mục tiêu' : 'Edit goal') : (lang === 'vi' ? 'Thêm mục tiêu' : 'New goal')}
+              <h3 id="goal-form-heading" className="text-sm font-bold text-gray-900 dark:text-gray-100">
+                {editingGoal ? (vi ? 'Sửa mục tiêu' : 'Edit goal') : (vi ? 'Thêm mục tiêu' : 'New goal')}
               </h3>
               <button
                 type="button"
@@ -1691,29 +1666,28 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
 
             <div className="p-5 space-y-3">
               <div>
-                <label htmlFor="goal-title" className="block text-[11px] font-semibold text-gray-600 dark:text-gray-300 mb-1">
+                <label htmlFor="goal-form-title" className="block text-[11px] font-semibold text-gray-600 dark:text-gray-300 mb-1">
                   {lang === 'vi' ? 'Tên mục tiêu' : 'Goal title'}
                 </label>
                 <input
-                  id="goal-title"
                   type="text"
+                  id="goal-form-title"
                   value={goalTitle}
                   onChange={(e) => setGoalTitle(e.target.value)}
                   autoFocus
                   required
-                  className="w-full text-base sm:text-sm px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-black/60 text-gray-900 dark:text-gray-100"
+                  className="w-full text-xs px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-black/60 text-gray-900 dark:text-gray-100"
                 />
               </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="goal-category" className="block text-[11px] font-semibold text-gray-600 dark:text-gray-300 mb-1">
+                  <label className="block text-[11px] font-semibold text-gray-600 dark:text-gray-300 mb-1">
                     {lang === 'vi' ? 'Danh mục' : 'Category'}
                   </label>
                   <select
-                    id="goal-category"
                     value={goalCategory}
                     onChange={(e) => setGoalCategory(e.target.value)}
-                    className="w-full text-base sm:text-sm px-2.5 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-black/60 text-gray-900 dark:text-gray-100"
+                    className="w-full text-xs px-2.5 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-black/60 text-gray-900 dark:text-gray-100"
                   >
                     {categories.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -1722,30 +1696,15 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                     ))}
                   </select>
                 </div>
-                <ProductivityDateField
-                  id="goal-target-date"
-                  label={lang === 'vi' ? 'Ngày đích' : 'Target date'}
-                  value={goalTargetDate}
-                  onChange={(value) => {
-                    setGoalTargetDate(value);
-                    setGoalDateError('');
-                  }}
-                  error={goalDateError}
-                  lang={lang}
-                />
+                <TaskDateField label={vi ? 'Ngày đích' : 'Target date'} lang={lang} value={goalTargetDate} invalid={goalDateError}
+                  onChange={(value) => { setGoalTargetDate(value); setGoalDateError(false); }} />
               </div>
-              <div>
-                <label htmlFor="goal-description" className="mb-1 block text-xs font-semibold text-gray-600 dark:text-gray-300">
-                  {lang === 'vi' ? 'Mô tả' : 'Description'}
-                </label>
-                <textarea
-                  id="goal-description"
-                  value={goalDescription}
-                  onChange={(event) => setGoalDescription(event.target.value)}
-                  rows={3}
-                  className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-base sm:text-sm dark:border-gray-600 dark:bg-black/40"
-                />
-              </div>
+              {goalDateError && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{scheduleMessages.date}</p>}
+              <label className="block text-xs font-semibold">
+                {vi ? 'Mô tả' : 'Description'}
+                <textarea value={goalDescription} onChange={(event) => setGoalDescription(event.target.value)} rows={3}
+                  className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-black/30" />
+              </label>
               <p className="text-[10px] text-gray-400 leading-relaxed">
                 {lang === 'vi'
                   ? 'Tiến độ tự động tính từ các công việc được gắn vào mục tiêu này.'
@@ -1765,11 +1724,12 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                 type="submit"
                 className="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold cursor-pointer"
               >
-                {editingGoal ? (lang === 'vi' ? 'Lưu' : 'Save') : (lang === 'vi' ? 'Tạo mục tiêu' : 'Create goal')}
+                {editingGoal ? (vi ? 'Lưu thay đổi' : 'Save changes') : (vi ? 'Tạo mục tiêu' : 'Create goal')}
               </button>
             </div>
           </form>
-        </ProductivityDialog>
+        </div>,
+        document.body
       )}
 
       {/* Habit form modal */}

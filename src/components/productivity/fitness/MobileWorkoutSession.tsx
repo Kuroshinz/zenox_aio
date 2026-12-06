@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { ArrowLeft, Check, ChevronLeft, ChevronRight, Dumbbell, History, Pause, Plus, Timer, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, Disc, Dumbbell, History, Pause, Plus, Timer, X } from 'lucide-react';
 import { calculateBarbellPlates, exerciseById, EXERCISES } from '../../../utils/fitnessMetrics';
 import { collectCompletedWorkoutSets, isValidWorkoutSet, previousWorkoutSets } from '../../../utils/workoutTracking';
 import { nextSetProgression, previousRoutineWorkout, summarizeWorkout } from '../../../utils/mobileWorkout';
@@ -86,6 +86,23 @@ export function MobileWorkoutSession(props: Props) {
   const nextSet = rows.find((set) => set && !set.completed);
   const plateTarget = nextSet?.weightKg ?? rows[0]?.weightKg ?? 0;
   const totalSets = prescriptions.reduce((sum, item) => sum + item.sets, 0);
+  const allCurrentDone = rows.length > 0 && rows.every((set) => Boolean(set?.completed));
+  const nextPendingExercise = useMemo(() => {
+    const hasPending = (item: typeof prescriptions[number]) =>
+      Array.from({ length: item.sets }, (_, i) => session.sets[item.exerciseId + '-' + i]).some((s) => !s?.completed);
+    return prescriptions.find((item, pos) => pos > index && hasPending(item))
+      ?? prescriptions.find((item) => item.exerciseId !== id && hasPending(item));
+  }, [prescriptions, index, id, session.sets]);
+  const bestCurrentE1rm = useMemo(() => {
+    let best = 0;
+    for (const row of rows) {
+      if (!row?.completed || row.weightKg <= 0 || row.reps <= 0) continue;
+      const e1rm = row.reps === 1 ? row.weightKg : Math.round(row.weightKg * (1 + row.reps / 30) * 10) / 10;
+      if (e1rm > best) best = e1rm;
+    }
+    return best;
+  }, [rows]);
+  const plateBreakdown = useMemo(() => calculateBarbellPlates(plateTarget, barWeight), [plateTarget, barWeight]);
 
   useEffect(() => {
     activeTab.current?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
@@ -122,18 +139,37 @@ export function MobileWorkoutSession(props: Props) {
           })}
           <button type="button" aria-label={vi ? 'Thêm bài tập' : 'Add exercise'} onClick={() => openPicker(false)}><Plus size={22} /></button>
         </nav>
+        {restSecondsLeft != null && (
+          <div className="zw-rest-banner" role="status" aria-live="polite">
+            <div className="zw-rest-meta">
+              <Timer size={16} />
+              <strong>{vi ? 'Đang nghỉ' : 'Resting'} · {clock(restSecondsLeft)}</strong>
+              {nextSet && current && <span>{exerciseName(id)} · {nextSet.weightKg}×{nextSet.reps}</span>}
+            </div>
+            <div className="zw-rest-btns">
+              <button type="button" onClick={() => props.onAdjustRestTimer(-15)}>−15s</button>
+              <button type="button" onClick={() => props.onAdjustRestTimer(15)}>+15s</button>
+              <button type="button" className="zw-rest-skip" onClick={props.onSkipRestTimer}>{vi ? 'Xong nghỉ' : 'Skip'}</button>
+            </div>
+          </div>
+        )}
         {current ? <>
           <div className="zw-exercise-title">
             <div><h2>{exerciseName(id)}</h2>
-              <p>{current.sets} {vi ? 'hiệp' : 'sets'} · {current.reps} reps{current.rpe > 0 ? ' · RIR ' + Math.max(0, 10 - current.rpe) : ''}{current.restSeconds > 0 ? ' · ' + current.restSeconds + 's' : ''}</p>
+              <p>{current.sets} {vi ? 'hiệp' : 'sets'} · {current.reps} reps{current.rpe > 0 ? ' · RIR ' + Math.max(0, 10 - current.rpe) : ''}{current.restSeconds > 0 ? ' · ' + current.restSeconds + 's' : ''}{bestCurrentE1rm > 0 ? ` · e1RM ${bestCurrentE1rm} kg` : ''}</p>
             </div>
-            <button type="button" className="zw-touch" aria-label={vi ? 'Lịch sử và kỷ lục' : 'History and records'} onClick={() => props.onInspectExercise?.(id)}><History size={20} /></button>
+            <div className="zw-title-actions">
+              {plateTarget >= 20 && <button type="button" className="zw-touch" aria-label={vi ? 'Tính đĩa tạ' : 'Plate calculator'} onClick={() => setSheet('plates')}><Disc size={19} /></button>}
+              <button type="button" className="zw-touch" aria-label={vi ? 'Lịch sử và kỷ lục' : 'History and records'} onClick={() => props.onInspectExercise?.(id)}><History size={20} /></button>
+            </div>
           </div>
           {prs[id] && <p className="zw-pr">{vi ? 'Kỷ lục' : 'Best set'} · {prs[id].weightKg} kg × {prs[id].reps}</p>}
           <div className="zw-set-grid zw-labels" aria-hidden="true"><span>#</span><span>kg</span><span>Reps</span><span>RIR</span><span /></div>
           {rows.map((set, i) => {
             if (!set) return null;
             const old = lastSets?.get(i);
+            const prevSet = i > 0 ? rows[i - 1] : undefined;
+            const canCopyPrev = Boolean(!set.completed && prevSet && (prevSet.weightKg !== set.weightKg || prevSet.reps !== set.reps));
             return (
               <div key={id + '-' + i} className="zw-set" data-completed={set.completed}>
                 <div className="zw-set-grid">
@@ -151,12 +187,48 @@ export function MobileWorkoutSession(props: Props) {
                     aria-label={(set.completed ? (vi ? 'Hoàn tác hiệp ' : 'Undo set ') : (vi ? 'Ghi hiệp ' : 'Log set ')) + (i + 1)}
                     onClick={() => props.onToggleSet(id, i, current.restSeconds)}>{set.completed ? <Check size={20} /> : <Plus size={20} />}</button>
                 </div>
+                {!set.completed && (
+                  <div className="zw-steppers">
+                    <button type="button" onClick={() => props.onUpdateSet(id, i, Math.max(0, Math.round((set.weightKg - increment) * 10) / 10), set.reps)}>−{increment}kg</button>
+                    <button type="button" onClick={() => props.onUpdateSet(id, i, Math.round((set.weightKg + increment) * 10) / 10, set.reps)}>+{increment}kg</button>
+                    <button type="button" onClick={() => props.onUpdateSet(id, i, set.weightKg, Math.max(0, set.reps - 1))}>−1 rep</button>
+                    <button type="button" onClick={() => props.onUpdateSet(id, i, set.weightKg, set.reps + 1)}>+1 rep</button>
+                    {canCopyPrev && prevSet && (
+                      <button type="button" className="zw-copy-prev" onClick={() => props.onUpdateSet(id, i, prevSet.weightKg, prevSet.reps)}>
+                        = H{i} ({prevSet.weightKg}×{prevSet.reps})
+                      </button>
+                    )}
+                  </div>
+                )}
                 {!set.completed && old && <button type="button" className="zw-last" onClick={() => props.onApplyPreviousWorkoutSet(id, i, old)}>
                   {vi ? 'Dùng lần trước' : 'Use previous'} · {old.weightKg} kg × {old.reps}{old.rir != null ? ' · RIR ' + old.rir : ''}
                 </button>}
               </div>
             );
           })}
+          {allCurrentDone && nextPendingExercise && (
+            <div className="zw-next-banner">
+              <div>
+                <span>{vi ? 'Xong bài hiện tại' : 'Exercise complete'}</span>
+                <strong>{vi ? 'Tiếp theo:' : 'Up next:'} {exerciseName(nextPendingExercise.exerciseId)}</strong>
+                <small>{nextPendingExercise.sets} {vi ? 'hiệp' : 'sets'} × {nextPendingExercise.reps} reps</small>
+              </div>
+              <button type="button" onClick={() => setSelected(nextPendingExercise.exerciseId)}>
+                {vi ? 'Sang bài tiếp' : 'Next'} <ArrowRight size={16} />
+              </button>
+            </div>
+          )}
+          {allCurrentDone && !nextPendingExercise && logged.length >= totalSets && (
+            <div className="zw-next-banner zw-next-complete">
+              <div>
+                <span>{vi ? 'Hoàn thành buổi tập' : 'Workout complete'}</span>
+                <strong>{vi ? 'Đã ghi đủ toàn bộ hiệp!' : 'All sets logged!'}</strong>
+              </div>
+              <button type="button" onClick={() => setSheet('review')}>
+                {vi ? 'Tổng kết' : 'Finish'} <Check size={16} />
+              </button>
+            </div>
+          )}
           <div className="zw-actions">
             <button type="button" onClick={() => props.onAddSet(id)}>{vi ? 'Thêm hiệp' : 'Add set'}</button>
             {rows.length > 1 && !rows.at(-1)?.completed && <button type="button" onClick={() => props.onRemoveSet(id, rows.length - 1)}>{vi ? 'Bỏ hiệp cuối' : 'Remove last set'}</button>}
@@ -263,9 +335,22 @@ export function MobileWorkoutSession(props: Props) {
           }}><Dumbbell size={15} />{exercise.name}</button></li>)}</ul>
         </>}
         {sheet === 'plates' && <>
-          <h2>{vi ? 'Đĩa tạ mỗi bên' : 'Plates per side'}</h2>
+          <h2>{vi ? 'Đĩa tạ mỗi bên' : 'Plates per side'} · {plateTarget} kg</h2>
           <label className="zw-bar-weight">{vi ? 'Thanh đòn' : 'Bar weight'} <select value={barWeight} onChange={(e) => setBarWeight(Number(e.target.value))}>{[10, 15, 20].map((weight) => <option key={weight} value={weight}>{weight} kg</option>)}</select></label>
-          <p className="zw-muted">{calculateBarbellPlates(plateTarget, barWeight).platesPerSide.map((plate) => plate.count + ' × ' + plate.plateKg + ' kg').join(' + ') || '—'}</p>
+          <div className="zw-plates-visual" aria-label={vi ? 'Đĩa tạ gợi ý' : 'Recommended plates'}>
+            <span className="zw-bar-core">{barWeight}kg</span>
+            {plateBreakdown.platesPerSide.length > 0 ? plateBreakdown.platesPerSide.flatMap((plate) =>
+              Array.from({ length: plate.count }, (_, idx) => (
+                <span key={`${plate.plateKg}-${idx}`} className="zw-plate-chip" style={{ backgroundColor: plate.color }}>
+                  {plate.plateKg}
+                </span>
+              ))
+            ) : <span className="zw-muted">{vi ? 'Chỉ dùng thanh đòn' : 'Bar only'}</span>}
+          </div>
+          <p className="zw-muted">
+            {plateBreakdown.platesPerSide.map((plate) => plate.count + ' × ' + plate.plateKg + ' kg').join(' + ') || '—'}
+            {plateBreakdown.remainderKg > 0 ? ` (${vi ? 'lệch' : 'remainder'} ${plateBreakdown.remainderKg} kg)` : ''}
+          </p>
         </>}
       </dialog>}
     </div>

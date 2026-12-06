@@ -1,4 +1,3 @@
-import { activeMacroPhase, macroReferenceWeight, resolveDailyMacroTargets } from './utils/dailyMacroTargets';
 
 import {
   accountStorage,
@@ -63,9 +62,6 @@ const FinanceView = lazy(() =>
 const HealthView = lazy(() =>
   import('./components/productivity/HealthView').then((m) => ({ default: m.HealthView }))
 );
-const LifeCopilotModal = lazy(() =>
-  import('./components/productivity/LifeCopilotModal').then((m) => ({ default: m.LifeCopilotModal }))
-);
 
 const ChunkFallback: React.FC = () => (
   <div className="flex items-center justify-center w-full h-full min-h-[240px] text-xs font-mono text-zinc-400">
@@ -110,7 +106,10 @@ import { mergeSyncedGoogleEvents } from './utils/calendarUtils';
 import { useProductivityStore, todayString } from './hooks/useProductivityStore';
 import { usePersistentState } from './hooks/usePersistentState';
 import { buildTaskEvents } from './utils/productivityUtils';
-import { buildWorkoutEvents, startOfWeek, resolveDailyIntake, parseVnDate } from './utils/fitnessMetrics';
+import { buildWorkoutEvents, startOfWeek, tdee, parseVnDate } from './utils/fitnessMetrics';
+import { validateWorkoutWeek, workoutCalendarPlacement } from './utils/weeklyWorkoutScheduler';
+import { baseDailyMacroTargets, dailyMacroIntake, isUsableDailyTarget, latestMeasuredWeight } from './utils/dailyMacroTargets';
+import { cleanTaskGoalSnapshot } from './utils/taskGoalSync';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { auth, initAuth, logout, getAccessToken, clearAccessToken, googleSignIn, AppUser } from './services/auth';
 import {
@@ -543,7 +542,6 @@ export default function App() {
   const [isExportImportOpen, setIsExportImportOpen] = useState(false);
   const [isCloudSyncOpen, setIsCloudSyncOpen] = useState(false);
   const [isMultiHubOpen, setIsMultiHubOpen] = useState(false);
-  const [isLifeCopilotOpen, setIsLifeCopilotOpen] = useState(false);
   const [isRightDrawerOpen, setIsRightDrawerOpen] = useState(false);
 
   // Mini Inline Event Popover state
@@ -841,9 +839,35 @@ export default function App() {
     );
   };
 
+  const updateConfirmedWorkout = useCallback((event: CalendarEvent) => {
+    const moved = workoutCalendarPlacement(event);
+    if (moved) {
+      const { weekStart, placement } = moved;
+      const now = new Date();
+      const request = {
+        weekStart, now, plans: productivity.plannedSessions, workouts: productivity.workoutSessions,
+        busyEvents: allEventsRef.current, awayMode: productivity.ctgProfile.awayMode,
+        allowedDates: [event.startDate], startTime: '00:00', endTime: '24:00',
+        selections: [{ planId: placement.planId, durationMinutes: placement.slot.durationMinutes, keepDate: false }],
+      };
+      if (validateWorkoutWeek(request, request, [placement]).ok) {
+        productivity.updateWorkoutWeek(weekStart, [placement]);
+        return true;
+      }
+    }
+    notifyWarning(lang === 'vi' ? 'Không thể dời buổi tập đến khung này' : 'This workout cannot be moved to that slot',
+      lang === 'vi' ? 'Chọn khung trống trong cùng tuần và giữ đúng thứ tự giáo án.' : 'Choose an available slot in the same week and keep the workout order.');
+    return false;
+  }, [lang, productivity.plannedSessions, productivity.workoutSessions, productivity.ctgProfile.awayMode, productivity.updateWorkoutWeek]);
+
   const handleMoveEvent = useCallback((eventId: string, newDateStr: string) => {
     if (eventId.startsWith('task-')) {
       productivity.updateTask(eventId.slice('task-'.length), { dueDate: newDateStr });
+      return;
+    }
+    if (isConfirmedWorkoutCalendarEvent({ id: eventId })) {
+      const event = allEventsRef.current.find((item) => item.id === eventId);
+      if (event) updateConfirmedWorkout({ ...event, startDate: newDateStr, endDate: newDateStr });
       return;
     }
 
@@ -867,7 +891,7 @@ export default function App() {
         return e;
       })
     );
-  }, [user, getFirestoreSyncUid, productivity.updateTask]);
+  }, [user, getFirestoreSyncUid, productivity.updateTask, updateConfirmedWorkout]);
 
   const handleCalendarScheduleChange = useCallback((event: CalendarEvent) => {
     if (event.id.startsWith('task-')) {
@@ -878,8 +902,9 @@ export default function App() {
       });
       return;
     }
+    if (isConfirmedWorkoutCalendarEvent(event)) return updateConfirmedWorkout(event);
     handleSaveEvent(event);
-  }, [handleSaveEvent, productivity.updateTask]);
+  }, [handleSaveEvent, productivity.updateTask, updateConfirmedWorkout]);
 
   // 9. Drag & Drop and Resizing Engine
   const {
@@ -1085,7 +1110,7 @@ export default function App() {
     if (prodHydratedUidRef.current !== firestoreUid || isApplyingRemoteProdRef.current ||
         prodWriteInFlightRef.current?.uid === firestoreUid) return;
     const snap = productivitySnapshotRef.current();
-    if (!hasMeaningfulProductivityData(snap)) return;
+    if (!hasMeaningfulProductivityData(snap) && !lastSavedProdHashRef.current) return;
 
     const serialized = serializeProductivitySnapshot(snap);
     if (serialized === lastSavedProdHashRef.current) return;
@@ -1136,6 +1161,7 @@ export default function App() {
         subscribeProductivitySnapshot,
         hasMeaningfulProductivityData,
         mergeProductivitySnapshots,
+        mergeFitnessSnapshotHistory,
         formatCloudSyncErrorMessage,
         serializeProductivitySnapshot,
       }) => {
@@ -1154,7 +1180,7 @@ export default function App() {
               const localSnap = productivitySnapshotRef.current();
               const targetSnap = hasMeaningfulProductivityData(localSnap)
                 ? mergeProductivitySnapshots(localSnap, remote.data as any)
-                : (remote.data as any);
+                : cleanTaskGoalSnapshot({ ...localSnap, ...remote.data });
 
               prodCloudTsRef.current = remote.updatedAt;
               lastSavedProdHashRef.current = remoteHash;
@@ -1164,14 +1190,22 @@ export default function App() {
               } else {
                 void flushProductivityToCloud();
               }
-            } else if (firstSnapshot) {
-              lastSavedProdHashRef.current = remoteHash;
-              void flushProductivityToCloud();
+            } else if (remoteHash !== lastSavedProdHashRef.current) {
+              // Older clients can publish a lower snapshot timestamp while holding distinct records.
+              const localSnap = productivitySnapshotRef.current();
+              const targetSnap = { ...localSnap, ...mergeFitnessSnapshotHistory(localSnap, remote.data) };
+              if (serializeProductivitySnapshot(targetSnap) !== serializeProductivitySnapshot(localSnap)) {
+                lastSavedProdHashRef.current = remoteHash;
+                productivity.restore(targetSnap);
+              } else if (firstSnapshot) {
+                lastSavedProdHashRef.current = remoteHash;
+                void flushProductivityToCloud();
+              }
             }
             setLastSyncError(null);
           },
           (err) => {
-            prodHydratedUidRef.current = firestoreUid;
+            prodHydratedUidRef.current = null;
             setLastSyncError(formatCloudSyncErrorMessage(err, lang));
             setSyncState('error');
           }
@@ -1390,12 +1424,6 @@ export default function App() {
   // Keyboard shortcuts listener
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) {
-        e.preventDefault();
-        setIsLifeCopilotOpen((v) => !v);
-        return;
-      }
-
       const target = e.target as HTMLElement;
       if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) {
         return;
@@ -1408,7 +1436,6 @@ export default function App() {
         setIsShortcutsOpen(false);
         setIsExportImportOpen(false);
         setIsCloudSyncOpen(false);
-        setIsLifeCopilotOpen(false);
         setMiniPopover((prev) => ({ ...prev, isOpen: false }));
         setDayPlanner((prev) => ({ ...prev, isOpen: false }));
         cancelDnD();
@@ -1764,17 +1791,17 @@ export default function App() {
       if (remote.productivity && remote.productivity.updatedAt > localProdTs) {
         const merged = localHasData
           ? mergeProductivitySnapshots(localSnap, remote.productivity.data as any)
-          : (remote.productivity.data as any);
+          : cleanTaskGoalSnapshot({ ...localSnap, ...remote.productivity.data });
+        const needsUpload = serializeProductivitySnapshot(merged) !== serializeProductivitySnapshot(remote.productivity.data);
         isApplyingRemoteProdRef.current = true;
-        const nextTs = localHasData
+        const nextTs = needsUpload
           ? Math.max(Date.now(), remote.productivity.updatedAt + 1)
           : remote.productivity.updatedAt;
         prodCloudTsRef.current = nextTs;
         lastSavedProdHashRef.current = serializeProductivitySnapshot(merged);
         productivity.restore(merged);
         try {
-          if (localHasData &&
-              lastSavedProdHashRef.current !== serializeProductivitySnapshot(remote.productivity.data)) {
+          if (needsUpload) {
             await saveProductivitySnapshot(firestoreUid, merged, nextTs);
             accountStorage.setItem('gcal_prod_cloud_ts', String(nextTs), user.uid);
           } else {
@@ -1788,9 +1815,11 @@ export default function App() {
         } finally {
           isApplyingRemoteProdRef.current = false;
         }
-      } else if (localHasData) {
+      } else if (localHasData || remote.productivity) {
         const merged = remote.productivity
-          ? mergeProductivitySnapshots(localSnap, remote.productivity.data as any)
+          ? localHasData
+            ? mergeProductivitySnapshots(localSnap, remote.productivity.data as any)
+            : cleanTaskGoalSnapshot({ ...localSnap, ...remote.productivity.data })
           : localSnap;
         const now = Math.max(Date.now(), prodCloudTsRef.current + 1);
         const mergedHash = serializeProductivitySnapshot(merged);
@@ -1802,6 +1831,7 @@ export default function App() {
         }
         accountStorage.setItem('gcal_prod_cloud_ts', String(prodCloudTsRef.current), user.uid);
       }
+      prodHydratedUidRef.current = firestoreUid;
 
       const nowPref = Date.now();
       prefCloudTsRef.current = nowPref;
@@ -2383,22 +2413,46 @@ export default function App() {
     };
   }, [user, getFirestoreSyncUid, handleSyncCloudNow, lang]);
 
-  const nutritionDate = formatDateString(new Date());
   const nutritionSummary = useMemo(() => {
-    const log = productivity.healthLogs.find((entry) => entry.date === nutritionDate);
-    const { values } = resolveDailyIntake(productivity.meals.filter((meal) => meal.date === nutritionDate), log);
-    const weight = macroReferenceWeight(nutritionDate, productivity.healthLogs,
-      productivity.bodyPoints, productivity.ctgProfile.targetWeightKg);
-    const { targets } = resolveDailyMacroTargets(nutritionDate, productivity.ctgProfile, weight,
-      productivity.nutritionSettings, activeMacroPhase(productivity.ctgPeriodizedRoadmap));
+    const todayStr = formatDateString(new Date());
+    const todayLog = productivity.healthLogs.find((l) => l.date === todayStr);
+    const intake = dailyMacroIntake(productivity.meals, todayStr, todayLog);
+
+    const roadmap = productivity.ctgPeriodizedRoadmap;
+    const currentId = roadmap?.activePhaseId;
+    let phase = roadmap?.phases.find((p) => p.id === currentId);
+    if (!phase || currentId === 'none') {
+      phase = roadmap?.phases.find((p) => p.isCurrent) || roadmap?.phases[0];
+    }
+
+    const effectiveWeight = latestMeasuredWeight(productivity.bodyPoints, productivity.healthLogs)
+      || productivity.ctgProfile.targetWeightKg || 65;
+    const estimatedTdee = tdee(productivity.ctgProfile, effectiveWeight);
+    const phaseGoal = phase
+      ? phase.phaseType === 'bulk'
+        ? 'bulk'
+        : phase.phaseType === 'maintain'
+        ? 'maintain'
+        : 'cut'
+      : productivity.ctgProfile.goal;
+    const savedTarget = productivity.nutritionSettings.targetSnapshots?.[todayStr];
+    const targets = savedTarget && isUsableDailyTarget(savedTarget) ? savedTarget
+      : baseDailyMacroTargets(estimatedTdee, effectiveWeight, phaseGoal, productivity.nutritionSettings, phase);
 
     return {
-      consumedKcal: values.kcal ?? 0, targetKcal: targets.kcal,
-      consumedProtein: values.protein ?? 0, targetProtein: targets.protein,
-      consumedCarbs: values.carbs ?? 0, consumedFat: values.fat ?? 0,
+      consumedKcal: intake.kcal ?? 0,
+      targetKcal: targets.kcal,
+      consumedProtein: intake.protein ?? 0,
+      targetProtein: targets.protein,
     };
-  }, [nutritionDate, productivity.healthLogs, productivity.meals, productivity.bodyPoints,
-    productivity.ctgPeriodizedRoadmap, productivity.ctgProfile, productivity.nutritionSettings]);
+  }, [
+    productivity.healthLogs,
+    productivity.bodyPoints,
+    productivity.meals,
+    productivity.ctgPeriodizedRoadmap,
+    productivity.ctgProfile,
+    productivity.nutritionSettings,
+  ]);
 
   const activeRoadmapSummary = useMemo(() => {
     const roadmap = productivity.ctgPeriodizedRoadmap;
@@ -2660,7 +2714,6 @@ export default function App() {
           onOpenExportImport={() => setIsExportImportOpen(true)}
           onOpenCloudSync={() => setIsCloudSyncOpen(true)}
           onGoogleSignIn={handleGoogleSignIn}
-          onOpenLifeCopilot={() => setIsLifeCopilotOpen(true)}
           onToggleRightDrawer={() => setIsRightDrawerOpen((prev) => !prev)}
           userEmail={user?.email || ''}
           userName={user?.displayName || undefined}
@@ -2734,7 +2787,7 @@ export default function App() {
               <CalendarMobileActions lang={lang}
                 onToday={() => { handleNavigateToday(); setShowCalendarToday(true); }}
                 onAdd={() => setIsQuickAddOpen(true)}
-                onPlan={() => setIsLifeCopilotOpen(true)} />
+                onHealth={() => handleViewChange('health')} />
 
               <div
                 className="flex-1 overflow-hidden relative"
@@ -2864,7 +2917,6 @@ export default function App() {
                   budget={productivity.budget}
                   healthLogs={productivity.healthLogs}
                   healthProfile={productivity.healthProfile}
-                  nutritionSummary={nutritionSummary}
                   lang={lang}
                   onNavigate={handleViewChange}
                   onSetTaskStatus={productivity.setTaskStatus}
@@ -2884,7 +2936,6 @@ export default function App() {
                     productivity.updateTask(taskId, { dueDate: dateStr, startTime, endTime });
                   }}
                   currentUser={user}
-                  onOpenLifeCopilot={() => setIsLifeCopilotOpen(true)}
                   onQuickAddWater={(ml) => {
                     const today = todayString();
                     const existing = productivity.healthLogs.find((l) => l.date === today);
@@ -3093,10 +3144,7 @@ export default function App() {
                       const names = resolution.remainingConflicts
                         .map((c) => `"${c.title}" (${c.startTime}–${c.endTime})`)
                         .join(', ');
-                      const proceed = window.confirm(
-                        `Cảnh báo trùng lịch: ngày ${date} khung 17:30–18:45 trùng với ${names} và không còn khoảng trống 75 phút phù hợp. Vẫn thêm "${title}"?`
-                      );
-                      if (!proceed) return;
+                      notifyWarning('Lên lịch (đang trùng giờ)', `Ngày ${date} trùng với ${names}.`);
                     }
                     const newEv: CalendarEvent = {
                       id: `scheduled-wo-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
@@ -3361,7 +3409,6 @@ export default function App() {
       <Suspense fallback={null}>
         {isExportImportOpen && (
           <ExportImportModal
-            key={user?.uid ?? 'guest'}
             isOpen={isExportImportOpen}
             onClose={() => setIsExportImportOpen(false)}
             events={events}
@@ -3440,19 +3487,6 @@ export default function App() {
           />
         )}
 
-        {/* Global Life Copilot AI Assistant Modal */}
-        {isLifeCopilotOpen && (
-          <LifeCopilotModal
-            isOpen={isLifeCopilotOpen}
-            onClose={() => setIsLifeCopilotOpen(false)}
-            lang={lang}
-            store={productivity}
-            events={allEvents}
-            onAddEvent={handleSaveEvent}
-            onNavigate={handleViewChange}
-            currentDate={currentDate}
-          />
-        )}
       </Suspense>
 
       {/* Multi-Hub: Đồng bộ Google & Quản lý Cuộc sống (Pomodoro, Tài chính, Học tập, Sức khỏe) */}

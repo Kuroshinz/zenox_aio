@@ -45,6 +45,9 @@ import {
   ffmiCategory,
   tdee,
   calculateWeightWindowStats,
+  formatDateString,
+  getCtgProfileAge,
+  getCtgTrainingMonths,
 } from '../../../utils/fitnessMetrics';
 
 interface ProfileTabProps {
@@ -83,7 +86,9 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
   const effectiveEmail = currentUser?.email || profile.email;
 
   const [name, setName] = useState(effectiveName);
-  const [age, setAge] = useState(String(profile.age || 25));
+  const [age, setAge] = useState(profile.age > 0 ? String(profile.age) : '');
+  const [birthYear, setBirthYear] = useState(profile.birthYear?.toString() ?? '');
+  const [trainingStartDate, setTrainingStartDate] = useState(profile.trainingStartDate ?? '');
   const [sex, setSex] = useState<Sex>(profile.sex || 'male');
   const [heightCm, setHeightCm] = useState(String(profile.heightCm || 172));
   const [goal, setGoal] = useState<Goal>(profile.goal || 'cut');
@@ -93,7 +98,16 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
   const [stepGoal, setStepGoal] = useState(String(profile.stepGoal || 8000));
 
   // Away / Vacation Mode states
-  const todayYmd = new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const todayYmd = formatDateString(now);
+  const currentYear = now.getFullYear();
+  const profileAge = getCtgProfileAge(profile, currentYear);
+  const trainingMonths = getCtgTrainingMonths(profile.trainingStartDate, now);
+  const enteredBirthYear = birthYear.trim() ? Number(birthYear) : null;
+  const validBirthYear = enteredBirthYear === null || (
+    Number.isInteger(enteredBirthYear) && enteredBirthYear >= currentYear - 120 && enteredBirthYear <= currentYear - 10
+  );
+  const validTrainingStart = !trainingStartDate || getCtgTrainingMonths(trainingStartDate, now) !== undefined;
   const plus5Ymd = (() => {
     const d = new Date();
     d.setDate(d.getDate() + 5);
@@ -143,9 +157,12 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!validBirthYear || !validTrainingStart) return;
     onUpdateProfile({
       name,
-      age: Number(age) || profile.age,
+      age: enteredBirthYear === null ? Number(age) || profile.age : profile.age,
+      ...(enteredBirthYear !== (profile.birthYear ?? null) ? { birthYear: enteredBirthYear } : {}),
+      ...(trainingStartDate !== (profile.trainingStartDate ?? '') ? { trainingStartDate } : {}),
       sex,
       heightCm: Number(heightCm) || profile.heightCm,
       goal,
@@ -523,13 +540,20 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
               Thông Tin Sinh Trắc Học & Mục Tiêu Thể Hình
             </h3>
             <p className="text-xs text-white/50 mt-0.5">
-              Cơ sở để hệ thống ZENOX tính toán chính xác BMR Katch-McArdle, TDEE và mục tiêu Calo/Macro hàng ngày.
+              Cập nhật dữ liệu dùng để ước tính BMR, TDEE và điền sẵn thông tin khi tạo lộ trình.
             </p>
           </div>
 
           <button
             type="button"
-            onClick={() => setEditing((v) => !v)}
+            onClick={() => {
+              if (!editing) {
+                setBirthYear(profile.birthYear?.toString() ?? '');
+                setTrainingStartDate(profile.trainingStartDate ?? '');
+                setAge(profile.age > 0 ? String(profile.age) : '');
+              }
+              setEditing(!editing);
+            }}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/10 text-xs font-semibold text-white/80 hover:bg-white/5 cursor-pointer"
           >
             <Edit2 className="w-3.5 h-3.5 text-white/60" />
@@ -560,15 +584,38 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                   <option value="female">Nữ (Tham khảo ~23%)</option>
                 </select>
               </div>
-              <div>
-                <label className="text-[10px] font-semibold uppercase text-white/50">Tuổi hiện tại</label>
+              <label className="block">
+                <span className="text-[10px] font-semibold uppercase text-white/50">Năm sinh (tùy chọn)</span>
                 <input
                   type="number"
-                  value={age}
-                  onChange={(e) => setAge(e.target.value)}
+                  min={currentYear - 120}
+                  max={currentYear - 10}
+                  step={1}
+                  value={birthYear}
+                  onChange={(e) => setBirthYear(e.target.value)}
+                  aria-invalid={!validBirthYear}
                   className="mt-1 w-full text-xs font-bold px-3 py-2 rounded-xl border border-white/10 bg-[#0e0f11] text-white focus:border-rose-500 focus:outline-none"
                 />
-              </div>
+                {enteredBirthYear !== null && validBirthYear && (
+                  <span className="mt-1 block text-xs text-white/60">Khoảng {currentYear - enteredBirthYear} tuổi</span>
+                )}
+              </label>
+              {enteredBirthYear === null && (
+                <label className="block">
+                  <span className="text-[10px] font-semibold uppercase text-white/50">Tuổi (tùy chọn)</span>
+                  <input type="number" min={10} max={120} step={1} value={age}
+                    onChange={(e) => setAge(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-white/10 bg-[#0e0f11] px-3 py-2 text-xs font-bold text-white focus:border-rose-500 focus:outline-none" />
+                </label>
+              )}
+              <label className="block">
+                <span className="text-[10px] font-semibold uppercase text-white/50">Ngày bắt đầu tập</span>
+                <input type="date" max={todayYmd} value={trainingStartDate}
+                  onChange={(e) => setTrainingStartDate(e.target.value)}
+                  aria-invalid={!validTrainingStart}
+                  className="mt-1 w-full rounded-xl border border-white/10 bg-[#0e0f11] px-3 py-2 text-xs font-bold text-white scheme-dark focus:border-rose-500 focus:outline-none" />
+                <span className="mt-1 block text-xs text-white/60">Dùng để điền sẵn số tháng khi lập lộ trình.</span>
+              </label>
               <div>
                 <label className="text-[10px] font-semibold uppercase text-white/50">Chiều cao (cm)</label>
                 <input
@@ -636,6 +683,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
               </button>
               <button
                 type="submit"
+                disabled={!validBirthYear || !validTrainingStart}
                 className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer transition-all shadow-md"
               >
                 <Check className="w-3.5 h-3.5" />
@@ -648,8 +696,18 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
             <div className="p-3 rounded-xl bg-white/5 border border-white/5">
               <div className="text-[10px] text-white/40 uppercase font-semibold">Giới tính & Tuổi</div>
               <div className="font-bold text-white mt-1">
-                {profile.sex === 'male' ? 'Nam' : 'Nữ'} · {profile.age} tuổi
+                {profile.sex === 'male' ? 'Nam' : 'Nữ'}
+                {profileAge > 0 && ` · ${profile.birthYear ? '~' : ''}${profileAge} tuổi`}
               </div>
+              {profile.birthYear != null && <div className="mt-1 text-white/50">Sinh năm {profile.birthYear}</div>}
+            </div>
+
+            <div className="p-3 rounded-xl border border-white/5 bg-white/5">
+              <div className="text-[10px] font-semibold uppercase text-white/40">Quá trình tập luyện</div>
+              <div className="mt-1 font-bold text-white">
+                {trainingMonths === undefined ? 'Chưa đặt ngày bắt đầu' : trainingMonths === 0 ? 'Chưa đủ 1 tháng' : `${trainingMonths} tháng`}
+              </div>
+              {trainingMonths !== undefined && <div className="mt-1 text-white/50">Từ {profile.trainingStartDate}</div>}
             </div>
 
             <div className="p-3 rounded-xl bg-white/5 border border-white/5">

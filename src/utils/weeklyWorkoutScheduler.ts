@@ -47,6 +47,7 @@ type Row = {
 
 const DAY_MINUTES = 24 * 60;
 const VALID_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+const isValidEndTime = (time: string) => time === '24:00' || VALID_TIME.test(time);
 const bitFor = (index: number) => 1n << BigInt(index);
 const originalDay = (plan: PlannedSession) => dayOfWeekToIndex(plan.dayOfWeek, plan.dayIndex);
 
@@ -58,7 +59,7 @@ function slotInterval(slot: WorkoutWeekSlot | undefined, days: string[]): Interv
   if (!slot || !VALID_TIME.test(slot.startTime) || !Number.isInteger(slot.durationMinutes) || slot.durationMinutes <= 0) return null;
   const day = days.indexOf(slot.date);
   const minute = timeToMinutes(slot.startTime);
-  if (day < 0 || minute + slot.durationMinutes >= DAY_MINUTES) return null;
+  if (day < 0 || minute + slot.durationMinutes > DAY_MINUTES) return null;
   const start = day * DAY_MINUTES + minute;
   return { start, end: start + slot.durationMinutes };
 }
@@ -66,7 +67,7 @@ function slotInterval(slot: WorkoutWeekSlot | undefined, days: string[]): Interv
 function busyIntervals(events: CalendarEvent[], days: string[]): Interval[] {
   const intervals: Interval[] = [];
   for (const event of events) {
-    if (event.allDay || !VALID_TIME.test(event.startTime) || !VALID_TIME.test(event.endTime)) continue;
+    if (event.allDay || !VALID_TIME.test(event.startTime) || !isValidEndTime(event.endTime)) continue;
     const start = timeToMinutes(event.startTime);
     const end = timeToMinutes(event.endTime);
     const dateLength = dateSpan(event.startDate, event.endDate || event.startDate);
@@ -131,7 +132,7 @@ function prepareWeek(input: WorkoutSchedulingInput) {
     if (selection) rows.push({ plan, order, occurrence, selection, previous: available ? previous : null, available, candidates: [] });
   }
 
-  const availabilityIsValid = VALID_TIME.test(input.startTime) && VALID_TIME.test(input.endTime);
+  const availabilityIsValid = VALID_TIME.test(input.startTime) && isValidEndTime(input.endTime);
   const windowStart = timeToMinutes(input.startTime);
   const windowEnd = timeToMinutes(input.endTime);
   const allowed = new Set(input.allowedDates);
@@ -352,4 +353,13 @@ export function validateWorkoutWeek(
         first.slot?.durationMinutes !== last.slot?.durationMinutes) invalid.add(planId);
   }
   return invalid.size > 0 ? { ok: false, affectedPlanIds: [...invalid] } : { ok: true };
+}
+
+export function workoutCalendarPlacement(event: Pick<CalendarEvent, 'id' | 'startDate' | 'startTime' | 'endTime'>) {
+  const match = /^plan-ev-(.+)-(\d{4}-\d{2}-\d{2})-confirmed$/.exec(event.id);
+  if (!match || !VALID_TIME.test(event.startTime) || !isValidEndTime(event.endTime)) return undefined;
+  const [, planId, weekStart] = match;
+  const durationMinutes = timeToMinutes(event.endTime) - timeToMinutes(event.startTime);
+  if (durationMinutes <= 0) return undefined;
+  return { weekStart, placement: { planId, slot: { date: event.startDate, startTime: event.startTime, durationMinutes } } };
 }

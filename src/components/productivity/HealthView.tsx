@@ -1,4 +1,3 @@
-import { activeMacroPhase, macroReferenceWeight, resolveDailyMacroTargets } from '../../utils/dailyMacroTargets';
 import { CalendarEvent } from '../../types/calendar';
 import React, { useMemo, useState, useEffect, lazy, Suspense } from 'react';
 import {
@@ -74,7 +73,6 @@ import {
   calculateWeightWindowStats,
   generateHealthFixNextActions,
   tdee,
-  resolveDailyIntake,
   parseVnDate,
   resolveAutoPhaseTransition,
   calculatePhaseJourneyHeatmap,
@@ -83,6 +81,7 @@ import {
   addDays,
   startOfWeek,
 } from '../../utils/fitnessMetrics';
+import { baseDailyMacroTargets, dailyMacroIntake, isUsableDailyTarget, latestMeasuredWeight } from '../../utils/dailyMacroTargets';
 import { plannedWorkoutDates } from '../../utils/workoutTracking';
 import { formatDateString } from '../../utils/calendarUtils';
 import { notifyInfo } from '../../utils/notify';
@@ -92,6 +91,7 @@ const TrainingTab = lazy(() => import('./fitness/TrainingTab').then((m) => ({ de
 const NutritionTab = lazy(() => import('./fitness/NutritionTab').then((m) => ({ default: m.NutritionTab })));
 const ProfileTab = lazy(() => import('./fitness/ProfileTab').then((m) => ({ default: m.ProfileTab })));
 const RoadmapTab = lazy(() => import('./fitness/RoadmapTab').then((m) => ({ default: m.RoadmapTab })));
+const HealthProgressTab = lazy(() => import('./fitness/HealthProgressTab').then((m) => ({ default: m.HealthProgressTab })));
 
 const SubTabFallback: React.FC = () => (
   <div className="flex items-center justify-center py-16 text-xs font-mono text-zinc-400">
@@ -147,7 +147,7 @@ export interface HealthViewProps {
   onClearAllPlannedSessions?: () => void;
   workoutSessions?: WorkoutSession[];
   onLogWorkoutSession?: (w: Omit<WorkoutSession, 'id'>) => WorkoutSession;
-  onUpdateWorkoutSession?: (session: WorkoutSession) => void;
+  onUpdateWorkoutSession?: (session: WorkoutSession) => Promise<boolean>;
   onDeleteWorkoutSession?: (id: string) => void;
   sportSessions?: SportSession[];
   onAddSportSession?: (s: Omit<SportSession, 'id' | 'createdAt'>) => SportSession;
@@ -165,7 +165,7 @@ export interface HealthViewProps {
   onClearWorkoutEventsFromCalendar?: () => Promise<number> | number | void;
 }
 
-type SubTab = 'overview' | 'roadmap' | 'inbody' | 'training' | 'nutrition' | 'profile';
+type SubTab = 'overview' | 'progress' | 'roadmap' | 'inbody' | 'training' | 'nutrition' | 'profile';
 
 const WORKOUT_TYPES: { id: WorkoutType; labelVi: string; labelEn: string; color: string }[] = [
   { id: 'strength', labelVi: 'Sức mạnh', labelEn: 'Strength', color: '#3F51B5' },
@@ -222,7 +222,7 @@ export const HealthView: React.FC<HealthViewProps> = ({
   onClearAllPlannedSessions = () => {},
   workoutSessions = SEED_WORKOUT_SESSIONS,
   onLogWorkoutSession = (w) => ({ ...w, id: 'tmp' }),
-  onUpdateWorkoutSession = () => {},
+  onUpdateWorkoutSession,
   onDeleteWorkoutSession = () => {},
   sportSessions = SEED_SPORTS,
   onAddSportSession = (s) => ({ ...s, id: 'tmp', createdAt: Date.now() }),
@@ -241,7 +241,7 @@ export const HealthView: React.FC<HealthViewProps> = ({
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<SubTab>(() => {
     const saved = localStorage.getItem('vortex_health_subtab');
-    if (saved && ['overview', 'roadmap', 'inbody', 'training', 'nutrition', 'profile'].includes(saved)) {
+    if (saved && ['overview', 'progress', 'roadmap', 'inbody', 'training', 'nutrition', 'profile'].includes(saved)) {
       return saved as SubTab;
     }
     return 'overview';
@@ -261,6 +261,10 @@ export const HealthView: React.FC<HealthViewProps> = ({
     .find((item) => item.date === today)?.session, [plannedSessions, today]);
 
   const [selectedDate, setSelectedDate] = useState(today);
+  const [historyEntry, setHistoryEntry] = useState<{ date?: string }>();
+  useEffect(() => {
+    if (activeSubTab !== 'training') setHistoryEntry(undefined);
+  }, [activeSubTab]);
   const selectedLog = useMemo(
     () => healthLogs.find((l) => l.date === selectedDate) || emptyLog(selectedDate),
     [healthLogs, selectedDate]
@@ -279,17 +283,16 @@ export const HealthView: React.FC<HealthViewProps> = ({
   const [setupTargetWeight, setSetupTargetWeight] = useState<string>('');
   const [setupErr, setSetupErr] = useState<string | null>(null);
 
-  const intake = useMemo(() => resolveDailyIntake(
-    meals.filter((meal) => meal.date === selectedDate), selectedLog,
-  ), [meals, selectedDate, selectedLog]);
+  const intake = useMemo(() => dailyMacroIntake(meals, selectedDate, selectedLog), [meals, selectedDate, selectedLog]);
 
-  const effectiveLog: HealthDayLog = {
+  // Merge manual log with auto meal totals if manual is unpopulated
+  const effectiveLog = useMemo((): HealthDayLog => ({
     ...selectedLog,
-    caloriesIn: intake.values.kcal,
-    protein: intake.values.protein,
-    carbs: intake.values.carbs,
-    fat: intake.values.fat,
-  };
+    caloriesIn: intake.kcal,
+    protein: intake.protein,
+    carbs: intake.carbs,
+    fat: intake.fat,
+  }), [selectedLog, intake]);
 
   // --- Workout form state
   const [woName, setWoName] = useState('');
@@ -307,7 +310,15 @@ export const HealthView: React.FC<HealthViewProps> = ({
   const macros = macroPercentages(effectiveLog.protein || 0, effectiveLog.carbs || 0, effectiveLog.fat || 0);
   const macroTotal = macroCalories(effectiveLog.protein || 0, effectiveLog.carbs || 0, effectiveLog.fat || 0);
 
-  const ctgActivePhase = activeMacroPhase(ctgPeriodizedRoadmap);
+  const ctgActivePhase = useMemo(() => {
+    if (!ctgPeriodizedRoadmap?.phases?.length) return null;
+    const currentId = ctgPeriodizedRoadmap.activePhaseId;
+    if (currentId && currentId !== 'none') {
+      const p = ctgPeriodizedRoadmap.phases.find((item) => item.id === currentId);
+      if (p) return p;
+    }
+    return ctgPeriodizedRoadmap.phases.find((p) => p.isCurrent) || ctgPeriodizedRoadmap.phases[0] || null;
+  }, [ctgPeriodizedRoadmap]);
 
   // Auto-advance roadmap phase silently when scheduled startDate arrives (no confirmation prompt)
   useEffect(() => {
@@ -345,6 +356,7 @@ export const HealthView: React.FC<HealthViewProps> = ({
         overrides: {
           ...(nutritionSettings?.overrides || {}),
           [mappedGoal]: {
+            source: 'roadmap',
             kcal: duePhase.targetKcal,
             protein: duePhase.macros.protein,
             carbs: duePhase.macros.carbs,
@@ -402,18 +414,29 @@ export const HealthView: React.FC<HealthViewProps> = ({
   const fLen = (fCal / sumCal) * ringCircumference;
 
   // Energy balance calculation (TDEE + workout burn vs calories in)
-  const effectiveWeight = macroReferenceWeight(selectedDate, healthLogs, bodyPoints, ctgProfile.targetWeightKg);
+  const currentWeight = useMemo(() => latestMeasuredWeight(bodyPoints, healthLogs), [bodyPoints, healthLogs])
+    || ctgProfile.targetWeightKg || 65;
+  const effectiveWeight = effectiveLog.weightKg || currentWeight;
   const estimatedTdee = tdee(ctgProfile, effectiveWeight);
   const totalBurned = estimatedTdee + (effectiveLog.caloriesBurned || 0);
   const currentIn = effectiveLog.caloriesIn || 0;
   const netEnergy = currentIn > 0 ? currentIn - totalBurned : null;
 
-  const { targets } = resolveDailyMacroTargets(selectedDate, ctgProfile, effectiveWeight, nutritionSettings, ctgActivePhase);
+  const activePhaseGoal: Goal = ctgActivePhase
+    ? ctgActivePhase.phaseType === 'bulk'
+      ? 'bulk'
+      : ctgActivePhase.phaseType === 'maintain'
+      ? 'maintain'
+      : 'cut'
+    : ctgProfile.goal;
+  const savedTarget = nutritionSettings.targetSnapshots?.[selectedDate];
+  const targets = savedTarget && isUsableDailyTarget(savedTarget) ? savedTarget
+    : baseDailyMacroTargets(tdee(ctgProfile, currentWeight), currentWeight, activePhaseGoal, nutritionSettings, ctgActivePhase);
   const targetCalories = targets.kcal;
   const targetProteinG = targets.protein;
-  const healthScore = calculateDailyHealthScore(
+  const healthScore = useMemo(() => calculateDailyHealthScore(
     effectiveLog, healthProfile.dailySteps || 8000, healthProfile.dailyWaterMl || 2500, targetCalories, targetProteinG,
-  );
+  ), [effectiveLog, healthProfile, targetCalories, targetProteinG]);
 
   const dailyEnergyBalance = useMemo(
     () =>
@@ -427,7 +450,7 @@ export const HealthView: React.FC<HealthViewProps> = ({
         healthLogs: healthLogs || [],
         targetKcal: targetCalories,
       }),
-    [selectedDate, effectiveWeight, ctgProfile.targetBodyFatPct, meals, workoutSessions, sportSessions, healthLogs, targetCalories]
+    [selectedDate, effectiveWeight, ctgProfile.targetBodyFatPct, meals, workoutSessions, sportSessions, healthLogs, ctgActivePhase, targetCalories]
   );
 
   const weightWindowStats = useMemo(
@@ -461,7 +484,7 @@ export const HealthView: React.FC<HealthViewProps> = ({
         calendarEvents: events || [],
         awayMode: ctgProfile.awayMode,
       }),
-    [selectedDate, meals, targetProteinG, targetCalories, plannedSessions, customExercises, bodyPoints, events, ctgProfile.awayMode]
+    [selectedDate, meals, targetProteinG, ctgActivePhase, targetCalories, plannedSessions, customExercises, bodyPoints, events, ctgProfile.awayMode]
   );
 
   const [hoveredJourneyDay, setHoveredJourneyDay] = useState<string | null>(null);
@@ -878,11 +901,12 @@ export const HealthView: React.FC<HealthViewProps> = ({
         </div>
       </div>
 
-      {/* Multitasking Sub-Tabs Sticky Bar (3x2 grid on iPhone, capsule bar on desktop) */}
+      {/* Health sections */}
       <div className="sticky top-0 z-20 pt-1 pb-2.5 sm:pt-2 sm:pb-3 mb-4 sm:mb-6 bg-slate-50/90 dark:bg-[#070204]/90 backdrop-blur-xl w-full max-w-full rounded-b-2xl sm:rounded-none sm:bg-transparent sm:dark:bg-transparent sm:backdrop-blur-none">
-        <div className="p-1.5 rounded-2xl sm:rounded-full bg-slate-200/70 dark:bg-white/[0.05] backdrop-blur-2xl border border-slate-200 dark:border-white/[0.12] shadow-lg grid grid-cols-3 sm:inline-flex items-center gap-1 sm:gap-1.5 w-full sm:w-auto">
+        <div className="p-1.5 rounded-2xl lg:rounded-full bg-slate-200/70 dark:bg-white/[0.05] backdrop-blur-2xl border border-slate-200 dark:border-white/[0.12] shadow-lg grid grid-cols-4 lg:inline-flex items-center gap-1 lg:gap-1.5 w-full lg:w-auto">
           {[
             { id: 'overview', label: lang === 'vi' ? 'Tổng quan' : 'Overview', icon: HeartPulse },
+            { id: 'progress', label: lang === 'vi' ? 'Tiến độ' : 'Progress', icon: TrendingUp },
             { id: 'roadmap', label: lang === 'vi' ? 'Lộ trình' : 'Roadmap', icon: Compass },
             { id: 'inbody', label: lang === 'vi' ? 'Body Check' : 'InBody', icon: Scale },
             { id: 'training', label: lang === 'vi' ? 'Tập luyện' : 'Training', icon: Dumbbell },
@@ -902,7 +926,7 @@ export const HealthView: React.FC<HealthViewProps> = ({
                     : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white/40 dark:hover:bg-white/[0.08] font-semibold'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <Icon className="hidden w-3.5 h-3.5 shrink-0 min-[420px]:block sm:w-4 sm:h-4" />
                 <span className="truncate">{tab.label}</span>
               </button>
             );
@@ -911,6 +935,15 @@ export const HealthView: React.FC<HealthViewProps> = ({
       </div>
 
       <Suspense fallback={<SubTabFallback />}>
+      {activeSubTab === 'progress' && (
+        <HealthProgressTab lang={lang} endDate={selectedDate || today} bodyPoints={bodyPoints} healthLogs={healthLogs}
+          meals={meals} workouts={workoutSessions} plans={plannedSessions} targets={nutritionSettings.targetSnapshots}
+          customExercises={customExercises} onOpenSource={(tab, date) => {
+            if (tab === 'training') setHistoryEntry({ date });
+            if (tab === 'nutrition' && date) setSelectedDate(date);
+            setActiveSubTab(tab);
+          }} />
+      )}
       {activeSubTab === 'roadmap' && (
         <RoadmapTab
           profile={ctgProfile}
@@ -961,16 +994,16 @@ export const HealthView: React.FC<HealthViewProps> = ({
           plannedSessions={plannedSessions}
           workoutSessions={workoutSessions}
           meals={meals}
-          healthLogs={healthLogs}
         />
       )}
 
       {activeSubTab === 'training' && (
         <TrainingTab
+          historyEntry={historyEntry}
           plannedSessions={plannedSessions}
           workoutSessions={workoutSessions}
           sportSessions={sportSessions}
-          userWeightKg={selectedLog.weightKg || ctgProfile.targetWeightKg}
+          userWeightKg={currentWeight}
           customExercises={customExercises}
           onAddCustomExercise={onAddCustomExercise}
           onDeleteCustomExercise={onDeleteCustomExercise}
@@ -1002,9 +1035,8 @@ export const HealthView: React.FC<HealthViewProps> = ({
         <NutritionTab
           meals={meals}
           profile={ctgProfile}
-          userWeightKg={effectiveWeight}
-          selectedDate={selectedDate}
-          onSelectDate={setSelectedDate}
+          userWeightKg={currentWeight}
+          initialDate={selectedDate}
           nutritionSettings={nutritionSettings}
           lang={lang}
           onAddMealLog={onAddMealLog}
@@ -1875,7 +1907,7 @@ export const HealthView: React.FC<HealthViewProps> = ({
         </div>
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
           {weeklyCorrelation.map((wk) => {
-            const maxKcal = Math.max(1, ...weeklyCorrelation.map((x) => x.avgDailyKcal), targetCalories);
+            const maxKcal = Math.max(1, ...weeklyCorrelation.map((x) => x.avgDailyKcal), ctgActivePhase?.targetKcal || targetCalories);
             const kcalPct = Math.min(100, Math.round((wk.avgDailyKcal / maxKcal) * 100));
             return (
               <div
@@ -2099,12 +2131,10 @@ export const HealthView: React.FC<HealthViewProps> = ({
               </div>
             </div>
 
-            {Object.keys(intake.values).length > 0 && (
+            {intake.hasMeals && selectedLog.protein === undefined && (
               <div className="mb-2 text-[10px] text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1">
                 <CheckCircle2 className="w-3 h-3" />
-                <span>{intake.fromHealthLog.length
-                  ? (lang === 'vi' ? 'Các chỉ số đã nhập trong nhật ký sức khỏe được ưu tiên.' : 'Values entered in the health log take priority.')
-                  : (lang === 'vi' ? 'Tổng từ các bữa ăn trong ngày.' : 'Totals from meals logged for this day.')}</span>
+                <span>{lang === 'vi' ? 'Đã tự động cộng dồn từ các bữa ăn trong ngày' : 'Auto-computed from logged meals'}</span>
               </div>
             )}
 

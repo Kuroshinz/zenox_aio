@@ -21,42 +21,6 @@ import { LAST_MINUTE_OF_DAY, minutesToTimeString, timeStringToMinutes } from './
 // Tasks & Goals
 // ---------------------------------------------------------------------------
 
-export function parseProductivityDate(value: string): string | undefined {
-  const text = value.trim();
-  const dmy = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
-  const iso = dmy
-    ? `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`
-    : text;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || Number(iso.slice(0, 4)) < 100) return undefined;
-  const parsed = new Date(iso + 'T00:00:00Z');
-  if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== iso) return undefined;
-  return iso;
-}
-
-export function parseProductivityTime(value: string): string | undefined {
-  const match = /^(\d{1,2}):?(\d{2})$/.exec(value.trim());
-  if (!match) return undefined;
-  const [, hour, minute] = match;
-  if (Number(hour) > 23 || Number(minute) > 59) return undefined;
-  return `${hour.padStart(2, '0')}:${minute}`;
-}
-
-export function validateTaskSchedule(date: string, start: string, end: string) {
-  const dueDate = parseProductivityDate(date);
-  const startTime = parseProductivityTime(start);
-  const endTime = parseProductivityTime(end);
-
-  if (date.trim() && !dueDate) return { error: 'date' } as const;
-  if ((start.trim() && !startTime) || (end.trim() && !endTime)) return { error: 'time' } as const;
-  if (endTime && !startTime) return { error: 'missingStart' } as const;
-  if (startTime && !dueDate) return { error: 'missingDate' } as const;
-  if (startTime === minutesToTimeString(LAST_MINUTE_OF_DAY) || (startTime && endTime && endTime <= startTime)) {
-    return { error: 'timeOrder' } as const;
-  }
-
-  return { dueDate, startTime, endTime };
-}
-
 /**
  * A task's progress counts its own status plus any completed sub-tasks, so the
  * goal progress bar moves as the user ticks sub-tasks off.

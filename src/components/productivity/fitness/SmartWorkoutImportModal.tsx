@@ -46,7 +46,7 @@ export interface SmartWorkoutImportModalProps {
   customExercises?: Exercise[];
   prs?: Record<string, { weightKg: number; reps: number }>;
   onLogWorkoutSession?: (session: Omit<WorkoutSession, 'id'>) => WorkoutSession;
-  onReviewPlannedSessions?: (plans: PlannedSession[]) => void;
+  onAddPlannedSession?: (session: PlannedSession) => void;
   onOpenSyncStudio?: () => void;
   lang?: 'vi' | 'en';
 }
@@ -134,7 +134,7 @@ export const SmartWorkoutImportModal: React.FC<SmartWorkoutImportModalProps> = (
   customExercises = [],
   prs = {},
   onLogWorkoutSession,
-  onReviewPlannedSessions,
+  onAddPlannedSession,
   onOpenSyncStudio,
   lang = 'vi',
 }) => {
@@ -260,16 +260,63 @@ export const SmartWorkoutImportModal: React.FC<SmartWorkoutImportModalProps> = (
     }
   };
 
-  const reviewActivePlan = () => {
-    if (!activeSnippet.exerciseGroups.length) return;
-    onReviewPlannedSessions?.([workoutSnippetToPlannedSession(activeSnippet, targetDayOfWeek)]);
+  // 2. Save active session as PlannedSession
+  const handleSaveActivePlannedSession = () => {
+    if (activeSnippet.exerciseGroups.length === 0) {
+      notifyWarning('Chưa có bài tập nào', 'Vui lòng nhập ít nhất 1 bài tập hợp lệ.');
+      return;
+    }
+
+    setIsProcessing(true);
+    try {
+      const planned = workoutSnippetToPlannedSession(activeSnippet, targetDayOfWeek);
+      if (onAddPlannedSession) {
+        onAddPlannedSession(planned);
+      }
+
+      notifySuccess(
+        'Đã tạo giáo án mới!',
+        `Đã thêm "${planned.title}" (${planned.prescriptions.length} bài) vào lịch ${targetDayOfWeek}! Bạn có thể đồng bộ ngay lên Google Calendar.`
+      );
+      onClose();
+    } catch (err: any) {
+      console.error('Lỗi khi tạo giáo án:', err);
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
-  const reviewAllPlans = () => {
-    const days = ['Thứ 2', 'Thứ 5', 'Thứ 3', 'Thứ 6', 'Thứ 4', 'Thứ 7', 'Chủ Nhật'];
-    const plans = parsedRoutines.flatMap((routine, index) => routine.exerciseGroups.length
-      ? [workoutSnippetToPlannedSession(routine, days[index % days.length])] : []);
-    if (plans.length) onReviewPlannedSessions?.(plans);
+  // 3. Save ALL routines into PlannedSessions (e.g. Upper A into Thứ 2, Upper B into Thứ 5)
+  const handleSaveAllRoutinesToPlan = () => {
+    if (parsedRoutines.length === 0 || parsedRoutines.every((r) => r.exerciseGroups.length === 0)) {
+      notifyWarning('Chưa có bài tập nào', 'Vui lòng kiểm tra lại dữ liệu bài tập.');
+      return;
+    }
+
+    setIsProcessing(true);
+    try {
+      const DAYS_SEQUENCE = ['Thứ 2', 'Thứ 5', 'Thứ 3', 'Thứ 6', 'Thứ 4', 'Thứ 7', 'Chủ Nhật'];
+      let addedCount = 0;
+
+      parsedRoutines.forEach((routine, idx) => {
+        if (routine.exerciseGroups.length > 0) {
+          const day = DAYS_SEQUENCE[idx % DAYS_SEQUENCE.length];
+          const planned = workoutSnippetToPlannedSession(routine, day);
+          onAddPlannedSession?.(planned);
+          addedCount++;
+        }
+      });
+
+      notifySuccess(
+        'Đã nạp toàn bộ giáo án tuần!',
+        `Đã thêm thành công cả ${addedCount} buổi tập (${parsedRoutines.map((r) => r.workoutTitle).join(', ')}) vào lịch tuần! Sẵn sàng đồng bộ Google Calendar.`
+      );
+      onClose();
+    } catch (err: any) {
+      console.error('Lỗi khi lưu các giáo án:', err);
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
   return (
@@ -644,29 +691,29 @@ export const SmartWorkoutImportModal: React.FC<SmartWorkoutImportModalProps> = (
             </button>
 
             {/* Option B: If multiple routines, Save ALL routines to Mesocycle */}
-            {onReviewPlannedSessions && (parsedRoutines.length > 1 ? (
+            {parsedRoutines.length > 1 ? (
               <button
                 type="button"
                 disabled={isProcessing}
-                onClick={reviewAllPlans}
+                onClick={handleSaveAllRoutinesToPlan}
                 className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold cursor-pointer transition-colors disabled:opacity-40 shadow-sm"
-                title="Xem trước các buổi trên lịch tuần"
+                title="Lưu cả Upper A (Thứ 2) và Upper B (Thứ 5) vào giáo án tuần để đồng bộ Google Calendar"
               >
                 <Calendar className="w-3.5 h-3.5 text-white/80" />
-                <span>Xem trước {parsedRoutines.length} buổi</span>
+                <span>Lưu CẢ {parsedRoutines.length} Buổi Vào Giáo Án Tuần</span>
               </button>
             ) : (
               <button
                 type="button"
                 disabled={isProcessing || activeSnippet.exerciseGroups.length === 0}
-                onClick={reviewActivePlan}
+                onClick={handleSaveActivePlannedSession}
                 className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold cursor-pointer transition-colors disabled:opacity-40 shadow-sm"
-                title="Xem trước buổi tập trên lịch tuần"
+                title="Lưu các bài tập này thành Giáo án mẫu để áp dụng hàng tuần và đồng bộ Google Calendar"
               >
                 <Calendar className="w-3.5 h-3.5 text-white/80" />
-                <span>Xem trước lịch tuần</span>
+                <span>Lưu Thành Giáo Án Mới</span>
               </button>
-            ))}
+            )}
           </div>
         </div>
       </div>

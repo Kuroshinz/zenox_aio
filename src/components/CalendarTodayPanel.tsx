@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef } from 'react';
-import { Bell, CalendarDays, Plus, Sparkles, X } from 'lucide-react';
+import { Bell, CalendarDays, Plus, HeartPulse, X } from 'lucide-react';
 import type { CalendarEvent } from '../types/calendar';
 import type { useCalendarNotices } from '../hooks/useCalendarNotices';
 import './calendarMobileGlass.css';
@@ -7,15 +7,15 @@ import './calendarMobileGlass.css';
 type CalendarNotices = ReturnType<typeof useCalendarNotices>;
 const button = 'zenox-calendar-touch rounded-xl px-3 text-sm font-semibold hover:bg-slate-500/10 focus-visible:outline-2 focus-visible:outline-rose-400';
 
-export function CalendarMobileActions({ lang, onToday, onAdd, onPlan }: {
-  lang: 'vi' | 'en'; onToday: () => void; onAdd: () => void; onPlan: () => void;
+export function CalendarMobileActions({ lang, onToday, onAdd, onHealth }: {
+  lang: 'vi' | 'en'; onToday: () => void; onAdd: () => void; onHealth: () => void;
 }) {
   const vi = lang === 'vi';
   return (
     <nav aria-label={vi ? 'Thao tác lịch' : 'Calendar actions'} className="zenox-calendar-mobile-bar zenox-calendar-glass">
       <button type="button" onClick={onToday}><CalendarDays size={19} />{vi ? 'Hôm nay' : 'Today'}</button>
       <button type="button" onClick={onAdd}><Plus size={19} />{vi ? 'Thêm nhanh' : 'Quick add'}</button>
-      <button type="button" onClick={onPlan}><Sparkles size={19} />{vi ? 'Lập kế hoạch' : 'Plan'}</button>
+      <button type="button" onClick={onHealth}><HeartPulse size={19} />{vi ? 'Sức khỏe' : 'Health'}</button>
     </nav>
   );
 }

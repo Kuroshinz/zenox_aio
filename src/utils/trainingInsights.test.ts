@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { SetLog, WorkoutSession } from '../types/productivity';
-import { buildTrainingInsights, filterTrainingHistory } from './trainingInsights';
+import { buildTrainingHistoryCsv, buildTrainingInsights, filterTrainingHistory, summarizeTrainingHistory } from './trainingInsights';
 
 const set = (weightKg: number, reps = 8, setType?: SetLog['setType']): SetLog =>
   ({ id: 'set', exerciseId: 'bench-press', setIndex: 0, weightKg, reps, setType, rir: 0 });
@@ -33,4 +33,24 @@ test('month, exercise and stable routine identity combine, and volume sums withi
   const volume = buildTrainingInsights([first, second], 'bench-press', 4, '2026-12-04', 'volume');
   assert.equal(volume.buckets.at(-1)?.value, 400);
   assert.deepEqual(volume.buckets.slice(0, -1).map(({ value }) => value), [null, null, null]);
+});
+
+test('exercise-filtered totals and CSV use the selected exercise only', () => {
+  const session = workout('mixed', '2026-12-04', [
+    set(30), { ...set(60, 3, 'warmup'), setIndex: Number.NaN }, set(80, 0),
+    { ...set(100), exerciseId: 'lat-row' },
+  ]);
+  const attendance = workout('attendance', '2026-12-03', []);
+  const sessions = [session, attendance];
+  const name = (id: string) => id;
+
+  assert.deepEqual(summarizeTrainingHistory(sessions, 'bench-press'), { sets: 1, volume: 240 });
+  assert.deepEqual(summarizeTrainingHistory(sessions), { sets: 2, volume: 1040 });
+  const csv = buildTrainingHistoryCsv(sessions, 'bench-press', name);
+  assert.equal(csv.split('\r\n').length, 3);
+  assert.match(csv, /"bench-press","1","30","8","0"/);
+  assert.match(csv, /"bench-press","2","60","3","0"/);
+  assert.match(csv, /"warmup"/);
+  assert.doesNotMatch(csv, /lat-row|attendance/);
+  assert.match(buildTrainingHistoryCsv(sessions, undefined, name), /"attendance"/);
 });

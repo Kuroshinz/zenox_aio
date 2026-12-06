@@ -71,9 +71,14 @@ import {
   parseVnDate,
   formatDateString,
   parseAnyDateStr,
+  getCtgTrainingMonths,
 } from '../../../utils/fitnessMetrics';
 export { parseVnDate };
-import { notifyInfo, notifySuccess } from '../../../utils/notify';
+import { notifyInfo, notifySuccess, notifyWarning } from '../../../utils/notify';
+import { usePersistentState } from '../../../hooks/usePersistentState';
+import { hasValidRoadmapPhaseDates, readRoadmapDraft, type RoadmapDraft } from '../../../utils/roadmapDraft';
+import { parseTaskDate } from '../../../utils/taskScheduleInput';
+import { isUsableDailyTarget } from '../../../utils/dailyMacroTargets';
 import { CtgTrajectoryChart } from './CtgTrajectoryChart';
 import { CtgWeeklyAdvisor } from './CtgWeeklyAdvisor';
 import { CtgCalendarSyncModal } from './CtgCalendarSyncModal';
@@ -113,6 +118,11 @@ interface RoadmapTabProps {
   onScheduleSessionToCalendar?: (title: string, date: string, color: string) => void;
   onClearWorkoutEventsFromCalendar?: () => Promise<number> | number | void;
 }
+
+const WIZARD_REFERENCE = {
+  male: { bodyFat: [12, 16, 22, 27], targetFat: [15, 18, 22], ffmi: [17, 19, 22], maxFfmi: 24.5 },
+  female: { bodyFat: [16, 20, 24, 30, 35], targetFat: [20, 23, 27], ffmi: [17, 18, 19.5], maxFfmi: 21.2 },
+};
 
 export function getPhaseStatus(phase: CtgRoadmapPhase, activePhaseId?: string): 'completed' | 'current' | 'upcoming' {
   if (activePhaseId && phase.id === activePhaseId) return 'current';
@@ -160,6 +170,7 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
   // Modal states
   const [showWizardModal, setShowWizardModal] = useState(false);
   const [showRoadmapManagerModal, setShowRoadmapManagerModal] = useState(false);
+  const [viewingSavedRoadmap, setViewingSavedRoadmap] = useState<CtgPeriodizedRoadmap | null>(null);
   const [showDeleteConfirmModal, setShowDeleteConfirmModal] = useState(false);
   const [showAddPhaseModal, setShowAddPhaseModal] = useState(false);
   const [editingPhase, setEditingPhase] = useState<CtgRoadmapPhase | null>(null);
@@ -192,14 +203,58 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
   const [wizHeight, setWizHeight] = useState<string>(String(profile.heightCm || 172));
   const [wizWeight, setWizWeight] = useState<string>(String(profile.targetWeightKg || 68));
   const [wizBodyFat, setWizBodyFat] = useState<string>(String(profile.targetBodyFatPct || 18));
+  const [wizTrainingMonths, setWizTrainingMonths] = useState('');
   const [wizStartDate, setWizStartDate] = useState(() => formatDateString(new Date()));
   const [wizTargetBfPct, setWizTargetBfPct] = useState<number>(profile.sex === 'female' ? 20.0 : 12.0);
   const [wizTargetFfmi, setWizTargetFfmi] = useState<number>(profile.sex === 'female' ? 19.5 : 22.0);
+  const [wizTitle, setWizTitle] = useState('');
   const [wizSteps, setWizSteps] = useState<number>(profile.stepGoal || 8000);
   const [wizTrainDays, setWizTrainDays] = useState<number>(4);
   const [wizTrainDuration, setWizTrainDuration] = useState<number>(60);
   const [wizSelectedSport, setWizSelectedSport] = useState<string>('running');
   const [wizSports, setWizSports] = useState<{ id: string; name: string; met: number; minutes: number; sessionsPerWeek: number }[]>([]);
+  const [storedDraft, , persistDraft] = usePersistentState<RoadmapDraft | null>('gcal_ctg_roadmap_draft', null);
+  const [savingDraft, setSavingDraft] = useState(false);
+  const draft = readRoadmapDraft(storedDraft);
+
+  const resumeDraft = () => {
+    if (!draft) return;
+    setWizSex(draft.sex);
+    setWizHeight(draft.height);
+    setWizWeight(draft.weight);
+    setWizBodyFat(draft.bodyFat);
+    setWizTrainingMonths(draft.trainingMonths);
+    setWizStartDate(draft.startDate);
+    setWizTitle(draft.title);
+    setWizTargetBfPct(draft.targetFat);
+    setWizTargetFfmi(draft.targetFfmi);
+    setWizSteps(draft.steps);
+    setWizTrainDays(draft.trainDays);
+    setWizTrainDuration(draft.trainDuration);
+    setWizSelectedSport('running');
+    setWizSports(draft.sports);
+    setWizardStep(draft.step);
+    setShowWizardModal(true);
+  };
+
+  const saveDraft = async () => {
+    setSavingDraft(true);
+    try {
+      const saved = await persistDraft({
+        version: 1, updatedAt: Date.now(), step: wizardStep, sex: wizSex, height: wizHeight, weight: wizWeight,
+        bodyFat: wizBodyFat, trainingMonths: wizTrainingMonths, startDate: wizStartDate, title: wizTitle,
+        targetFat: wizTargetBfPct, targetFfmi: wizTargetFfmi, steps: wizSteps, trainDays: wizTrainDays,
+        trainDuration: wizTrainDuration, sports: wizSports,
+      });
+      if (saved) {
+        notifySuccess('Đã lưu bản nháp trên thiết bị');
+      } else {
+        notifyWarning('Chưa lưu được bản nháp', 'Giữ cửa sổ này mở và thử lưu lại.');
+      }
+    } finally {
+      setSavingDraft(false);
+    }
+  };
 
   // Manual Add Phase Form States
   const [newPhaseName, setNewPhaseName] = useState('Giai đoạn Tăng cơ');
@@ -250,14 +305,34 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
   const currentLbm = Math.round(currentWeight * (1 - currentBf / 100) * 10) / 10;
   const currentFfmi = Math.round(((currentLbm / (curHeightM * curHeightM)) + 6.1 * (1.8 - curHeightM)) * 10) / 10;
 
-  const openWizard = () => {
-    setWizSex(profile.sex || 'male');
-    setWizHeight(String(profile.heightCm || 172));
-    setWizWeight(String(currentWeight || 68));
-    setWizBodyFat(String(currentBf || 18));
-    setWizTargetBfPct(profile.sex === 'female' ? 20 : 15);
-    setWizTargetFfmi(profile.sex === 'female' ? 19.5 : 22);
-    setWizStartDate(formatDateString(new Date()));
+  const openWizard = (source?: CtgPeriodizedRoadmap) => {
+    const now = new Date();
+    const sex = source?.sex ?? profile.sex ?? 'male';
+    const first = source?.phases[0];
+    const last = source?.phases.at(-1);
+    const minFat = sex === 'female' ? 14 : 8;
+    const maxFat = sex === 'female' ? 38 : 35;
+    const latestMeasurement = (bodyPoints ?? []).reduce<BodyPoint | undefined>((latest, point) =>
+      !latest || point.date > latest.date || (point.date === latest.date && point.createdAt > latest.createdAt)
+        ? point : latest, undefined);
+    const weight = source?.initialWeightKg ?? first?.startWeightKg ?? latestMeasurement?.weightKg;
+    const bodyFat = source?.initialBodyFatPct ?? first?.startBodyFatPct ?? latestMeasurement?.bodyFatPct;
+    const completedMonths = source?.trainingMonths ?? getCtgTrainingMonths(profile.trainingStartDate, now);
+    const activity = source?.activityInputs;
+    setWizSex(sex);
+    setWizHeight(String(source?.heightCm ?? (profile.heightCm || '')));
+    setWizWeight(weight === undefined ? '' : String(weight));
+    setWizBodyFat(bodyFat === undefined ? '' : String(bodyFat));
+    setWizTargetBfPct(Math.max(minFat, Math.min(maxFat, source?.targetBodyFatPct ?? last?.targetBodyFatPct ?? (sex === 'female' ? 20 : 15))));
+    setWizTargetFfmi(Math.max(16, Math.min(WIZARD_REFERENCE[sex].maxFfmi, source?.targetFfmi ?? last?.targetFfmi ?? (sex === 'female' ? 19.5 : 22))));
+    setWizTrainingMonths(completedMonths === undefined ? '' : String(completedMonths));
+    setWizSteps(activity?.steps ?? profile.stepGoal ?? 8000);
+    setWizTrainDays(activity?.trainDays ?? 4);
+    setWizTrainDuration(activity?.trainDurationMin ?? 60);
+    setWizSports(activity?.sports ?? []);
+    setWizSelectedSport('running');
+    setWizStartDate(formatDateString(now));
+    setWizTitle(source?.title ? `${source.title.slice(0, 69)} — bản mới` : '');
     setWizardStep(0);
     setShowWizardModal(true);
   };
@@ -428,6 +503,7 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
         overrides: {
           ...(nutritionSettings?.overrides || {}),
           [goalKey]: {
+            source: 'roadmap',
             kcal: phase.targetKcal,
             protein: phase.macros.protein,
             carbs: phase.macros.carbs,
@@ -676,6 +752,9 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
   const curW = Number(wizWeight);
   const curH = Number(wizHeight);
   const curBf = Number(wizBodyFat);
+  const trainingMonths = Number(wizTrainingMonths);
+  const validTrainingMonths = wizTrainingMonths.trim() !== '' && Number.isInteger(trainingMonths) &&
+    trainingMonths >= 0 && trainingMonths <= 600;
   const validBody = curH >= 120 && curH <= 220 && curW >= 30 && curW <= 250 &&
     curBf >= 4 && curBf <= 55 && formatDateString(parseAnyDateStr(wizStartDate)) === wizStartDate;
   const validActivity = wizSteps >= 0 && wizSteps <= 50000 &&
@@ -687,6 +766,11 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
   const heightM = curH / 100;
   const ffmiAdjustment = 6.1 * (1.8 - heightM);
   const curFfmi = validBody ? curLbm / heightM ** 2 + ffmiAdjustment : 0;
+  const reference = WIZARD_REFERENCE[wizSex];
+  const minTargetFat = wizSex === 'female' ? 14 : 8;
+  const maxTargetFat = wizSex === 'female' ? 38 : 35;
+  const validTargets = wizTargetBfPct >= minTargetFat && wizTargetBfPct <= maxTargetFat &&
+    wizTargetFfmi >= 16 && wizTargetFfmi <= reference.maxFfmi;
   const targetLbm = (wizTargetFfmi - ffmiAdjustment) * heightM ** 2;
   const wizardTargetWeight = targetLbm / (1 - wizTargetBfPct / 100);
   const energy = estimateCtgRoadmapEnergy(curW, curH, curLbm, {
@@ -694,19 +778,35 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
   });
 
   const wizardRoadmap = useMemo(() => {
-    if (!showWizardModal || wizardStep !== 3 || !validBody || !validActivity) return null;
-    return generateCtgPeriodizedRoadmap({
+    if (!showWizardModal || wizardStep !== 3 || !validBody || !validTrainingMonths || !validActivity || !validTargets) return null;
+    const roadmap = generateCtgPeriodizedRoadmap({
       sex: wizSex, heightCm: curH, currentWeightKg: curW, currentBodyFatPct: curBf,
       targetFfmi: wizTargetFfmi, targetBodyFatPct: wizTargetBfPct, steps: wizSteps,
+      trainingMonths,
       trainDays: wizTrainDays, trainDurationMin: wizTrainDuration, otherSports: wizSports, startDate: wizStartDate,
     });
-  }, [showWizardModal, wizardStep, validBody, validActivity, wizSex, curH, curW, curBf,
+    return {
+      ...roadmap,
+      activityInputs: { steps: wizSteps, trainDays: wizTrainDays, trainDurationMin: wizTrainDuration, sports: wizSports },
+    };
+  }, [showWizardModal, wizardStep, validBody, validTrainingMonths, validActivity, validTargets, wizSex, curH, curW, curBf, trainingMonths,
     wizTargetFfmi, wizTargetBfPct, wizSteps, wizTrainDays, wizTrainDuration, wizSports, wizStartDate]);
+  const wizardEndDate = parseTaskDate(wizardRoadmap?.phases.at(-1)?.endDate ?? '');
+  const lockedTargetDays = wizardEndDate ? Object.entries(nutritionSettings?.targetSnapshots ?? {})
+    .filter(([date, target]) => date >= wizStartDate && date <= wizardEndDate && isUsableDailyTarget(target)).length : 0;
 
   const handleCommitWizardRoadmap = (activate: boolean) => {
+    if (savingDraft) return;
     const last = wizardRoadmap?.phases.at(-1);
     if (!wizardRoadmap || !last || (activate && wizStartDate > today)) return;
-    const newRoadmap = { ...wizardRoadmap, title: 'Lộ trình ' + curW + ' kg → ' + last.targetWeightKg + ' kg' };
+    const newRoadmap = {
+      ...wizardRoadmap,
+      title: wizTitle.trim() || `Lộ trình ${curW} kg → ${last.targetWeightKg} kg`,
+    };
+    if (!hasValidRoadmapPhaseDates(newRoadmap)) {
+      notifyWarning('Khoảng ngày của lộ trình chưa hợp lệ', 'Kiểm tra ngày bắt đầu trước khi lưu.');
+      return;
+    }
     if (activate) {
       onUpdateCtgPeriodizedRoadmap?.(newRoadmap);
       const phase = newRoadmap.phases.find((item) => item.id === newRoadmap.activePhaseId) ?? newRoadmap.phases[0];
@@ -719,12 +819,30 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
       });
       notifySuccess('Đã lưu lộ trình', 'Bạn có thể kích hoạt sau trong thư viện lộ trình.');
     }
+    void persistDraft(null);
     setShowWizardModal(false);
   };
 
   return (
     <div className="space-y-6 animate-fadeIn pb-12">
       <CompetitionMilestoneCard milestone={profile.competition} onChange={(competition) => onUpdateProfile({ competition })} />
+      {draft && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 text-sm dark:border-white/10">
+          <div className="min-w-0">
+            <p className="font-semibold">{draft.title.trim() || 'Bản nháp lộ trình'}</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Bước {draft.step + 1}/4 · Lưu trên thiết bị này</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={() => void persistDraft(null)}
+              className="rounded-lg border border-slate-300 px-2.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:border-white/15 dark:text-slate-300 dark:hover:bg-white/10 cursor-pointer">
+              Xóa nháp
+            </button>
+            <button type="button" onClick={resumeDraft} className="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white cursor-pointer">
+              Tiếp tục bản nháp
+            </button>
+          </div>
+        </div>
+      )}
       {/* Applied Banner Toast Alert */}
       {appliedBanner && (
         <div className="rounded-2xl border border-emerald-500/40 bg-emerald-950/40 p-4 text-xs text-emerald-200 flex items-start gap-3 animate-fadeIn">
@@ -764,7 +882,7 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
             <button
               type="button"
-              onClick={openWizard}
+              onClick={() => openWizard()}
               className="px-6 py-3.5 rounded-2xl bg-linear-to-r from-rose-600 via-rose-500 to-red-600 hover:from-rose-500 hover:to-red-500 text-white text-sm font-black transition-all cursor-pointer shadow-[0_4px_20px_rgba(244,63,94,0.4)] flex items-center gap-2"
             >
               <Sparkles className="w-4 h-4 text-white" />
@@ -839,7 +957,7 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={openWizard}
+                  onClick={() => openWizard()}
                   className="px-3.5 py-2 rounded-xl bg-linear-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 text-white text-xs font-bold transition-all cursor-pointer shadow-md flex items-center gap-1.5"
                   title="Mở Wizard thiết lập lại lộ trình chu kỳ"
                 >
@@ -1541,6 +1659,12 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
             </div>
 
             {/* Stepper Tabs */}
+            <div className="flex justify-end">
+              <button type="button" onClick={() => void saveDraft()} disabled={savingDraft}
+                className="inline-flex items-center gap-2 rounded-lg border border-white/20 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
+                <Save className="size-4" aria-hidden="true" />{savingDraft ? 'Đang lưu…' : 'Lưu bản nháp'}
+              </button>
+            </div>
             <div className="grid grid-cols-4 gap-2 text-center text-xs font-bold">
               {[
                 { idx: 0, label: '1. Thể trạng' },
@@ -1635,12 +1759,47 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
                   </div>
                 </div>
 
+                <details className="rounded-xl border border-white/10 bg-white/5 p-3">
+                  <summary className="cursor-pointer font-semibold text-white/80">Chọn mốc mỡ cơ thể tham khảo</summary>
+                  <p className="my-2 text-white/60">Chọn giá trị gần với số đo của bạn rồi chỉnh lại nếu cần.</p>
+                  <div className="flex flex-wrap gap-2">
+                    {reference.bodyFat.map((value) => (
+                      <button key={value} type="button" aria-pressed={curBf === value}
+                        onClick={() => setWizBodyFat(String(value))}
+                        className="rounded-lg border border-white/15 px-3 py-2 text-white aria-pressed:border-rose-400 aria-pressed:bg-rose-500/20">
+                        {value}%
+                      </button>
+                    ))}
+                  </div>
+                </details>
+
                 <label className="block space-y-1.5 text-white/70">
                   <span>Ngày bắt đầu lộ trình</span>
                   <input type="date" value={wizStartDate} onChange={(e) => setWizStartDate(e.target.value)}
                     className="block w-full rounded-xl border border-white/10 bg-white/5 px-4 py-2.5 text-white scheme-dark" />
                 </label>
                 {!validBody && <p className="text-amber-300">Nhập chiều cao 120–220 cm, cân nặng 30–250 kg, mỡ cơ thể 4–55% và ngày bắt đầu.</p>}
+
+                <div className="space-y-1.5">
+                  <label htmlFor="ctg-wizard-training-months" className="block font-semibold text-white/80">
+                    Số tháng đã tập gym hoặc tập kháng lực
+                  </label>
+                  <input
+                    id="ctg-wizard-training-months" type="number" min={0} max={600} step={1}
+                    value={wizTrainingMonths} placeholder="Ví dụ: 3"
+                    onChange={(e) => setWizTrainingMonths(e.target.value)}
+                    aria-describedby="ctg-wizard-training-months-help"
+                    aria-invalid={wizTrainingMonths !== '' && !validTrainingMonths}
+                    className="w-full rounded-xl border border-white/10 bg-white/5 px-4 py-2.5 text-white focus:border-rose-500 focus:outline-none"
+                  />
+                  <p id="ctg-wizard-training-months-help" className="text-white/60">
+                    Nhập số tháng thực sự tập, bỏ qua các đợt nghỉ dài. Nhập 0 nếu chưa đủ một tháng.
+                    Lộ trình lấy số đo hiện tại làm điểm xuất phát.
+                  </p>
+                  {wizTrainingMonths !== '' && !validTrainingMonths && (
+                    <p className="text-amber-300">Nhập số tháng nguyên từ 0 đến 600.</p>
+                  )}
+                </div>
 
                 {/* Instant Computation preview */}
                 <div className="p-4 rounded-2xl bg-white/5 border border-white/5 flex items-center justify-between font-mono">
@@ -1664,7 +1823,7 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
                   <button
                     type="button"
                     onClick={() => setWizardStep(1)}
-                    disabled={!validBody}
+                    disabled={!validBody || !validTrainingMonths}
                     className="disabled:opacity-40 disabled:cursor-not-allowed px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold cursor-pointer transition-colors flex items-center gap-2"
                   >
                     <span>Tiếp tục: Hoạt động</span>
@@ -1827,55 +1986,66 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
               <div className="space-y-4 animate-fadeIn text-xs">
                 <div className="p-4 rounded-2xl bg-white/5 border border-white/5 space-y-3">
                   <div className="flex items-center justify-between">
-                    <label className="text-white/80 font-bold">% Mỡ Mục Tiêu Tham Khảo (Target Body Fat)</label>
-                    <span className="text-base font-extrabold font-mono text-orange-400">~{wizTargetBfPct}%</span>
+                    <label htmlFor="ctg-roadmap-target-fat" className="text-white/80 font-bold">Mỡ cơ thể mục tiêu (%)</label>
+                    <span className="text-white/60">Hiện tại {curBf}%</span>
                   </div>
                   <input
-                    type="range"
-                    min={wizSex === 'female' ? 14 : 8}
-                    max={wizSex === 'female' ? 38 : 35}
-                    step={0.5}
-                    value={wizTargetBfPct}
+                    id="ctg-roadmap-target-fat" type="number"
+                    min={minTargetFat} max={maxTargetFat} step={0.1}
+                    value={wizTargetBfPct || ''}
                     onChange={(e) => setWizTargetBfPct(Number(e.target.value))}
-                    className="w-full accent-rose-500 cursor-pointer"
+                    className="w-full rounded-lg border border-white/15 bg-black/30 px-3 py-2 text-white"
                   />
-                  <div className="flex justify-between text-[10px] text-white/40 font-mono">
-                    <span>{wizSex === 'female' ? '~14% (Gọn lean)' : '~8% (Gọn lean)'}</span>
-                    <span>{wizSex === 'female' ? '~22% (Tham khảo nữ)' : '~15% (Tham khảo nam)'}</span>
-                    <span>{wizSex === 'female' ? '38%' : '35%'}</span>
+                  <div className="flex flex-wrap gap-2">
+                    {reference.targetFat.map((value) => (
+                      <button key={value} type="button" aria-pressed={wizTargetBfPct === value}
+                        onClick={() => setWizTargetBfPct(value)}
+                        className="rounded-lg border border-white/15 px-3 py-1.5 text-white aria-pressed:border-rose-400 aria-pressed:bg-rose-500/20">
+                        {value}%
+                      </button>
+                    ))}
                   </div>
                 </div>
 
                 <div className="p-4 rounded-2xl bg-white/5 border border-white/5 space-y-3">
                   <div className="flex items-center justify-between">
-                    <label className="text-white/80 font-bold">Chỉ Số Cơ Nạc FFMI Mục Tiêu</label>
-                    <span className="text-base font-extrabold font-mono text-emerald-400">FFMI {wizTargetFfmi}</span>
+                    <label htmlFor="ctg-roadmap-target-ffmi" className="text-white/80 font-bold">FFMI mục tiêu</label>
+                    <span className="text-white/60">Hiện tại {curFfmi.toFixed(1)}</span>
                   </div>
                   <input
-                    type="range"
-                    min={17}
-                    max={wizSex === 'female' ? 21.2 : 24.5}
-                    step={0.1}
-                    value={wizTargetFfmi}
+                    id="ctg-roadmap-target-ffmi" type="number"
+                    min={16} max={reference.maxFfmi} step={0.1}
+                    value={wizTargetFfmi || ''}
                     onChange={(e) => setWizTargetFfmi(Number(e.target.value))}
-                    className="w-full accent-rose-500 cursor-pointer"
+                    className="w-full rounded-lg border border-white/15 bg-black/30 px-3 py-2 text-white"
                   />
-                  <div className="flex justify-between text-[10px] text-white/40 font-mono">
-                    <span>17.0 (Người mới)</span>
-                    <span>20.0 (Tập lâu năm)</span>
-                    <span>{wizSex === 'female' ? '21.2 (Đỉnh nữ)' : '24.5 (Đỉnh nam)'}</span>
+                  <div className="flex flex-wrap gap-2">
+                    {reference.ffmi.map((value) => (
+                      <button key={value} type="button" aria-pressed={wizTargetFfmi === value}
+                        onClick={() => setWizTargetFfmi(value)}
+                        className="rounded-lg border border-white/15 px-3 py-1.5 text-white aria-pressed:border-rose-400 aria-pressed:bg-rose-500/20">
+                        FFMI {value}
+                      </button>
+                    ))}
                   </div>
                 </div>
+
+                <label className="block space-y-1.5 font-semibold text-white/80">
+                  <span>Tên lộ trình (tùy chọn)</span>
+                  <input type="text" maxLength={80} value={wizTitle} onChange={(e) => setWizTitle(e.target.value)}
+                    className="block w-full rounded-lg border border-white/15 bg-black/30 px-3 py-2 text-white" />
+                </label>
+                {!validTargets && <p className="text-amber-300">Nhập mỡ mục tiêu từ {minTargetFat}–{maxTargetFat}% và FFMI từ 16–{reference.maxFfmi}.</p>}
 
                 {/* Target calculation results */}
                 <div className="grid grid-cols-2 gap-3 font-mono">
                   <div className="p-3.5 rounded-2xl bg-white/5 border border-white/5">
                     <span className="text-[10px] uppercase text-white/40 block font-sans">Cân Nặng Đích Đến</span>
-                    <span className="text-xl font-extrabold text-white">{wizardTargetWeight.toFixed(1)} kg</span>
+                    <span className="text-xl font-extrabold text-white">{validTargets ? `${wizardTargetWeight.toFixed(1)} kg` : '—'}</span>
                   </div>
                   <div className="p-3.5 rounded-2xl bg-emerald-500/15 border border-emerald-500/25">
                     <span className="text-[10px] uppercase text-emerald-400 block font-sans">Khối Nạc Đích Đến</span>
-                    <span className="text-xl font-extrabold text-emerald-300">{targetLbm.toFixed(1)} kg LBM</span>
+                    <span className="text-xl font-extrabold text-emerald-300">{validTargets ? `${targetLbm.toFixed(1)} kg` : '—'}</span>
                   </div>
                 </div>
 
@@ -1890,7 +2060,8 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
                   <button
                     type="button"
                     onClick={() => setWizardStep(3)}
-                    className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold cursor-pointer transition-colors flex items-center gap-2"
+                    disabled={!validTargets}
+                    className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold cursor-pointer transition-colors flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <span>Xem báo cáo</span>
                     <ArrowRight className="w-4 h-4" />
@@ -1902,7 +2073,8 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
             {wizardStep === 3 && wizardRoadmap && (
               <CtgRoadmapPreview
                 roadmap={wizardRoadmap}
-                targetBodyFatPct={wizTargetBfPct}
+                title={wizTitle.trim()}
+                impact={{ plannedWorkoutsPerWeek: plannedSessions.length, lockedTargetDays }}
                 canActivate={wizStartDate <= today && Boolean(onUpdateCtgPeriodizedRoadmap)}
                 onBack={() => setWizardStep(2)}
                 onSave={onSaveCtgRoadmap && (() => handleCommitWizardRoadmap(false))}
@@ -1962,6 +2134,7 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
                         </div>
                         <div className="text-xs text-white/60 flex flex-wrap items-center gap-2">
                           <span>{phaseCount} giai đoạn</span>
+                          {rm.trainingMonths !== undefined && <span>· Đã tập {rm.trainingMonths} tháng khi lập</span>}
                           {firstP && lastP && (
                             <>
                               <span>·</span>
@@ -1977,7 +2150,15 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {firstP && (
+                          <button type="button" onClick={() => {
+                            setShowRoadmapManagerModal(false);
+                            setViewingSavedRoadmap(rm);
+                          }} className="rounded-xl border border-white/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/10">
+                            Xem báo cáo
+                          </button>
+                        )}
                         {!isActive && (
                           <button
                             type="button"
@@ -2018,6 +2199,28 @@ export const RoadmapTab: React.FC<RoadmapTabProps> = ({
               })}
             </div>
           </div>
+        </div>
+      )}
+
+      {viewingSavedRoadmap && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
+          <section role="dialog" aria-modal="true" aria-label="Báo cáo lộ trình đã lưu"
+            className="max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-3xl border border-white/15 bg-[#0b0307] p-5 sm:p-7">
+            <CtgRoadmapPreview
+              roadmap={viewingSavedRoadmap}
+              title={viewingSavedRoadmap.title}
+              onBack={() => {
+                setViewingSavedRoadmap(null);
+                setShowRoadmapManagerModal(true);
+              }}
+            />
+            <button type="button" onClick={() => {
+              openWizard(viewingSavedRoadmap);
+              setViewingSavedRoadmap(null);
+            }} className="rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-rose-500">
+              Dùng thông số để lập lộ trình mới
+            </button>
+          </section>
         </div>
       )}
 

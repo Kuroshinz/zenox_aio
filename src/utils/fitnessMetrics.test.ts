@@ -24,6 +24,8 @@ import {
   BALANCED_MEAL_COMBOS,
   generateCtgPeriodizedRoadmap,
   estimateCtgRoadmapEnergy,
+  getCtgProfileAge,
+  getCtgTrainingMonths,
   calculatePhaseNutrition,
   calculateCronometerNutrientScores,
   calculateMuscleVolumeLandmarks,
@@ -258,6 +260,56 @@ assert(
   activeRoadmap.phases.slice(1).every((phase, index) => phase.startDate === activeRoadmap.phases[index].endDate),
   'Simulated phases remain contiguous after choosing a start date',
 );
+
+const trainedInputs = {
+  ...roadmapInputs, heightCm: 177, currentWeightKg: 71, currentBodyFatPct: 14, targetFfmi: 21,
+};
+const beginnerPlan = generateCtgPeriodizedRoadmap({ ...trainedInputs, trainingMonths: 0 });
+const threeMonthPlan = generateCtgPeriodizedRoadmap({ ...trainedInputs, trainingMonths: 3 });
+const oneYearPlan = generateCtgPeriodizedRoadmap({ ...trainedInputs, trainingMonths: 12 });
+const firstTrainedPhase = threeMonthPlan.phases[0];
+assert(threeMonthPlan.trainingMonths === 3, 'The roadmap stores months already trained');
+assert(firstTrainedPhase.phaseType === 'bulk' && firstTrainedPhase.startWeightKg === 71,
+  'A lifter already within the body-fat target can start with a muscle-gain phase');
+assert(firstTrainedPhase.startLbmKg === beginnerPlan.phases[0].startLbmKg &&
+  firstTrainedPhase.startLbmKg === oneYearPlan.phases[0].startLbmKg,
+  'Starting lean mass is measured independently of training experience');
+assert(beginnerPlan.phases[0].targetLbmKg > firstTrainedPhase.targetLbmKg &&
+  firstTrainedPhase.targetLbmKg > oneYearPlan.phases[0].targetLbmKg,
+  'Training history affects projected gain for the same starting body composition');
+
+const maintenancePlan = generateCtgPeriodizedRoadmap({
+  ...trainedInputs, currentBodyFatPct: 16, targetFfmi: 18, targetBodyFatPct: 17, trainingMonths: 3,
+});
+assert(maintenancePlan.phases.length === 1 && maintenancePlan.phases[0].phaseType === 'maintain',
+  'A trained lifter who already meets both chosen targets gets a usable maintenance plan');
+assert(maintenancePlan.phases[0].startLbmKg === maintenancePlan.phases[0].targetLbmKg,
+  'A maintenance baseline preserves the measured lean mass');
+
+const fatOnlyPlan = generateCtgPeriodizedRoadmap({
+  ...trainedInputs, currentWeightKg: 78, currentBodyFatPct: 21, targetFfmi: 18,
+  targetBodyFatPct: 19, trainingMonths: 3,
+});
+assert(fatOnlyPlan.targetBodyFatPct === 19, 'The chosen fat target remains available in a saved report');
+assert(fatOnlyPlan.phases.every((phase) => phase.phaseType === 'cut') &&
+  (fatOnlyPlan.phases.at(-1)?.targetBodyFatPct ?? 0) > 18,
+  'A lifter who already meets the FFMI goal cuts to the selected fat target rather than the default');
+const noResistancePlan = generateCtgPeriodizedRoadmap({
+  ...trainedInputs, currentBodyFatPct: 17, targetBodyFatPct: 19, trainDays: 0, trainingMonths: 3,
+});
+assert(noResistancePlan.phases.length === 1 && noResistancePlan.phases[0].phaseType === 'maintain',
+  'No resistance training and an attained fat target do not trigger an unnecessary cut');
+
+assert(getCtgProfileAge({ age: 25 }, 2026) === 25, 'Existing profiles keep their saved age');
+assert(getCtgProfileAge({ age: 25, birthYear: 2000 }, 2027) === 27, 'Approximate age advances with the year');
+assert(getCtgProfileAge({ age: 25, birthYear: null }, 2027) === 25, 'Removing birth year restores the saved age');
+assert(getCtgProfileAge({ age: 0, birthYear: 2030 }, 2027) === 0, 'An invalid birth year cannot produce an age');
+const trainingCheckDate = new Date(2026, 11, 1);
+assert(getCtgTrainingMonths('2026-09-01', trainingCheckDate) === 3, 'Profile start date suggests three completed months');
+assert(getCtgTrainingMonths('2026-09-02', trainingCheckDate) === 2, 'An incomplete month is not counted');
+assert(getCtgTrainingMonths('2026-12-01', trainingCheckDate) === 0, 'A same-day start counts as zero');
+assert(getCtgTrainingMonths('2026-12-02', trainingCheckDate) === undefined, 'Future starts are invalid');
+assert(getCtgTrainingMonths('2026-02-30', trainingCheckDate) === undefined, 'Invalid calendar dates are rejected');
 
 // Test female generation
 const customRoadmapFemale = generateCtgPeriodizedRoadmap({

@@ -53,6 +53,12 @@ export const EventDetailCard: React.FC<EventDetailCardProps> = ({
   lang,
 }) => {
   const [copiedLink, setCopiedLink] = useState(false);
+  const [duplicateConflict, setDuplicateConflict] = useState<{
+    nextStr: string;
+    conflictNames: string;
+    suggestedStart?: string;
+    suggestedEnd?: string;
+  } | null>(null);
 
   const category = categories.find((c) => c.id === event.calendarId);
 
@@ -115,13 +121,28 @@ export const EventDetailCard: React.FC<EventDetailCardProps> = ({
         })
       : null;
 
+  const commitDuplicate = (nextStr: string, targetStart: string, targetEnd: string) => {
+    if (!onDuplicate) return;
+    onDuplicate({
+      ...event,
+      id: `usr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      startDate: nextStr,
+      endDate: nextStr,
+      startTime: targetStart,
+      endTime: targetEnd,
+      isCompleted: false,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    });
+    setDuplicateConflict(null);
+    onClose();
+  };
+
   const handleDuplicateTomorrow = () => {
     if (!onDuplicate) return;
     const nextDay = parseDateString(event.startDate);
     nextDay.setDate(nextDay.getDate() + 1);
     const nextStr = formatDateString(nextDay);
-    let targetStart = event.startTime;
-    let targetEnd = event.endTime;
 
     if (!event.allDay && events.length > 0) {
       const tomorrowConflicts = findConflictingEvents(
@@ -140,38 +161,17 @@ export const EventDetailCard: React.FC<EventDetailCardProps> = ({
           bufferMinutes: 15,
         });
         const conflictNames = tomorrowConflicts.map((c) => `"${c.title}" (${c.startTime}–${c.endTime})`).join(', ');
-        if (res.status === 'shifted') {
-          const shiftToFree = window.confirm(
-            lang === 'vi'
-              ? `Ngày mai (${nextStr}) lúc ${event.startTime}–${event.endTime} bị trùng với ${conflictNames}.\n\nBấm OK để tự động đặt vào giờ trống gần nhất (${res.startTime}–${res.endTime}), hoặc Cancel để hủy.`
-              : `Tomorrow (${nextStr}) ${event.startTime}–${event.endTime} overlaps with ${conflictNames}.\n\nClick OK to schedule in the nearest open slot (${res.startTime}–${res.endTime}), or Cancel to abort.`
-          );
-          if (!shiftToFree) return;
-          targetStart = res.startTime;
-          targetEnd = res.endTime;
-        } else {
-          const force = window.confirm(
-            lang === 'vi'
-              ? `Ngày mai (${nextStr}) lúc ${event.startTime}–${event.endTime} bị trùng với ${conflictNames}. Vẫn nhân bản?`
-              : `Tomorrow (${nextStr}) ${event.startTime}–${event.endTime} overlaps with ${conflictNames}. Duplicate anyway?`
-          );
-          if (!force) return;
-        }
+        setDuplicateConflict({
+          nextStr,
+          conflictNames,
+          suggestedStart: res.status === 'shifted' ? res.startTime : undefined,
+          suggestedEnd: res.status === 'shifted' ? res.endTime : undefined,
+        });
+        return;
       }
     }
 
-    onDuplicate({
-      ...event,
-      id: `usr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      startDate: nextStr,
-      endDate: nextStr,
-      startTime: targetStart,
-      endTime: targetEnd,
-      isCompleted: false,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    });
-    onClose();
+    commitDuplicate(nextStr, event.startTime, event.endTime);
   };
 
   const handleCopyMeet = () => {
@@ -405,6 +405,46 @@ export const EventDetailCard: React.FC<EventDetailCardProps> = ({
               <AlignLeft className="w-4 h-4 text-gray-400 mt-0.5 shrink-0" />
               <div className="flex-1 whitespace-pre-wrap leading-relaxed">
                 {event.description}
+              </div>
+            </div>
+          )}
+
+          {duplicateConflict && (
+            <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/70 text-xs text-amber-900 dark:text-amber-200 space-y-2">
+              <div className="flex items-start gap-2 font-semibold">
+                <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                <span>
+                  {lang === 'vi'
+                    ? `Ngày mai (${duplicateConflict.nextStr}) trùng với ${duplicateConflict.conflictNames}.`
+                    : `Tomorrow (${duplicateConflict.nextStr}) overlaps with ${duplicateConflict.conflictNames}.`}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 justify-end">
+                <button
+                  type="button"
+                  onClick={() => setDuplicateConflict(null)}
+                  className="px-2.5 py-1 rounded-lg bg-black/5 dark:bg-white/10 text-[11px] font-semibold cursor-pointer"
+                >
+                  {lang === 'vi' ? 'Hủy' : 'Cancel'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => commitDuplicate(duplicateConflict.nextStr, event.startTime, event.endTime)}
+                  className="px-2.5 py-1 rounded-lg bg-amber-600/20 hover:bg-amber-600/30 text-[11px] font-semibold cursor-pointer"
+                >
+                  {lang === 'vi' ? 'Vẫn giữ giờ cũ' : 'Keep original time'}
+                </button>
+                {duplicateConflict.suggestedStart && duplicateConflict.suggestedEnd && (
+                  <button
+                    type="button"
+                    onClick={() => commitDuplicate(duplicateConflict.nextStr, duplicateConflict.suggestedStart!, duplicateConflict.suggestedEnd!)}
+                    className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold cursor-pointer"
+                  >
+                    {lang === 'vi'
+                      ? `Đặt giờ trống (${duplicateConflict.suggestedStart}–${duplicateConflict.suggestedEnd})`
+                      : `Use open slot (${duplicateConflict.suggestedStart}–${duplicateConflict.suggestedEnd})`}
+                  </button>
+                )}
               </div>
             </div>
           )}

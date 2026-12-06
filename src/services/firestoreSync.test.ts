@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CalendarEvent } from '../types/calendar';
 import { DEFAULT_BUDGET, DEFAULT_HEALTH_PROFILE } from '../types/productivity';
-import { buildProductivityBackup, parseProductivityBackup, type ProductivitySnapshotData } from '../utils/productivityBackup';
+import { ProductivitySnapshotData } from '../utils/productivityBackup';
 import {
   buildZenoxAccountSyncBundle,
   decodeSyncBundleToken,
   encodeSyncBundleToken,
   formatCloudSyncErrorMessage,
   hasMeaningfulProductivityData,
+  mergeFitnessSnapshotHistory,
   isSyncableCalendarEvent,
   mergeCloudAndLocalEvents,
   mergeProductivitySnapshots,
@@ -149,34 +150,64 @@ test('hasMeaningfulProductivityData distinguishes empty starter shell from real 
   assert.equal(hasMeaningfulProductivityData(withBio), true);
 });
 
-test('task and goal deletions survive backups and stale device snapshots', () => {
-  const task = { id: 'task-1', title: 'Practice Spanish', status: 'todo' as const, priority: 'medium' as const, categoryId: 'study', subtasks: [], createdAt: 1 };
-  const goal = { id: 'goal-1', title: 'Study', categoryId: 'study', color: '#555', createdAt: 1 };
-  const retained = { ...task, id: 'task-2', goalId: goal.id };
-  const local = { ...emptySnapshot(), taskGoalDeletions: { tasks: [task.id], goals: [] } };
+test('an older snapshot can still contribute workouts and deletions by record identity', () => {
+  const localWorkout = { id: 'local', startedAt: 20, title: 'Local', date: '2026-12-05', sets: [] };
+  const remoteWorkout = { ...localWorkout, id: 'remote', startedAt: 10 };
+  const removed = { ...localWorkout, id: 'removed', updatedAt: 90 };
+  const local = { ...emptySnapshot(), workoutSessions: [localWorkout, removed] };
   const remote = {
-    ...emptySnapshot(),
-    tasks: [task, retained, { ...task, id: 'task-user-init' }],
-    goals: [goal, { ...goal, id: 'goal-user-init' }, { ...goal, id: 'goal-2' }],
-    taskGoalDeletions: { tasks: [], goals: [goal.id] },
+    workoutSessions: [remoteWorkout, { ...localWorkout, title: 'Older', startedAt: 10 }],
+    fitnessHistoryDeletions: { 'workout:removed': 70 },
   };
-
-  assert.equal(hasMeaningfulProductivityData(local), true);
-  const merged = mergeProductivitySnapshots(local, remote);
-  assert.deepEqual(merged.tasks, [{ ...retained, goalId: undefined }]);
-  assert.deepEqual(merged.goals.map((item) => item.id), ['goal-2']);
-  const restored = parseProductivityBackup(JSON.parse(JSON.stringify(buildProductivityBackup(merged))));
-  assert.deepEqual(restored?.taskGoalDeletions, { tasks: [task.id], goals: [goal.id] });
-  assert.deepEqual(mergeProductivitySnapshots(restored!, remote).tasks, merged.tasks);
+  const history = mergeFitnessSnapshotHistory(local, remote);
+  assert.deepEqual(history.workoutSessions, [remoteWorkout, localWorkout]);
+  assert.deepEqual(history.fitnessHistoryDeletions, remote.fitnessHistoryDeletions);
 });
 
-test('a goal edit keeps its id and survives reconciliation with a stale snapshot', () => {
-  const original = { id: 'goal-1', title: 'Study', categoryId: 'study', color: '#555', createdAt: 1 };
-  const edited = { ...original, description: 'Practice Spanish', targetDate: '2027-01-15', updatedAt: 10 };
-  const local = { ...emptySnapshot(), goals: [edited] };
-  const remote = { ...emptySnapshot(), goals: [original] };
-  assert.deepEqual(mergeProductivitySnapshots(local, remote).goals, [edited]);
-  assert.deepEqual(mergeProductivitySnapshots(remote, local).goals, [edited]);
+test('edited and deleted body measurements reconcile without losing a separate reading', () => {
+  const point = { id: 'weight', date: '2026-12-05', createdAt: 10, weightKg: 70, bodyFatPct: 18 };
+  const current = { ...point, weightKg: 69, updatedAt: 50 };
+  const separate = { ...point, id: 'another-weight', date: '2026-12-06' };
+  const local = { ...emptySnapshot(), bodyPoints: [current, separate] };
+  assert.deepEqual(mergeProductivitySnapshots(local, { bodyPoints: [point] }).bodyPoints, [current, separate]);
+  assert.deepEqual(mergeProductivitySnapshots(local, { fitnessHistoryDeletions: { 'body:weight': 20 } }).bodyPoints, [separate]);
+});
+
+test('legacy starter records are removed by ID without dropping a real record with the same title', () => {
+  const sampleTask = {
+    id: 'task-user-init', title: 'First workout', createdAt: 10, status: 'todo' as const,
+    priority: 'high' as const, categoryId: 'health', subtasks: [],
+  };
+  const sampleGoal = { id: 'goal-user-init', title: 'Fitness goal', createdAt: 11, categoryId: 'health', color: '#33b679' };
+  const personalTask = { ...sampleTask, id: 'personal-task', goalId: sampleGoal.id };
+  const personalGoal = { ...sampleGoal, id: 'personal-goal' };
+  const remote = { ...emptySnapshot(), tasks: [sampleTask, personalTask], goals: [sampleGoal, personalGoal] };
+  const result = mergeProductivitySnapshots(emptySnapshot(), remote);
+  assert.deepEqual(result.tasks, [{ ...personalTask, goalId: undefined }]);
+  assert.deepEqual(result.goals, [personalGoal]);
+  assert.deepEqual(mergeTasksForHydration(JSON.stringify([sampleTask]), remote.tasks), result.tasks);
+});
+
+test('task and goal deletions survive stale cloud records and sign-in hydration', () => {
+  const task = {
+    id: 'task-delete', title: 'Delete', createdAt: 10, updatedAt: 120, status: 'todo' as const,
+    priority: 'high' as const, categoryId: 'health', subtasks: [],
+  };
+  const goal = { id: 'goal-delete', title: 'Delete', createdAt: 11, categoryId: 'health', color: '#33b679' };
+  const linkedTask = { ...task, id: 'keep-task', goalId: goal.id };
+  const stale = { ...emptySnapshot(), tasks: [task, linkedTask], goals: [goal] };
+  const newest = { ...emptySnapshot(), taskGoalDeletions: { 'task:task-delete': 100, 'goal:goal-delete': 100 } };
+  assert.equal(hasMeaningfulProductivityData(newest), true);
+  for (const [local, remote] of [[newest, stale], [stale, newest]]) {
+    const result = mergeProductivitySnapshots(local, remote);
+    assert.deepEqual(result.tasks, [{ ...linkedTask, goalId: undefined }]);
+    assert.deepEqual(result.goals, []);
+    assert.deepEqual(result.taskGoalDeletions, newest.taskGoalDeletions);
+  }
+  assert.deepEqual(
+    mergeTasksForHydration(JSON.stringify(stale.tasks), [], newest.taskGoalDeletions),
+    [{ ...linkedTask, goalId: undefined }],
+  );
 });
 
 test('deleted training days stay deleted when an older device syncs', () => {
@@ -358,4 +389,49 @@ test('encodeFirestoreFields and decodeFirestoreFields roundtrip nested Vietnames
   assert.equal(decoded.data.budget.monthlyLimit, 5000000);
   assert.equal(decoded.data.budget.ratio, 0.75);
   assert.equal(decoded.data.budget.emptyVal, null);
+});
+
+test('mergeProductivitySnapshots preserves edited workouts, history tombstones, and daily macro snapshots', () => {
+  const staleWorkout = { id: 'ws-1', date: '2026-12-06', title: 'Upper', startedAt: 100, finishedAt: 120, sets: [] };
+  const editedWorkout = { ...staleWorkout, title: 'Upper (Edited)', updatedAt: 500 };
+  const deletedWorkout = { id: 'ws-del', date: '2026-12-05', title: 'Deleted', startedAt: 100, finishedAt: 120, sets: [] };
+
+  const localSnap: ProductivitySnapshotData = {
+    tasks: [],
+    goals: [],
+    sessions: [],
+    transactions: [],
+    budget: DEFAULT_BUDGET,
+    healthLogs: [],
+    workouts: [],
+    wellness: [],
+    healthProfile: DEFAULT_HEALTH_PROFILE,
+    workoutSessions: [editedWorkout],
+    fitnessHistoryDeletions: { 'workout:ws-del': 300 },
+    nutritionSettings: {
+      overrides: {},
+      tdeeOffset: 0,
+      targetSnapshots: {
+        '2026-12-06': { date: '2026-12-06', kcal: 1900, protein: 145, carbs: 220, fat: 45, goal: 'cut', updatedAt: 400 },
+      },
+    },
+  };
+
+  const remoteSnap: Partial<ProductivitySnapshotData> = {
+    workoutSessions: [staleWorkout, deletedWorkout],
+    nutritionSettings: {
+      overrides: {},
+      tdeeOffset: 0,
+      targetSnapshots: {
+        '2026-12-05': { date: '2026-12-05', kcal: 1850, protein: 145, carbs: 210, fat: 42, goal: 'cut', updatedAt: 200 },
+        '2026-12-06': { date: '2026-12-06', kcal: 2100, protein: 140, carbs: 250, fat: 60, goal: 'cut', updatedAt: 100 },
+      },
+    },
+  };
+
+  const merged = mergeProductivitySnapshots(localSnap, remoteSnap);
+  assert.deepEqual(merged.workoutSessions?.map((w) => w.id), ['ws-1']);
+  assert.equal(merged.workoutSessions?.[0].title, 'Upper (Edited)');
+  assert.equal(merged.nutritionSettings?.targetSnapshots?.['2026-12-05']?.kcal, 1850);
+  assert.equal(merged.nutritionSettings?.targetSnapshots?.['2026-12-06']?.kcal, 1900);
 });

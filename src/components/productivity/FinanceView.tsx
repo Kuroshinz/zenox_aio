@@ -99,6 +99,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
   const [balanceMode, setBalanceMode] = useState<'wipe_clean' | 'calibrate_base' | 'adjust_tx'>('wipe_clean');
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
   const [clearDemoConfirm, setClearDemoConfirm] = useState(false);
+  const [resetZeroConfirm, setResetZeroConfirm] = useState(false);
   const [quickPresetTab, setQuickPresetTab] = useState<'expense' | 'income'>('expense');
   const [typeFilter, setTypeFilter] = useState<'all' | 'expense' | 'income'>('all');
   const [sortOption, setSortOption] = useState<'newest' | 'oldest' | 'amount_desc' | 'amount_asc'>('newest');
@@ -554,11 +555,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
           </button>
 
           <button
-            onClick={() => {
-              if (window.confirm(lang === 'vi' ? 'Đặt lại toàn bộ số dư và sổ sách về 0 ₫ để bắt đầu dữ liệu thật của bạn?' : 'Reset balance and transactions to 0 to start clean?')) {
-                handleResetToZero();
-              }
-            }}
+            onClick={() => setResetZeroConfirm(true)}
             className="glass-pill text-xs cursor-pointer hover:text-rose-400"
             title={lang === 'vi' ? 'Đặt lại số dư về 0 ₫ và dọn sạch giao dịch ảo' : 'Reset to 0'}
           >
@@ -1677,6 +1674,44 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                 className="px-3.5 py-1.5 text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white rounded-lg shadow-xs cursor-pointer"
               >
                 {lang === 'vi' ? 'Xóa mẫu & Bắt đầu thật' : 'Clear & Start Real'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Reset to 0 Modal */}
+      {resetZeroConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div className="glass-panel w-full max-w-sm rounded-2xl shadow-2xl border border-slate-200 dark:border-white/[0.08] p-5 animate-in zoom-in-95 duration-150">
+            <div className="flex items-center gap-2 text-rose-600 dark:text-rose-400 mb-2">
+              <AlertTriangle className="w-5 h-5" />
+              <h3 className="text-sm font-bold">
+                {lang === 'vi' ? 'Đặt lại sổ sách về 0 ₫?' : 'Reset balance & ledger to 0?'}
+              </h3>
+            </div>
+            <p className="text-xs text-gray-600 dark:text-gray-300 mb-4 leading-relaxed">
+              {lang === 'vi'
+                ? 'Thao tác này sẽ đặt lại toàn bộ số dư và sổ sách về 0 ₫ để bạn bắt đầu dữ liệu thật.'
+                : 'This will reset your balance and transactions to 0 so you can start clean.'}
+            </p>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setResetZeroConfirm(false)}
+                className="px-3 py-1.5 text-xs font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-100 rounded-lg cursor-pointer"
+              >
+                {lang === 'vi' ? 'Hủy' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setResetZeroConfirm(false);
+                  handleResetToZero();
+                }}
+                className="px-3.5 py-1.5 text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white rounded-lg shadow-xs cursor-pointer"
+              >
+                {lang === 'vi' ? 'Xác nhận đặt lại' : 'Confirm reset'}
               </button>
             </div>
           </div>

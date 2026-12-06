@@ -1,4 +1,3 @@
-import { activeMacroPhase, macroReferenceWeight, resolveDailyMacroTargets } from '../../../utils/dailyMacroTargets';
 import React, { useMemo, useState } from 'react';
 import {
   Scale,
@@ -33,7 +32,6 @@ import {
   CtgProfile,
   GOAL_LABEL,
   MealLog,
-  HealthDayLog,
   NutritionSettings,
   PhotoPose,
   PlannedSession,
@@ -45,6 +43,7 @@ import {
   bmiLabel,
   bmr,
   buildWeeklyCheckinDraft,
+  calorieTarget,
   deltaSummary,
   etaWeeks,
   fatMassKg,
@@ -53,12 +52,12 @@ import {
   fmt1,
   fmtSigned,
   leanMassKg,
+  macroTargets,
   sortPoints,
   tdee,
   todayString,
   withUnit,
 } from '../../../utils/fitnessMetrics';
-import { BodyProgressSummary } from './BodyProgressSummary';
 import { ChartSeries, MultiSeriesLineChart } from '../../charts/SimpleCharts';
 import { notifySuccess, notifyWarning, notifyError, notifyInfo } from '../../../utils/notify';
 
@@ -82,7 +81,6 @@ interface InBodyTabProps {
   plannedSessions?: PlannedSession[];
   workoutSessions?: WorkoutSession[];
   meals?: MealLog[];
-  healthLogs?: HealthDayLog[];
 }
 
 const POSE_LABELS: Record<PhotoPose, { label: string; badgeClass: string }> = {
@@ -151,7 +149,6 @@ export const InBodyTab: React.FC<InBodyTabProps> = ({
   plannedSessions = [],
   workoutSessions = [],
   meals = [],
-  healthLogs = [],
 }) => {
   const sorted = useMemo(() => sortPoints(points), [points]);
   const first = useMemo(() => (sorted.length > 0 ? sorted[0] : null), [sorted]);
@@ -174,6 +171,8 @@ export const InBodyTab: React.FC<InBodyTabProps> = ({
 
   // Lightbox & Compare states
   const [lightboxPhoto, setLightboxPhoto] = useState<BodyCheckPhoto | null>(null);
+  const [confirmDeletePhotoId, setConfirmDeletePhotoId] = useState<string | null>(null);
+  const [confirmDeleteLightbox, setConfirmDeleteLightbox] = useState(false);
   const [compareMode, setCompareMode] = useState(false);
   const [compareStyle, setCompareStyle] = useState<'slider' | 'side_by_side'>('slider');
   const [sliderPct, setSliderPct] = useState(50);
@@ -182,26 +181,32 @@ export const InBodyTab: React.FC<InBodyTabProps> = ({
   const [checkinEnergy, setCheckinEnergy] = useState<number>(4);
   const [checkinNote, setCheckinNote] = useState<string>('');
 
-  const checkinDate = todayString();
-  const checkinWeight = macroReferenceWeight(checkinDate, healthLogs, points, profile.targetWeightKg);
-  const { baseTargets: checkinTargets } = resolveDailyMacroTargets(checkinDate, profile, checkinWeight,
-    nutritionSettings ?? { overrides: {}, tdeeOffset: 0 }, activeMacroPhase(ctgPeriodizedRoadmap));
+  const curEffectiveWeight = latest?.weightKg ?? profile.targetWeightKg ?? 65;
+  const curTargetKcal =
+    nutritionSettings?.appliedTdeeKcal
+      ? calorieTarget(nutritionSettings.appliedTdeeKcal, profile.goal)
+      : calorieTarget(tdee(profile, curEffectiveWeight), profile.goal);
+  const curMacroTargets = macroTargets(
+    curTargetKcal,
+    curEffectiveWeight,
+    profile.goal,
+    nutritionSettings ?? { overrides: {}, tdeeOffset: 0 }
+  );
   const weeklyCheckinDraft = useMemo(
     () =>
       buildWeeklyCheckinDraft({
-        weekEndDateStr: checkinDate,
+        weekEndDateStr: todayString(),
         bodyPoints: points,
         plannedSessions,
         workoutSessions,
         meals,
-        healthLogs,
-        currentTargets: { kcal: checkinTargets.kcal, protein: checkinTargets.protein },
+        currentTargets: { kcal: curTargetKcal, protein: curMacroTargets.protein },
         targetSnapshots: nutritionSettings?.targetSnapshots,
         bodyPhotos,
         energyScore: checkinEnergy,
         adherenceNote: checkinNote.trim() || undefined,
       }),
-    [checkinDate, points, plannedSessions, workoutSessions, meals, healthLogs, checkinTargets.kcal, checkinTargets.protein, nutritionSettings?.targetSnapshots, bodyPhotos, checkinEnergy, checkinNote]
+    [points, plannedSessions, workoutSessions, meals, curTargetKcal, curMacroTargets.protein, nutritionSettings?.targetSnapshots, bodyPhotos, checkinEnergy, checkinNote]
   );
 
   const sortedPhotos = useMemo(() => {
@@ -558,10 +563,6 @@ export const InBodyTab: React.FC<InBodyTabProps> = ({
 
   return (
     <div className="space-y-6">
-      <BodyProgressSummary points={points} lang={lang} onAddMeasurement={() => {
-        handleQuickCheckinToday();
-        requestAnimationFrame(() => document.getElementById('body-measurement-entry')?.focus());
-      }} />
       {/* Daily Body Check-in Hero Widget */}
       <div className={`p-4 md:p-5 rounded-2xl border transition-all ${
         todayPoint
@@ -882,7 +883,7 @@ export const InBodyTab: React.FC<InBodyTabProps> = ({
 
       {/* Add Form */}
       {showForm && (
-        <form id="body-measurement-entry" tabIndex={-1} onSubmit={handleAdd} className="bg-white dark:bg-white/[0.03] backdrop-blur-xl p-4 rounded-2xl border border-slate-200 dark:border-white/[0.08] shadow-xs space-y-4">
+        <form onSubmit={handleAdd} className="bg-white dark:bg-white/[0.03] backdrop-blur-xl p-4 rounded-2xl border border-slate-200 dark:border-white/[0.08] shadow-xs space-y-4">
           <div className="flex items-center justify-between border-b border-gray-100 dark:border-white/[0.08] pb-3">
             <h3 className="text-xs font-bold text-gray-900 dark:text-gray-100 flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-orange-500" />
@@ -1724,18 +1725,36 @@ export const InBodyTab: React.FC<InBodyTabProps> = ({
                         </button>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (window.confirm(`Bạn có chắc muốn xóa ảnh chụp ngày ${photo.date}?`)) {
-                            onDeleteBodyPhoto?.(photo.id);
-                          }
-                        }}
-                        className="p-1 rounded-lg text-gray-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer transition-colors"
-                        title="Xóa ảnh này"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {confirmDeletePhotoId === photo.id ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onDeleteBodyPhoto?.(photo.id);
+                              setConfirmDeletePhotoId(null);
+                            }}
+                            className="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold cursor-pointer"
+                          >
+                            Xóa
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeletePhotoId(null)}
+                            className="px-1.5 py-0.5 rounded bg-gray-200 dark:bg-gray-800 text-gray-700 dark:text-gray-200 text-[10px] font-semibold cursor-pointer"
+                          >
+                            Hủy
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeletePhotoId(photo.id)}
+                          className="p-1 rounded-lg text-gray-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer transition-colors"
+                          title="Xóa ảnh này"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -2188,22 +2207,44 @@ export const InBodyTab: React.FC<InBodyTabProps> = ({
               </div>
 
               <div className="flex items-center gap-2">
+                {confirmDeleteLightbox ? (
+                  <div className="flex items-center gap-1.5 rounded-xl bg-rose-500/20 border border-rose-500/40 px-2.5 py-1">
+                    <span className="text-xs text-rose-200 font-semibold">Xóa ảnh?</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onDeleteBodyPhoto?.(lightboxPhoto.id);
+                        setConfirmDeleteLightbox(false);
+                        setLightboxPhoto(null);
+                      }}
+                      className="px-2 py-0.5 rounded-lg bg-rose-600 text-white text-xs font-bold cursor-pointer"
+                    >
+                      Xóa
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteLightbox(false)}
+                      className="px-2 py-0.5 rounded-lg bg-white/10 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Hủy
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteLightbox(true)}
+                    className="p-2 rounded-xl text-white/50 hover:text-rose-400 hover:bg-white/5 cursor-pointer transition-colors"
+                    title="Xóa ảnh này"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
-                    if (window.confirm(`Xóa ảnh check body ngày ${lightboxPhoto.date}?`)) {
-                      onDeleteBodyPhoto?.(lightboxPhoto.id);
-                      setLightboxPhoto(null);
-                    }
+                    setConfirmDeleteLightbox(false);
+                    setLightboxPhoto(null);
                   }}
-                  className="p-2 rounded-xl text-white/50 hover:text-rose-400 hover:bg-white/5 cursor-pointer transition-colors"
-                  title="Xóa ảnh này"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLightboxPhoto(null)}
                   className="p-2 rounded-xl text-white/70 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
                 >
                   <X className="w-5 h-5" />
