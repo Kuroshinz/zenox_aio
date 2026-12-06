@@ -1,3 +1,4 @@
+import { activeMacroPhase, macroReferenceWeight, resolveDailyMacroTargets } from '../../../utils/dailyMacroTargets';
 import React, { useMemo, useState } from 'react';
 import {
   Scale,
@@ -32,6 +33,7 @@ import {
   CtgProfile,
   GOAL_LABEL,
   MealLog,
+  HealthDayLog,
   NutritionSettings,
   PhotoPose,
   PlannedSession,
@@ -43,7 +45,6 @@ import {
   bmiLabel,
   bmr,
   buildWeeklyCheckinDraft,
-  calorieTarget,
   deltaSummary,
   etaWeeks,
   fatMassKg,
@@ -52,12 +53,12 @@ import {
   fmt1,
   fmtSigned,
   leanMassKg,
-  macroTargets,
   sortPoints,
   tdee,
   todayString,
   withUnit,
 } from '../../../utils/fitnessMetrics';
+import { BodyProgressSummary } from './BodyProgressSummary';
 import { ChartSeries, MultiSeriesLineChart } from '../../charts/SimpleCharts';
 import { notifySuccess, notifyWarning, notifyError, notifyInfo } from '../../../utils/notify';
 
@@ -81,6 +82,7 @@ interface InBodyTabProps {
   plannedSessions?: PlannedSession[];
   workoutSessions?: WorkoutSession[];
   meals?: MealLog[];
+  healthLogs?: HealthDayLog[];
 }
 
 const POSE_LABELS: Record<PhotoPose, { label: string; badgeClass: string }> = {
@@ -149,6 +151,7 @@ export const InBodyTab: React.FC<InBodyTabProps> = ({
   plannedSessions = [],
   workoutSessions = [],
   meals = [],
+  healthLogs = [],
 }) => {
   const sorted = useMemo(() => sortPoints(points), [points]);
   const first = useMemo(() => (sorted.length > 0 ? sorted[0] : null), [sorted]);
@@ -179,32 +182,26 @@ export const InBodyTab: React.FC<InBodyTabProps> = ({
   const [checkinEnergy, setCheckinEnergy] = useState<number>(4);
   const [checkinNote, setCheckinNote] = useState<string>('');
 
-  const curEffectiveWeight = latest?.weightKg ?? profile.targetWeightKg ?? 65;
-  const curTargetKcal =
-    nutritionSettings?.appliedTdeeKcal
-      ? calorieTarget(nutritionSettings.appliedTdeeKcal, profile.goal)
-      : calorieTarget(tdee(profile, curEffectiveWeight), profile.goal);
-  const curMacroTargets = macroTargets(
-    curTargetKcal,
-    curEffectiveWeight,
-    profile.goal,
-    nutritionSettings ?? { overrides: {}, tdeeOffset: 0 }
-  );
+  const checkinDate = todayString();
+  const checkinWeight = macroReferenceWeight(checkinDate, healthLogs, points, profile.targetWeightKg);
+  const { baseTargets: checkinTargets } = resolveDailyMacroTargets(checkinDate, profile, checkinWeight,
+    nutritionSettings ?? { overrides: {}, tdeeOffset: 0 }, activeMacroPhase(ctgPeriodizedRoadmap));
   const weeklyCheckinDraft = useMemo(
     () =>
       buildWeeklyCheckinDraft({
-        weekEndDateStr: todayString(),
+        weekEndDateStr: checkinDate,
         bodyPoints: points,
         plannedSessions,
         workoutSessions,
         meals,
-        currentTargets: { kcal: curTargetKcal, protein: curMacroTargets.protein },
+        healthLogs,
+        currentTargets: { kcal: checkinTargets.kcal, protein: checkinTargets.protein },
         targetSnapshots: nutritionSettings?.targetSnapshots,
         bodyPhotos,
         energyScore: checkinEnergy,
         adherenceNote: checkinNote.trim() || undefined,
       }),
-    [points, plannedSessions, workoutSessions, meals, curTargetKcal, curMacroTargets.protein, nutritionSettings?.targetSnapshots, bodyPhotos, checkinEnergy, checkinNote]
+    [checkinDate, points, plannedSessions, workoutSessions, meals, healthLogs, checkinTargets.kcal, checkinTargets.protein, nutritionSettings?.targetSnapshots, bodyPhotos, checkinEnergy, checkinNote]
   );
 
   const sortedPhotos = useMemo(() => {
@@ -561,6 +558,10 @@ export const InBodyTab: React.FC<InBodyTabProps> = ({
 
   return (
     <div className="space-y-6">
+      <BodyProgressSummary points={points} lang={lang} onAddMeasurement={() => {
+        handleQuickCheckinToday();
+        requestAnimationFrame(() => document.getElementById('body-measurement-entry')?.focus());
+      }} />
       {/* Daily Body Check-in Hero Widget */}
       <div className={`p-4 md:p-5 rounded-2xl border transition-all ${
         todayPoint
@@ -881,7 +882,7 @@ export const InBodyTab: React.FC<InBodyTabProps> = ({
 
       {/* Add Form */}
       {showForm && (
-        <form onSubmit={handleAdd} className="bg-white dark:bg-white/[0.03] backdrop-blur-xl p-4 rounded-2xl border border-slate-200 dark:border-white/[0.08] shadow-xs space-y-4">
+        <form id="body-measurement-entry" tabIndex={-1} onSubmit={handleAdd} className="bg-white dark:bg-white/[0.03] backdrop-blur-xl p-4 rounded-2xl border border-slate-200 dark:border-white/[0.08] shadow-xs space-y-4">
           <div className="flex items-center justify-between border-b border-gray-100 dark:border-white/[0.08] pb-3">
             <h3 className="text-xs font-bold text-gray-900 dark:text-gray-100 flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-orange-500" />

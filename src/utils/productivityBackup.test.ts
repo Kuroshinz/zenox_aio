@@ -98,3 +98,19 @@ assert.strictEqual(restoredRoadmap!.ctgPeriodizedRoadmap?.id, 'rm-sync-1');
 assert.strictEqual(restoredRoadmap!.ctgPeriodizedRoadmap?.phases[0].targetKcal, 1850);
 
 console.log('All productivityBackup tests passed successfully!');
+
+const legacy = { ...built, version: undefined, app: undefined };
+assert.ok(parseProductivityBackup(legacy), 'unnumbered backups can still be read');
+assert.strictEqual(parseProductivityBackup({ ...built, version: 3 }), null);
+assert.strictEqual(parseProductivityBackup({ ...built, meals: [{}] }), null);
+assert.strictEqual(parseProductivityBackup({ ...built, meals: [{ id: 'm', date: '2026-12-05', items: [null] }] }), null);
+assert.strictEqual(parseProductivityBackup({ ...built, workoutSessions: [{ id: 's', date: '2026-12-05', sets: null }] }), null);
+assert.strictEqual(parseProductivityBackup({ ...built, bodyPoints: null }), null);
+assert.strictEqual(parseProductivityBackup({
+  ...built, healthLogs: [{ date: '2026-12-05' }, { date: '2026-12-05' }],
+}), null, 'duplicate dates must not get written by restore');
+assert.strictEqual(parseProductivityBackup({
+  ...built, nutritionSettings: { overrides: {}, targetSnapshots: { '2026-12-05': null } },
+}), null);
+assert.deepStrictEqual(parseProductivityBackup({ ...built, meals: [] })?.meals, [], 'explicit empty collection');
+assert.strictEqual(parseProductivityBackup(legacy)?.meals, undefined, 'older exports omit optional collections');

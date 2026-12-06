@@ -1,3 +1,4 @@
+import { activeMacroPhase, macroReferenceWeight, resolveDailyMacroTargets } from '../../utils/dailyMacroTargets';
 import { CalendarEvent } from '../../types/calendar';
 import React, { useMemo, useState, useEffect, lazy, Suspense } from 'react';
 import {
@@ -73,8 +74,7 @@ import {
   calculateWeightWindowStats,
   generateHealthFixNextActions,
   tdee,
-  calorieTarget,
-  macroTargets,
+  resolveDailyIntake,
   parseVnDate,
   resolveAutoPhaseTransition,
   calculatePhaseJourneyHeatmap,
@@ -279,38 +279,17 @@ export const HealthView: React.FC<HealthViewProps> = ({
   const [setupTargetWeight, setSetupTargetWeight] = useState<string>('');
   const [setupErr, setSetupErr] = useState<string | null>(null);
 
-  // Compute daily totals from meals
-  const dayMealTotals = useMemo(() => {
-    let kcal = 0;
-    let protein = 0;
-    let carbs = 0;
-    let fat = 0;
-    for (const m of (meals || [])) {
-      if (m.date === selectedDate) {
-        for (const it of m.items) {
-          kcal += it.kcal || 0;
-          protein += it.protein || 0;
-          carbs += it.carbs || 0;
-          fat += it.fat || 0;
-        }
-      }
-    }
-    return {
-      kcal: Math.round(kcal),
-      protein: Math.round(protein * 10) / 10,
-      carbs: Math.round(carbs * 10) / 10,
-      fat: Math.round(fat * 10) / 10,
-    };
-  }, [meals, selectedDate]);
+  const intake = useMemo(() => resolveDailyIntake(
+    meals.filter((meal) => meal.date === selectedDate), selectedLog,
+  ), [meals, selectedDate, selectedLog]);
 
-  // Merge manual log with auto meal totals if manual is unpopulated
-  const effectiveLog = useMemo((): HealthDayLog => ({
+  const effectiveLog: HealthDayLog = {
     ...selectedLog,
-    caloriesIn: selectedLog.caloriesIn ?? (dayMealTotals.kcal > 0 ? dayMealTotals.kcal : undefined),
-    protein: selectedLog.protein ?? (dayMealTotals.protein > 0 ? dayMealTotals.protein : undefined),
-    carbs: selectedLog.carbs ?? (dayMealTotals.carbs > 0 ? dayMealTotals.carbs : undefined),
-    fat: selectedLog.fat ?? (dayMealTotals.fat > 0 ? dayMealTotals.fat : undefined),
-  }), [selectedLog, dayMealTotals]);
+    caloriesIn: intake.values.kcal,
+    protein: intake.values.protein,
+    carbs: intake.values.carbs,
+    fat: intake.values.fat,
+  };
 
   // --- Workout form state
   const [woName, setWoName] = useState('');
@@ -328,25 +307,7 @@ export const HealthView: React.FC<HealthViewProps> = ({
   const macros = macroPercentages(effectiveLog.protein || 0, effectiveLog.carbs || 0, effectiveLog.fat || 0);
   const macroTotal = macroCalories(effectiveLog.protein || 0, effectiveLog.carbs || 0, effectiveLog.fat || 0);
 
-  const healthScore = useMemo(() => {
-    return calculateDailyHealthScore(
-      effectiveLog,
-      healthProfile.dailySteps || 8000,
-      healthProfile.dailyWaterMl || 2500,
-      2000,
-      140
-    );
-  }, [effectiveLog, healthProfile]);
-
-  const ctgActivePhase = useMemo(() => {
-    if (!ctgPeriodizedRoadmap?.phases?.length) return null;
-    const currentId = ctgPeriodizedRoadmap.activePhaseId;
-    if (currentId && currentId !== 'none') {
-      const p = ctgPeriodizedRoadmap.phases.find((item) => item.id === currentId);
-      if (p) return p;
-    }
-    return ctgPeriodizedRoadmap.phases.find((p) => p.isCurrent) || ctgPeriodizedRoadmap.phases[0] || null;
-  }, [ctgPeriodizedRoadmap]);
+  const ctgActivePhase = activeMacroPhase(ctgPeriodizedRoadmap);
 
   // Auto-advance roadmap phase silently when scheduled startDate arrives (no confirmation prompt)
   useEffect(() => {
@@ -441,22 +402,18 @@ export const HealthView: React.FC<HealthViewProps> = ({
   const fLen = (fCal / sumCal) * ringCircumference;
 
   // Energy balance calculation (TDEE + workout burn vs calories in)
-  const effectiveWeight = effectiveLog.weightKg || ctgProfile.targetWeightKg || 65;
+  const effectiveWeight = macroReferenceWeight(selectedDate, healthLogs, bodyPoints, ctgProfile.targetWeightKg);
   const estimatedTdee = tdee(ctgProfile, effectiveWeight);
   const totalBurned = estimatedTdee + (effectiveLog.caloriesBurned || 0);
   const currentIn = effectiveLog.caloriesIn || 0;
   const netEnergy = currentIn > 0 ? currentIn - totalBurned : null;
 
-  const activePhaseGoal: Goal = ctgActivePhase
-    ? ctgActivePhase.phaseType === 'bulk'
-      ? 'bulk'
-      : ctgActivePhase.phaseType === 'maintain'
-      ? 'maintain'
-      : 'cut'
-    : ctgProfile.goal;
-  const targetCalories = ctgActivePhase?.targetKcal || calorieTarget(estimatedTdee, activePhaseGoal);
-  const targets = macroTargets(targetCalories, effectiveWeight, activePhaseGoal, nutritionSettings);
-  const targetProteinG = ctgActivePhase?.macros.protein || targets.protein;
+  const { targets } = resolveDailyMacroTargets(selectedDate, ctgProfile, effectiveWeight, nutritionSettings, ctgActivePhase);
+  const targetCalories = targets.kcal;
+  const targetProteinG = targets.protein;
+  const healthScore = calculateDailyHealthScore(
+    effectiveLog, healthProfile.dailySteps || 8000, healthProfile.dailyWaterMl || 2500, targetCalories, targetProteinG,
+  );
 
   const dailyEnergyBalance = useMemo(
     () =>
@@ -468,9 +425,9 @@ export const HealthView: React.FC<HealthViewProps> = ({
         workoutSessions: workoutSessions || [],
         sportSessions: sportSessions || [],
         healthLogs: healthLogs || [],
-        targetKcal: ctgActivePhase?.targetKcal || targetCalories,
+        targetKcal: targetCalories,
       }),
-    [selectedDate, effectiveWeight, ctgProfile.targetBodyFatPct, meals, workoutSessions, sportSessions, healthLogs, ctgActivePhase, targetCalories]
+    [selectedDate, effectiveWeight, ctgProfile.targetBodyFatPct, meals, workoutSessions, sportSessions, healthLogs, targetCalories]
   );
 
   const weightWindowStats = useMemo(
@@ -497,14 +454,14 @@ export const HealthView: React.FC<HealthViewProps> = ({
         todayStr: selectedDate,
         dayMeals: (meals || []).filter((m) => m.date === selectedDate),
         targetProteinG: targetProteinG,
-        targetKcal: ctgActivePhase?.targetKcal || targetCalories,
+        targetKcal: targetCalories,
         plannedSessions: plannedSessions || [],
         customExercises,
         bodyPoints: bodyPoints || [],
         calendarEvents: events || [],
         awayMode: ctgProfile.awayMode,
       }),
-    [selectedDate, meals, targetProteinG, ctgActivePhase, targetCalories, plannedSessions, customExercises, bodyPoints, events, ctgProfile.awayMode]
+    [selectedDate, meals, targetProteinG, targetCalories, plannedSessions, customExercises, bodyPoints, events, ctgProfile.awayMode]
   );
 
   const [hoveredJourneyDay, setHoveredJourneyDay] = useState<string | null>(null);
@@ -1004,6 +961,7 @@ export const HealthView: React.FC<HealthViewProps> = ({
           plannedSessions={plannedSessions}
           workoutSessions={workoutSessions}
           meals={meals}
+          healthLogs={healthLogs}
         />
       )}
 
@@ -1044,7 +1002,9 @@ export const HealthView: React.FC<HealthViewProps> = ({
         <NutritionTab
           meals={meals}
           profile={ctgProfile}
-          userWeightKg={selectedLog.weightKg || ctgProfile.targetWeightKg}
+          userWeightKg={effectiveWeight}
+          selectedDate={selectedDate}
+          onSelectDate={setSelectedDate}
           nutritionSettings={nutritionSettings}
           lang={lang}
           onAddMealLog={onAddMealLog}
@@ -1915,7 +1875,7 @@ export const HealthView: React.FC<HealthViewProps> = ({
         </div>
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
           {weeklyCorrelation.map((wk) => {
-            const maxKcal = Math.max(1, ...weeklyCorrelation.map((x) => x.avgDailyKcal), ctgActivePhase?.targetKcal || targetCalories);
+            const maxKcal = Math.max(1, ...weeklyCorrelation.map((x) => x.avgDailyKcal), targetCalories);
             const kcalPct = Math.min(100, Math.round((wk.avgDailyKcal / maxKcal) * 100));
             return (
               <div
@@ -2139,10 +2099,12 @@ export const HealthView: React.FC<HealthViewProps> = ({
               </div>
             </div>
 
-            {dayMealTotals.kcal > 0 && selectedLog.protein === undefined && (
+            {Object.keys(intake.values).length > 0 && (
               <div className="mb-2 text-[10px] text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1">
                 <CheckCircle2 className="w-3 h-3" />
-                <span>{lang === 'vi' ? 'Đã tự động cộng dồn từ các bữa ăn trong ngày' : 'Auto-computed from logged meals'}</span>
+                <span>{intake.fromHealthLog.length
+                  ? (lang === 'vi' ? 'Các chỉ số đã nhập trong nhật ký sức khỏe được ưu tiên.' : 'Values entered in the health log take priority.')
+                  : (lang === 'vi' ? 'Tổng từ các bữa ăn trong ngày.' : 'Totals from meals logged for this day.')}</span>
               </div>
             )}
 

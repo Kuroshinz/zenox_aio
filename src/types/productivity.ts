@@ -47,6 +47,7 @@ export interface GoalItem {
   color: string;
   targetDate?: string;
   createdAt: number;
+  updatedAt?: number;
 }
 
 export interface GoalProgress {
@@ -167,6 +168,7 @@ export interface HealthDayLog {
   date: string; // YYYY-MM-DD
   weightKg?: number;
   caloriesIn?: number;
+  nutritionComplete?: boolean;
   protein?: number;
   carbs?: number;
   fat?: number;
@@ -683,6 +685,7 @@ export interface DailyTargetSnapshot {
   fat: number;
   goal: Goal;
   template?: DailyMacroTemplate;
+  source?: 'template' | 'roadmap' | 'manual' | 'estimate';
   updatedAt?: number;
 }
 
