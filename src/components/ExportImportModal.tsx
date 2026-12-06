@@ -1,13 +1,26 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { X, Download, Upload, RotateCcw, Volume2, CheckCircle2 } from 'lucide-react';
 import { CalendarEvent } from '../types/calendar';
 import { exportToIcs, parseIcsContent } from '../utils/calendarUtils';
 import {
   buildProductivityBackup,
   parseProductivityBackup,
-  ProductivitySnapshotData,
+  type ProductivityBackup,
+  type ProductivitySnapshotData,
 } from '../utils/productivityBackup';
+import { FitnessCsvExport } from './FitnessCsvExport';
 import { playNotificationSound } from '../utils/sound';
+
+function downloadText(content: string, filename: string, mime: string) {
+  const url = URL.createObjectURL(new Blob([content], { type: mime }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 interface ExportImportModalProps {
   isOpen: boolean;
@@ -33,6 +46,13 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const productivityInputRef = useRef<HTMLInputElement>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const [pendingBackup, setPendingBackup] = useState<{ backup: ProductivityBackup; filename: string } | null>(null);
+  const [reading, setReading] = useState(false);
+  const readRequest = useRef(0);
+  const vi = lang === 'vi';
+
+  useEffect(() => () => { readRequest.current += 1; }, []);
 
   if (!isOpen) return null;
 
@@ -58,54 +78,53 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
   const handleExportProductivity = () => {
     if (!onExportProductivityBackup) return;
     const backup = buildProductivityBackup(onExportProductivityBackup());
-    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `productivity-backup-${new Date().toISOString().split('T')[0]}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    downloadText(JSON.stringify(backup, null, 2), `productivity-backup-${backup.exportedAt.slice(0, 10)}.json`, 'application/json');
     showNotification(
       lang === 'vi' ? 'Đã tải xuống bản sao lưu năng suất!' : 'Productivity backup downloaded!'
     );
   };
 
-  const handleProductivityFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      try {
-        const parsed = JSON.parse(String(event.target?.result || ''));
-        const backup = parseProductivityBackup(parsed);
-        if (!backup) {
-          alert(
-            lang === 'vi'
-              ? 'Tệp này không phải bản sao lưu dữ liệu năng suất hợp lệ.'
-              : 'This file is not a valid productivity backup.'
-          );
-          return;
-        }
-        onImportProductivityBackup?.(backup);
-        showNotification(
-          lang === 'vi'
-            ? `Đã khôi phục ${backup.tasks.length} việc, ${backup.transactions.length} giao dịch, ${backup.healthLogs.length} ngày sức khỏe.`
-            : `Restored ${backup.tasks.length} tasks, ${backup.transactions.length} transactions, ${backup.healthLogs.length} health days.`
-        );
-      } catch {
-        alert(lang === 'vi' ? 'Lỗi khi đọc tệp.' : 'Error reading file.');
+  const readJsonFile = async (file: File, backupOnly: boolean) => {
+    const request = ++readRequest.current;
+    setPendingBackup(null);
+    setSuccessMsg(null);
+    setError('');
+    setReading(true);
+    try {
+      const parsed: unknown = JSON.parse(await file.text());
+      if (request !== readRequest.current) return;
+      const backup = parseProductivityBackup(parsed);
+      if (backup && onImportProductivityBackup) {
+        setPendingBackup({ backup, filename: file.name });
+        return;
       }
-    };
-    reader.readAsText(file);
+      if (!backupOnly && Array.isArray(parsed)) {
+        onImportEvents(parsed);
+        showNotification(vi ? `Đã nhập ${parsed.length} sự kiện từ JSON!` : `Imported ${parsed.length} events from JSON!`);
+        return;
+      }
+      setError(vi ? 'Tệp sao lưu không hợp lệ hoặc phiên bản chưa được hỗ trợ.' : 'The backup is invalid or uses an unsupported version.');
+    } catch {
+      if (request === readRequest.current) setError(vi ? 'Không đọc được tệp JSON.' : 'Could not read the JSON file.');
+    } finally {
+      if (request === readRequest.current) setReading(false);
+    }
+  };
+
+  const handleProductivityFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (file) void readJsonFile(file, true);
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    if (file.name.toLowerCase().endsWith('.json')) {
+      void readJsonFile(file, false);
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = (event) => {
@@ -113,61 +132,39 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
       if (!content) return;
 
       try {
-        if (file.name.endsWith('.json')) {
-          const parsed = JSON.parse(content);
-          const productivityBackup = parseProductivityBackup(parsed);
-          if (productivityBackup) {
-            // A productivity backup may also be opened through the generic import
-            // button, so route it to the store instead of ignoring it.
-            onImportProductivityBackup?.(productivityBackup);
-            showNotification(
-              lang === 'vi'
-                ? `Đã khôi phục ${productivityBackup.tasks.length} việc, ${productivityBackup.transactions.length} giao dịch, ${productivityBackup.healthLogs.length} ngày sức khỏe.`
-                : `Restored ${productivityBackup.tasks.length} tasks, ${productivityBackup.transactions.length} transactions, ${productivityBackup.healthLogs.length} health days.`
-            );
-            return;
-          }
-          if (Array.isArray(parsed)) {
-            onImportEvents(parsed);
-            showNotification(lang === 'vi' ? `Đã nhập ${parsed.length} sự kiện từ JSON!` : `Imported ${parsed.length} events from JSON!`);
-          }
+        const parsedPartial = parseIcsContent(content);
+        if (parsedPartial.length > 0) {
+          const completedEvents: CalendarEvent[] = parsedPartial.map((p, idx) => ({
+            id: p.id || `imported-${Date.now()}-${idx}`,
+            title: p.title || 'Sự kiện nhập',
+            description: p.description,
+            location: p.location,
+            startDate: p.startDate || new Date().toISOString().split('T')[0],
+            startTime: p.startTime || '09:00',
+            endDate: p.endDate || p.startDate || new Date().toISOString().split('T')[0],
+            endTime: p.endTime || '10:00',
+            allDay: p.allDay || false,
+            calendarId: 'personal',
+            color: '#039BE5',
+            meetUrl: p.meetUrl,
+            type: 'event',
+            createdAt: Date.now(),
+          }));
+          onImportEvents(completedEvents);
+          showNotification(lang === 'vi' ? `Đã nhập ${completedEvents.length} sự kiện từ .ics!` : `Imported ${completedEvents.length} events from .ics!`);
         } else {
-          // Assume .ics
-          const parsedPartial = parseIcsContent(content);
-          if (parsedPartial.length > 0) {
-            const completedEvents: CalendarEvent[] = parsedPartial.map((p, idx) => ({
-              id: p.id || `imported-${Date.now()}-${idx}`,
-              title: p.title || 'Sự kiện nhập',
-              description: p.description,
-              location: p.location,
-              startDate: p.startDate || new Date().toISOString().split('T')[0],
-              startTime: p.startTime || '09:00',
-              endDate: p.endDate || p.startDate || new Date().toISOString().split('T')[0],
-              endTime: p.endTime || '10:00',
-              allDay: p.allDay || false,
-              calendarId: 'personal',
-              color: '#039BE5',
-              meetUrl: p.meetUrl,
-              type: 'event',
-              createdAt: Date.now(),
-            }));
-            onImportEvents(completedEvents);
-            showNotification(lang === 'vi' ? `Đã nhập ${completedEvents.length} sự kiện từ .ics!` : `Imported ${completedEvents.length} events from .ics!`);
-          } else {
-            alert(lang === 'vi' ? 'Không thể đọc dữ liệu sự kiện từ tệp này.' : 'Could not parse events from this file.');
-          }
+          alert(lang === 'vi' ? 'Không thể đọc dữ liệu sự kiện từ tệp này.' : 'Could not parse events from this file.');
         }
-      } catch (err) {
+      } catch {
         alert(lang === 'vi' ? 'Lỗi khi đọc tệp.' : 'Error reading file.');
       }
     };
     reader.readAsText(file);
-    e.target.value = '';
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/45 backdrop-blur-2xs">
-      <div className="bg-white dark:bg-[#1a1e24] rounded-2xl shadow-2xl border border-gray-200 dark:border-gray-700 w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95">
+      <div className="bg-white dark:bg-[#1a1e24] rounded-2xl shadow-2xl border border-gray-200 dark:border-gray-700 w-full max-w-md max-h-[94dvh] overflow-y-auto animate-in fade-in zoom-in-95">
         <div className="px-5 py-3.5 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between">
           <h3 className="text-base font-bold text-gray-800 dark:text-gray-100">
             {lang === 'vi' ? 'Dữ liệu & Cài đặt' : 'Data & Settings'}
@@ -187,6 +184,47 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
               <span>{successMsg}</span>
             </div>
           )}
+
+          {reading && <p role="status" className="text-xs">{vi ? 'Đang đọc bản sao lưu…' : 'Reading backup…'}</p>}
+          {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-xs text-red-700 dark:bg-red-950/40 dark:text-red-300">{error}</p>}
+          {pendingBackup && (
+            <section aria-label={vi ? 'Xem trước khôi phục' : 'Restore preview'}
+              className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
+              <h4 className="text-sm font-semibold">{vi ? 'Xem trước khôi phục' : 'Restore preview'}</h4>
+              <p className="break-all">{pendingBackup.filename}</p>
+              <dl className="grid grid-cols-2 gap-2">
+                {[
+                  [vi ? 'Công việc' : 'Tasks', pendingBackup.backup.tasks.length],
+                  [vi ? 'Giao dịch' : 'Transactions', pendingBackup.backup.transactions.length],
+                  [vi ? 'Ngày sức khỏe' : 'Health days', pendingBackup.backup.healthLogs.length],
+                  [vi ? 'Bữa ăn' : 'Meals', pendingBackup.backup.meals?.length],
+                  [vi ? 'Buổi tập đã ghi' : 'Workout sessions', pendingBackup.backup.workoutSessions?.length],
+                  [vi ? 'Số đo cơ thể' : 'Body measurements', pendingBackup.backup.bodyPoints?.length],
+                ].map(([label, count]) => (
+                  <div key={label}>
+                    <dt>{label}</dt>
+                    <dd className="font-semibold">{count ?? (vi ? 'Không có mục này' : 'Not in backup')}</dd>
+                  </div>
+                ))}
+              </dl>
+              <p>{vi
+                ? 'Các nhóm có trong tệp có thể ghi đè dữ liệu hiện tại. Nhóm rỗng trong tệp có thể xóa các bản ghi hiện tại của nhóm đó.'
+                : 'Groups present in the file can overwrite current data. Empty groups can clear their existing records.'}</p>
+              <div className="flex flex-wrap justify-end gap-2">
+                <button type="button" onClick={() => setPendingBackup(null)} className="rounded-lg border border-amber-300 px-3 py-2 dark:border-amber-700">
+                  {vi ? 'Hủy' : 'Cancel'}
+                </button>
+                <button type="button" onClick={() => {
+                  onImportProductivityBackup?.(pendingBackup.backup);
+                  setPendingBackup(null);
+                  showNotification(vi ? 'Đã khôi phục bản sao lưu.' : 'Backup restored.');
+                }} className="rounded-lg bg-amber-700 px-3 py-2 font-semibold text-white hover:bg-amber-800">
+                  {vi ? 'Xác nhận khôi phục' : 'Confirm restore'}
+                </button>
+              </div>
+            </section>
+          )}
+          {onExportProductivityBackup && <FitnessCsvExport lang={lang} getData={onExportProductivityBackup} onDownload={downloadText} />}
 
           {/* Export to .ICS */}
           <div className="p-3.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/40 flex items-center justify-between gap-3">

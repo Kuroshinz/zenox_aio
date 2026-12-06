@@ -1,3 +1,5 @@
+import type { GoalItem, TaskItem } from '../types/productivity';
+import { filterDeletedGoals, filterDeletedTasks, mergeTaskGoalDeletions, TASK_GOAL_DELETIONS_KEY, type TaskGoalDeletions } from '../utils/taskGoalSync';
 import { CalendarCategory, CalendarEvent } from '../types/calendar';
 import { deduplicateEvents, isDemoEventId } from '../utils/calendarUtils';
 
@@ -358,6 +360,20 @@ export function mergeBucketNonDestructively(
     const targetList = parseJsonSafe<Record<string, any>[]>(accountStorage.getItem(key, targetUid)) || [];
     const mergedList = mergeArrayItems(targetList, sourceList, idField);
     accountStorage.setItem(key, JSON.stringify(mergedList), targetUid);
+  }
+
+  const deletions = mergeTaskGoalDeletions(
+    parseJsonSafe<TaskGoalDeletions>(accountStorage.getItem(TASK_GOAL_DELETIONS_KEY, targetUid)),
+    parseJsonSafe<TaskGoalDeletions>(readBucketRaw(sourceUid, TASK_GOAL_DELETIONS_KEY)),
+  );
+  accountStorage.setItem(TASK_GOAL_DELETIONS_KEY, JSON.stringify(deletions), targetUid);
+  const tasks = parseJsonSafe<TaskItem[]>(accountStorage.getItem('gcal_prod_tasks', targetUid));
+  const goals = parseJsonSafe<GoalItem[]>(accountStorage.getItem('gcal_prod_goals', targetUid));
+  if (Array.isArray(tasks)) {
+    accountStorage.setItem('gcal_prod_tasks', JSON.stringify(filterDeletedTasks(tasks, deletions)), targetUid);
+  }
+  if (Array.isArray(goals)) {
+    accountStorage.setItem('gcal_prod_goals', JSON.stringify(filterDeletedGoals(goals, deletions)), targetUid);
   }
 
   for (const key of PRODUCTIVITY_OBJECT_KEYS) {

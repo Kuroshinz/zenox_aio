@@ -1,5 +1,5 @@
 import type { DailyMacroTemplate } from '../../../types/productivity';
-import { isUsableDailyTarget } from '../../../utils/dailyMacroTargets';
+import { activeMacroPhase, isUsableDailyTarget, resolveDailyMacroTargets } from '../../../utils/dailyMacroTargets';
 import React, { useMemo, useState } from 'react';
 import {
   Utensils,
@@ -66,12 +66,9 @@ import {
   FoodCategory,
   MealComboPreset,
   VIETNAMESE_FOOD_CATALOG,
-  calorieTarget,
-  dayTotals,
-  macroTargets,
+  resolveDailyIntake,
   mealTotals,
   parseFoodText,
-  tdee,
   todayString,
   calculateAdaptiveTDEE,
   calculateTrendWeights,
@@ -99,6 +96,8 @@ interface NutritionTabProps {
   meals: MealLog[];
   profile: CtgProfile;
   userWeightKg: number;
+  selectedDate: string;
+  onSelectDate: (date: string) => void;
   nutritionSettings: NutritionSettings;
   lang: 'vi' | 'en';
   onAddMealLog: (meal: Omit<MealLog, 'id' | 'createdAt'>) => MealLog;
@@ -120,6 +119,8 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
   meals,
   profile,
   userWeightKg,
+  selectedDate,
+  onSelectDate: setSelectedDate,
   nutritionSettings,
   lang,
   onAddMealLog,
@@ -134,7 +135,6 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
   workoutSessions = [],
   sportSessions = [],
 }) => {
-  const [selectedDate, setSelectedDate] = useState(() => todayString());
   const [selectedSlot, setSelectedSlot] = useState<MealSlot>('lunch');
   const [inputMode, setInputMode] = useState<'quick' | 'direct_macro' | 'manual'>('quick');
   const [inputText, setInputText] = useState('');
@@ -268,56 +268,18 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
     [meals, selectedDate]
   );
 
-  // CTG Active Phase from Periodized Roadmap
-  const ctgActivePhase = useMemo(() => {
-    if (!ctgPeriodizedRoadmap || !ctgPeriodizedRoadmap.phases?.length) return null;
-    if (ctgPeriodizedRoadmap.activePhaseId && ctgPeriodizedRoadmap.activePhaseId !== 'none') {
-      const found = ctgPeriodizedRoadmap.phases.find((p) => p.id === ctgPeriodizedRoadmap.activePhaseId);
-      if (found) return found;
-    }
-    const current = ctgPeriodizedRoadmap.phases.find((p) => p.isCurrent);
-    return current || ctgPeriodizedRoadmap.phases[0] || null;
-  }, [ctgPeriodizedRoadmap]);
-
-  const activeGoal: Goal = useMemo(() => {
-    if (!ctgActivePhase) return profile.goal;
-    if (ctgActivePhase.phaseType === 'bulk') return 'bulk';
-    if (ctgActivePhase.phaseType === 'cut' || ctgActivePhase.phaseType === 'minicut' || ctgActivePhase.phaseType === 'final_cut') return 'cut';
-    return 'maintain';
-  }, [ctgActivePhase, profile.goal]);
-
-  const userTdee = tdee(profile, userWeightKg);
-  const fallbackTargetKcal = calorieTarget(userTdee, activeGoal, nutritionSettings.tdeeOffset);
-  const manualOverride = nutritionSettings?.overrides?.[activeGoal];
-  const hasManualOverride = Boolean(
-    manualOverride &&
-      ((manualOverride.protein ?? 0) > 0 ||
-        (manualOverride.carbs ?? 0) > 0 ||
-        (manualOverride.fat ?? 0) > 0 ||
-        (manualOverride.kcal ?? 0) > 0)
+  const ctgActivePhase = activeMacroPhase(ctgPeriodizedRoadmap);
+  const { goal: activeGoal, estimatedTdee: userTdee, fallbackKcal: targetKcal,
+    baseTargets, standardSource, savedTarget, targets } = useMemo(() =>
+      resolveDailyMacroTargets(selectedDate, profile, userWeightKg, nutritionSettings, ctgActivePhase),
+    [selectedDate, profile, userWeightKg, nutritionSettings, ctgActivePhase],
   );
-  const targetKcal = !hasManualOverride && ctgActivePhase ? ctgActivePhase.targetKcal : fallbackTargetKcal;
-  const baseTargets = useMemo(() => {
-    if (!hasManualOverride && ctgActivePhase) {
-      return {
-        kcal: ctgActivePhase.targetKcal,
-        protein: ctgActivePhase.macros.protein,
-        carbs: ctgActivePhase.macros.carbs,
-        fat: ctgActivePhase.macros.fat,
-        manual: false,
-      };
-    }
-    return macroTargets(fallbackTargetKcal, userWeightKg, activeGoal, nutritionSettings);
-  }, [hasManualOverride, ctgActivePhase, fallbackTargetKcal, userWeightKg, activeGoal, nutritionSettings]);
 
   const cyclingTargets = useMemo(
     () => calculateCarbCyclingTargets(baseTargets.kcal, baseTargets.protein, baseTargets.carbs, baseTargets.fat, activeGoal),
     [baseTargets, activeGoal]
   );
 
-  const storedDailyTarget = nutritionSettings.targetSnapshots?.[selectedDate];
-  const savedTarget = storedDailyTarget && isUsableDailyTarget(storedDailyTarget) ? storedDailyTarget : undefined;
-  const targets = savedTarget ?? baseTargets;
   const targetTemplates = {
     standard: baseTargets,
     training: cyclingTargets.trainingDay,
@@ -414,29 +376,34 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
     [dayMeals, cronoScores]
   );
 
+  const [completedDaysOnly, setCompletedDaysOnly] = useState(false);
+
   const adherenceReport = useMemo(
     () =>
       calculateMacroAdherenceReport({
         meals,
+        healthLogs,
+        completedOnly: completedDaysOnly,
         currentTargets: { kcal: baseTargets.kcal, protein: baseTargets.protein },
         targetSnapshots: nutritionSettings.targetSnapshots,
         referenceDateStr: selectedDate,
         windowDays: 14,
       }),
-    [meals, baseTargets.kcal, baseTargets.protein, nutritionSettings.targetSnapshots, selectedDate]
+    [meals, healthLogs, completedDaysOnly, baseTargets.kcal, baseTargets.protein, nutritionSettings.targetSnapshots, selectedDate]
   );
 
   const macroHeatmap = useMemo(
     () =>
       calculateMacroConsistencyHeatmap({
         meals,
+        healthLogs,
         currentTargets: { kcal: baseTargets.kcal, protein: baseTargets.protein },
         targetSnapshots: nutritionSettings.targetSnapshots,
         referenceDateStr: selectedDate,
         weeksCount: 12,
         awayMode: profile.awayMode,
       }),
-    [meals, baseTargets.kcal, baseTargets.protein, nutritionSettings.targetSnapshots, selectedDate, profile.awayMode]
+    [meals, healthLogs, baseTargets.kcal, baseTargets.protein, nutritionSettings.targetSnapshots, selectedDate, profile.awayMode]
   );
 
   const saveDailyTarget = (date: string, template: DailyMacroTemplate) => {
@@ -452,6 +419,7 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
           fat: target.fat,
           goal: activeGoal,
           template,
+          source: template === 'standard' ? standardSource : 'template',
           updatedAt: Math.max(Date.now(), (nutritionSettings.targetSnapshots?.[date]?.updatedAt ?? 0) + 1),
         },
       },
@@ -459,7 +427,7 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
   };
 
   const lockSnapshotIfNeeded = (date: string) => {
-    if (date === todayString() && !nutritionSettings.targetSnapshots?.[date]) {
+    if (date === todayString() && !savedTarget) {
       saveDailyTarget(date, 'standard');
     }
   };
@@ -622,7 +590,16 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
   const [overrideFat, setOverrideFat] = useState(String(currentOverride?.fat || ''));
 
   // Day totals
-  const currentTotals = useMemo(() => dayTotals(meals, selectedDate), [meals, selectedDate]);
+  const intake = useMemo(() => resolveDailyIntake(dayMeals, currentDayLog), [dayMeals, currentDayLog]);
+  const currentTotals = intake.totals;
+  const manualLabels = { kcal: 'kcal', protein: lang === 'vi' ? 'đạm' : 'protein', carbs: 'carb', fat: lang === 'vi' ? 'chất béo' : 'fat' };
+  const targetSource = savedTarget?.source;
+  const sourceLabels = {
+    template: lang === 'vi' ? 'Mẫu theo ngày' : 'Daily template',
+    roadmap: lang === 'vi' ? 'Lộ trình' : 'Roadmap',
+    manual: lang === 'vi' ? 'Thiết lập cá nhân' : 'Personal settings',
+    estimate: lang === 'vi' ? 'Ước tính' : 'Estimate',
+  };
 
   // Water tracking handled in unified state above
 
@@ -1010,7 +987,11 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
         <div>
           <h3 className="text-sm font-bold">Mục tiêu macro theo ngày</h3>
           <p className="mt-1 text-xs text-gray-600 dark:text-gray-400">
-            {savedTarget ? 'Đang xem mục tiêu đã lưu.' : 'Đang dùng mục tiêu chuẩn hiện tại.'} Chọn một mẫu để lưu riêng cho ngày {selectedDate}.
+            {savedTarget
+              ? (lang === 'vi' ? 'Mục tiêu đã chốt' : 'Locked target')
+              : (lang === 'vi' ? 'Mục tiêu chưa chốt' : 'Target not locked')}
+            {targetSource || !savedTarget ? ' · ' + sourceLabels[targetSource ?? standardSource] : ''}
+            {' · '}{selectedDate}
           </p>
           {isUsableDailyTarget(targets) && (
             <p className="mt-1 text-xs font-semibold">
@@ -1036,6 +1017,22 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
           })}
         </div>
       </section>
+
+      {onUpsertHealthLog && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 text-xs dark:border-white/10">
+          <span>{currentDayLog?.nutritionComplete
+            ? (lang === 'vi' ? 'Đã ghi đủ bữa trong ngày' : 'Daily food log complete')
+            : (lang === 'vi' ? 'Nhật ký ngày chưa hoàn tất' : 'Daily food log incomplete')}</span>
+          <button type="button" aria-pressed={Boolean(currentDayLog?.nutritionComplete)}
+            disabled={!selectedDate || selectedDate > todayString()}
+            onClick={() => onUpsertHealthLog({ date: selectedDate, nutritionComplete: !currentDayLog?.nutritionComplete })}
+            className="rounded-lg border border-slate-300 px-3 py-2 font-semibold disabled:opacity-50 dark:border-white/15">
+            {currentDayLog?.nutritionComplete
+              ? (lang === 'vi' ? 'Đánh dấu chưa hoàn tất' : 'Mark incomplete')
+              : (lang === 'vi' ? 'Đánh dấu đã ghi đủ' : 'Mark complete')}
+          </button>
+        </div>
+      )}
 
       {/* Protein Distribution & Leucine / MPS Threshold Tracker (ZENOX Pro) */}
       <div className="bg-white dark:bg-white/[0.03] backdrop-blur-xl border border-slate-200 dark:border-white/[0.08] rounded-2xl p-4 md:p-5 shadow-xs space-y-3.5">
@@ -1258,6 +1255,11 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
                 ? `Còn lại ${targets.kcal - currentTotals.kcal} kcal cho mục tiêu`
                 : `Vượt mức +${currentTotals.kcal - targets.kcal} kcal`}
             </p>
+            {intake.fromHealthLog.length > 0 && (
+              <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
+                {lang === 'vi' ? 'Lấy từ nhật ký sức khỏe' : 'From the health log'} · {intake.fromHealthLog.map((key) => manualLabels[key]).join(', ')}
+              </p>
+            )}
             <div className="flex items-center gap-3 mt-3 text-[11px]">
               <span className="flex items-center gap-1 font-medium text-rose-500">
                 <span className="w-2 h-2 rounded-full bg-rose-500 inline-block" /> Đạm
@@ -1377,6 +1379,16 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
           </div>
         </div>
 
+        <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
+          <input type="checkbox" checked={completedDaysOnly} onChange={(event) => setCompletedDaysOnly(event.target.checked)} />
+          {lang === 'vi' ? 'Chỉ tính ngày đã ghi đủ' : 'Only include completed days'}
+        </label>
+        {adherenceReport.loggedDays === 0 && (
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            {lang === 'vi' ? 'Chưa có ngày đủ dữ liệu kcal cho bộ lọc này.' : 'No days with calorie data match this filter.'}
+          </p>
+        )}
+
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs font-mono">
           <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200 dark:border-white/[0.06]">
             <div className="text-[10px] text-gray-400 uppercase font-sans">Trên &gt;110% / Dưới &lt;90%</div>
@@ -1486,7 +1498,7 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
                       key={cell.date}
                       type="button"
                       onClick={() => setSelectedDate(cell.date)}
-                      title={`${cell.date} · ${statusLabel}${cell.actualKcal > 0 ? ` (${cell.actualKcal}/${cell.targetKcal} kcal)` : ''}`}
+                      title={`${cell.date} · ${statusLabel}${['in_range', 'above', 'below'].includes(cell.status) ? ` (${cell.actualKcal}/${cell.targetKcal} kcal)` : ''}`}
                       className={`h-6 sm:h-7 w-full rounded-md border font-mono text-[9px] sm:text-[10px] font-bold flex items-center justify-center cursor-pointer hover:scale-105 transition-transform ${colorCls} ${
                         cell.date === selectedDate ? 'ring-2 ring-rose-500 dark:ring-white' : ''
                       }`}

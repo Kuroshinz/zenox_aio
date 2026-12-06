@@ -58,6 +58,7 @@ import {
   monthPrefixOf,
   summarizeFinance,
 } from '../utils/productivityUtils';
+import { filterDeletedGoals, filterDeletedTasks, mergeTaskGoalDeletions, TASK_GOAL_DELETIONS_KEY, type TaskGoalDeletions } from '../utils/taskGoalSync';
 import type { ProductivitySnapshotData } from '../utils/productivityBackup';
 import { generateSplitSessions } from '../utils/fitnessMetrics';
 import { applyWorkoutWeekPlacements } from '../utils/workoutTracking';
@@ -220,14 +221,20 @@ function getAccountScopedSeed<T>(_unusedSeed: T, starterSeed: T): T {
 }
 
 export function useProductivityStore(): ProductivityStore {
-  const [tasks, setTasks] = usePersistentState<TaskItem[]>(
+  const [storedTasks, setTasks] = usePersistentState<TaskItem[]>(
     KEYS.tasks,
     getAccountScopedSeed(SEED_TASKS, [])
   );
-  const [goals, setGoals] = usePersistentState<GoalItem[]>(
+  const [storedGoals, setGoals] = usePersistentState<GoalItem[]>(
     KEYS.goals,
     getAccountScopedSeed(SEED_GOALS, [])
   );
+  const [taskGoalDeletions, setTaskGoalDeletions] = usePersistentState<TaskGoalDeletions>(
+    TASK_GOAL_DELETIONS_KEY,
+    { tasks: [], goals: [] },
+  );
+  const tasks = useMemo(() => filterDeletedTasks(storedTasks, taskGoalDeletions), [storedTasks, taskGoalDeletions]);
+  const goals = useMemo(() => filterDeletedGoals(storedGoals, taskGoalDeletions), [storedGoals, taskGoalDeletions]);
   const [sessions, setSessions] = usePersistentState<FocusSession[]>(
     KEYS.focus,
     getAccountScopedSeed(SEED_FOCUS_SESSIONS, [])
@@ -356,9 +363,10 @@ export function useProductivityStore(): ProductivityStore {
 
   const deleteTask = useCallback(
     (id: string) => {
+      setTaskGoalDeletions((previous) => mergeTaskGoalDeletions(previous, { tasks: [id], goals: [] }));
       setTasks((prev) => prev.filter((t) => t.id !== id));
     },
-    [setTasks]
+    [setTaskGoalDeletions, setTasks]
   );
 
   const setTaskStatus = useCallback(
@@ -448,19 +456,20 @@ export function useProductivityStore(): ProductivityStore {
 
   const updateGoal = useCallback(
     (id: string, patch: Partial<GoalItem>) => {
-      setGoals((prev) => prev.map((g) => (g.id === id ? { ...g, ...patch } : g)));
+      setGoals((prev) => prev.map((g) => (g.id === id ? { ...g, ...patch, updatedAt: Date.now() } : g)));
     },
     [setGoals]
   );
 
   const deleteGoal = useCallback(
     (id: string) => {
+      setTaskGoalDeletions((previous) => mergeTaskGoalDeletions(previous, { tasks: [], goals: [id] }));
       setGoals((prev) => prev.filter((g) => g.id !== id));
       // Detach tasks so the goal progress of other goals stays correct and the
       // tasks themselves are preserved.
       setTasks((prev) => prev.map((t) => (t.goalId === id ? { ...t, goalId: undefined } : t)));
     },
-    [setGoals, setTasks]
+    [setTaskGoalDeletions, setGoals, setTasks]
   );
 
   const goalProgress = useMemo(
@@ -1044,6 +1053,7 @@ export function useProductivityStore(): ProductivityStore {
     () => ({
       tasks,
       goals,
+      taskGoalDeletions,
       sessions,
       transactions,
       budget,
@@ -1069,6 +1079,7 @@ export function useProductivityStore(): ProductivityStore {
     [
       tasks,
       goals,
+      taskGoalDeletions,
       sessions,
       transactions,
       budget,
@@ -1095,6 +1106,9 @@ export function useProductivityStore(): ProductivityStore {
 
   const restore = useCallback(
     (data: ProductivitySnapshotData) => {
+      if (data.taskGoalDeletions) {
+        setTaskGoalDeletions((previous) => mergeTaskGoalDeletions(previous, data.taskGoalDeletions));
+      }
       setTasks(data.tasks);
       setGoals(data.goals);
       setSessions(data.sessions);
@@ -1130,6 +1144,7 @@ export function useProductivityStore(): ProductivityStore {
     [
       setTasks,
       setGoals,
+      setTaskGoalDeletions,
       setSessions,
       setTransactions,
       setBudget,

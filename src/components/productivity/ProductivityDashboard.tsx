@@ -73,6 +73,14 @@ export interface ProductivityDashboardProps {
   budget: BudgetSettings;
   healthLogs: HealthDayLog[];
   healthProfile: HealthProfile;
+  nutritionSummary: {
+    consumedKcal: number;
+    targetKcal: number;
+    consumedProtein: number;
+    targetProtein: number;
+    consumedCarbs: number;
+    consumedFat: number;
+  };
   habits?: HabitItem[];
   lang: 'vi' | 'en';
   onNavigate: (view: CalendarViewType) => void;
@@ -97,6 +105,7 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
   budget,
   healthLogs,
   healthProfile,
+  nutritionSummary,
   habits = [],
   lang,
   onNavigate,
@@ -125,13 +134,9 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
   const targetWaterMl = healthProfile?.dailyWaterMl || 2500;
   const waterPct = Math.min(100, Math.round((waterConsumedMl / targetWaterMl) * 100));
 
-  const caloriesConsumed = todayLog?.caloriesIn || 0;
-  const targetCalories = 2000;
-  const calPercent = Math.min(100, Math.round((caloriesConsumed / targetCalories) * 100));
-
-  const proteinG = todayLog?.protein || 0;
-  const carbsG = todayLog?.carbs || 0;
-  const fatG = todayLog?.fat || 0;
+  const { consumedKcal: caloriesConsumed, targetKcal: targetCalories, consumedProtein: proteinG,
+    targetProtein, consumedCarbs: carbsG, consumedFat: fatG } = nutritionSummary;
+  const calPercent = targetCalories > 0 ? Math.min(100, Math.round((caloriesConsumed / targetCalories) * 100)) : 0;
 
   const sleepHours = todayLog?.sleepHours || 0;
   const stepsTaken = todayLog?.steps || 0;
@@ -139,13 +144,13 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
   // Real Health Score calculation
   const todayHealthScore = useMemo(() => {
     return calculateDailyHealthScore(
-      todayLog || { date: today, source: 'manual' },
+      { ...todayLog, date: today, caloriesIn: caloriesConsumed, protein: proteinG },
       healthProfile?.dailySteps || 8000,
       healthProfile?.dailyWaterMl || 2500,
       targetCalories,
-      140
+      targetProtein
     );
-  }, [todayLog, healthProfile, targetCalories, today]);
+  }, [todayLog, healthProfile, targetCalories, targetProtein, caloriesConsumed, proteinG, today]);
 
   // 2. REAL EVENTS FROM USER'S CALENDAR
   const todayEvents = useMemo(() => {

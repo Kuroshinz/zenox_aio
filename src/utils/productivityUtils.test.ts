@@ -25,6 +25,7 @@ import {
   summarizeFinance,
   taskToCalendarEvent,
   tasksDueOn,
+  validateTaskSchedule,
   totalFocusMinutes,
   weightTrend,
 } from './productivityUtils';
@@ -326,3 +327,12 @@ assert(computeMonthOverMonthDelta(800, 0) === null, 'MoM delta handles zero prev
 
 console.log('All productivityUtils tests passed successfully!');
 
+
+const enteredSchedule = validateTaskSchedule('29/02/2028', '0930', '10:45');
+assert(enteredSchedule.dueDate === '2028-02-29' && enteredSchedule.startTime === '09:30' && enteredSchedule.endTime === '10:45', 'task schedule normalizes typed date and times');
+assert(validateTaskSchedule('29/02/2027', '', '').error === 'date', 'task schedule rejects impossible dates');
+assert(validateTaskSchedule('2026-12-06', '24:00', '').error === 'time', 'task schedule rejects invalid hours');
+assert(validateTaskSchedule('2026-12-06', '14:00', '13:00').error === 'timeOrder', 'task schedule rejects an end before the start');
+assert(validateTaskSchedule('2026-12-06', '', '13:00').error === 'missingStart', 'task schedule requires a start for an explicit end');
+assert(validateTaskSchedule('', '12:00', '').error === 'missingDate', 'timed task schedule requires a date');
+assert(!validateTaskSchedule('', '', '').error, 'a task can have no date and no time');

@@ -22,6 +22,7 @@ export function CtgRoadmapPreview({
   const first = roadmap.phases[0];
   const last = roadmap.phases.at(-1);
   const fmt = (value: number) => value.toLocaleString('vi-VN', { maximumFractionDigits: 1 });
+  const signed = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1, signDisplay: 'exceptZero' });
   const range = (start: number, end: number, unit = '') => `${fmt(start)} → ${fmt(end)}${unit}`;
   const blocks = new Map<string, typeof roadmap.phases>();
   for (const phase of roadmap.phases) {
@@ -63,22 +64,33 @@ export function CtgRoadmapPreview({
                   </span>
                 </summary>
                 <ul className="space-y-2 px-3 pb-3">
-                  {phases.map((phase) => (
-                    <li key={phase.id} className="space-y-1 rounded-xl bg-black/30 p-3 text-white/70">
-                      <div className="flex flex-wrap items-baseline justify-between gap-1">
-                        <strong className="text-white">{phase.name}</strong>
-                        <span>{phase.startDate} → {phase.endDate} · {phase.weeks} tuần</span>
-                      </div>
-                      <p>{range(phase.startWeightKg, phase.targetWeightKg, ' kg')} · {range(phase.startBodyFatPct, phase.targetBodyFatPct, '% mỡ')} · FFMI {range(phase.startFfmi, phase.targetFfmi)}</p>
-                      <p>
-                        <strong className="text-rose-300">{fmt(phase.targetKcal)} kcal/ngày</strong>
-                        {' · '}{phase.macros.protein} g đạm · {phase.macros.carbs} g carb · {phase.macros.fat} g béo
-                      </p>
-                      {phase.estimatedTdeeKcal !== undefined && (
-                        <p>BMR {fmt(phase.estimatedBmrKcal ?? 0)} kcal · TDEE {fmt(phase.estimatedTdeeKcal)} kcal</p>
-                      )}
-                    </li>
-                  ))}
+                  {phases.map((phase) => {
+                    const tdee = phase.estimatedTdeeKcal;
+                    const hasTdee = tdee !== undefined && Number.isFinite(tdee) && tdee > 0;
+                    const relativeEnergy = hasTdee && Number.isFinite(phase.targetKcal)
+                      ? ((phase.targetKcal - tdee) / tdee) * 100
+                      : undefined;
+                    return (
+                      <li key={phase.id} className="space-y-1 rounded-xl bg-black/30 p-3 text-white/70">
+                        <div className="flex flex-wrap items-baseline justify-between gap-1">
+                          <strong className="text-white">{phase.name}</strong>
+                          <span>{phase.startDate} → {phase.endDate} · {phase.weeks} tuần</span>
+                        </div>
+                        <p>{range(phase.startWeightKg, phase.targetWeightKg, ' kg')} · {range(phase.startBodyFatPct, phase.targetBodyFatPct, '% mỡ')} · FFMI {range(phase.startFfmi, phase.targetFfmi)}</p>
+                        <p>
+                          <strong className="text-rose-300">{fmt(phase.targetKcal)} kcal/ngày</strong>
+                          {' · '}{phase.macros.protein} g đạm · {phase.macros.carbs} g carb · {phase.macros.fat} g béo
+                        </p>
+                        {hasTdee && (
+                          <p>
+                            {phase.estimatedBmrKcal !== undefined && <>BMR {fmt(phase.estimatedBmrKcal)} kcal · </>}
+                            TDEE ước tính {fmt(tdee)} kcal/ngày
+                            {relativeEnergy !== undefined && <> · Mức ăn {signed.format(relativeEnergy)}% so với TDEE</>}
+                          </p>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
               </details>
             ))}

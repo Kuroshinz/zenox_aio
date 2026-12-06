@@ -350,6 +350,11 @@ export function macroTargets(
   };
 }
 
+export function isUsableDailyTarget(target: Pick<DailyTargetSnapshot, 'kcal' | 'protein' | 'carbs' | 'fat'>): boolean {
+  return target.kcal > 0 && [target.kcal, target.protein, target.carbs, target.fat]
+    .every((value) => Number.isFinite(value) && value >= 0);
+}
+
 /** MET-based estimate for non-gym sports. */
 export function sportCalories(session: SportSession, weightKg: number): number {
   if (weightKg <= 0 || session.durationMin <= 0) return 0;
@@ -403,6 +408,59 @@ export function dayTotals(meals: MealLog[], date: string): MealTotals {
       },
       { ...EMPTY_TOTALS }
     );
+}
+
+const nutritionFields = {
+  kcal: 'caloriesIn', protein: 'protein', carbs: 'carbs', fat: 'fat',
+} as const;
+
+type NutritionField = keyof typeof nutritionFields;
+
+const nutritionKeys = Object.keys(nutritionFields) as NutritionField[];
+const hasNutritionValue = (value: number | undefined): value is number =>
+  value !== undefined && Number.isFinite(value) && value >= 0;
+
+/** Takes the values in the health log first, including zero, and fills gaps with meals for that day. */
+export function resolveDailyIntake(dayMeals: readonly MealLog[], log?: HealthDayLog) {
+  const mealValues: Partial<MealTotals> = {};
+  for (const meal of dayMeals) {
+    for (const item of meal.items ?? []) {
+      for (const key of nutritionKeys) {
+        const value = item[key];
+        if (hasNutritionValue(value)) mealValues[key] = (mealValues[key] ?? 0) + value;
+      }
+    }
+  }
+  const values: Partial<MealTotals> = {};
+  const fromHealthLog: NutritionField[] = [];
+  for (const key of nutritionKeys) {
+    const value = log?.[nutritionFields[key]];
+    if (hasNutritionValue(value)) {
+      values[key] = value;
+      fromHealthLog.push(key);
+    } else if (mealValues[key] !== undefined) {
+      const scale = key === 'kcal' ? 1 : 10;
+      values[key] = Math.round(mealValues[key] * scale) / scale;
+    }
+  }
+  return { values, fromHealthLog, totals: { ...EMPTY_TOTALS, ...values } };
+}
+
+function intakeByDate(meals: MealLog[], healthLogs: HealthDayLog[], start: string, end: string) {
+  const inRange = (date: string) => date >= start && date <= end;
+  const mealDays = new Map<string, MealLog[]>();
+  for (const meal of meals) {
+    if (!inRange(meal.date)) continue;
+    const day = mealDays.get(meal.date);
+    if (day) day.push(meal);
+    else mealDays.set(meal.date, [meal]);
+  }
+  const logs = new Map<string, HealthDayLog>();
+  for (const log of healthLogs) {
+    if (inRange(log.date) && !logs.has(log.date)) logs.set(log.date, log);
+  }
+  const dates = new Set([...mealDays.keys(), ...logs.keys()]);
+  return new Map([...dates].map((date) => [date, resolveDailyIntake(mealDays.get(date) ?? [], logs.get(date)).values]));
 }
 
 export function averageIntake(meals: MealLog[], days: number, today: string): number {
@@ -4291,11 +4349,7 @@ export function calculateDailyEnergyBalance(params: {
     .reduce((sum, s) => sum + sportCalories(s, safeWeight), 0);
   const exerciseBurnKcal = Math.round(dayWorkoutsBurn + daySportsBurn);
 
-  const consumedKcal = Math.round(
-    meals
-      .filter((m) => m.date === date)
-      .reduce((sum, m) => sum + (m.items || []).reduce((s, it) => s + (it.kcal || 0), 0), 0)
-  );
+  const consumedKcal = resolveDailyIntake(meals.filter((meal) => meal.date === date), dayLog).totals.kcal;
   const tefKcal = Math.round(consumedKcal * 0.1);
 
   const totalBurnedKcal =
@@ -5127,6 +5181,8 @@ export interface MacroAdherenceReport {
  */
 export function calculateMacroAdherenceReport(params: {
   meals: MealLog[];
+  healthLogs?: HealthDayLog[];
+  completedOnly?: boolean;
   currentTargets: { kcal: number; protein: number };
   targetSnapshots?: Record<string, DailyTargetSnapshot>;
   referenceDateStr?: string;
@@ -5134,26 +5190,18 @@ export function calculateMacroAdherenceReport(params: {
 }): MacroAdherenceReport {
   const {
     meals = [],
+    healthLogs = [],
+    completedOnly = false,
     currentTargets,
     targetSnapshots = {},
     referenceDateStr = todayString(),
     windowDays = 14,
   } = params;
 
-  const refDate = new Date(referenceDateStr + 'T00:00:00');
-  const startDate = new Date(refDate.getTime() - (Math.max(1, windowDays) - 1) * 86400 * 1000);
-  const startStr = formatDateString(startDate);
+  const startStr = shiftDateYmd(referenceDateStr, 1 - Math.max(1, windowDays));
 
-  const byDate = new Map<string, { kcal: number; protein: number }>();
-  for (const m of meals) {
-    if (m.date < startStr || m.date > referenceDateStr) continue;
-    const prev = byDate.get(m.date) || { kcal: 0, protein: 0 };
-    for (const it of m.items || []) {
-      prev.kcal += it.kcal || 0;
-      prev.protein += it.protein || 0;
-    }
-    byDate.set(m.date, prev);
-  }
+  const byDate = intakeByDate(meals, healthLogs, startStr, referenceDateStr);
+  const completedDates = new Set(healthLogs.filter((log) => log.nutritionComplete).map((log) => log.date));
 
   const dailyBreakdown: MacroAdherenceDayItem[] = [];
   let inRangeDays = 0;
@@ -5166,9 +5214,11 @@ export function calculateMacroAdherenceReport(params: {
   const sortedDates = Array.from(byDate.keys()).sort();
   for (const date of sortedDates) {
     const totals = byDate.get(date)!;
-    if (totals.kcal <= 0) continue;
+    if (totals.kcal === undefined ||
+      (completedOnly && !completedDates.has(date))) continue;
 
-    const snap = targetSnapshots[date];
+    const stored = targetSnapshots[date];
+    const snap = stored && isUsableDailyTarget(stored) ? stored : undefined;
     const histKcal = Math.max(1, snap?.kcal ?? currentTargets.kcal);
     const histProtein = Math.max(1, snap?.protein ?? currentTargets.protein);
     const ratio = totals.kcal / histKcal;
@@ -5184,7 +5234,7 @@ export function calculateMacroAdherenceReport(params: {
       inRangeDays++;
     }
 
-    const proteinMet = totals.protein >= histProtein * 0.9;
+    const proteinMet = (totals.protein ?? 0) >= histProtein * 0.9;
     if (proteinMet) proteinMetDays++;
 
     sumDeltaHistorical += totals.kcal - histKcal;
@@ -5193,7 +5243,7 @@ export function calculateMacroAdherenceReport(params: {
     dailyBreakdown.push({
       date,
       actualKcal: Math.round(totals.kcal),
-      actualProtein: Math.round(totals.protein),
+      actualProtein: Math.round(totals.protein ?? 0),
       historicalTargetKcal: Math.round(histKcal),
       historicalTargetProtein: Math.round(histProtein),
       hasLockedSnapshot: Boolean(snap),
@@ -5419,6 +5469,7 @@ export interface MacroConsistencyHeatmapResult {
  */
 export function calculateMacroConsistencyHeatmap(params: {
   meals: MealLog[];
+  healthLogs?: HealthDayLog[];
   currentTargets: { kcal: number; protein: number };
   targetSnapshots?: Record<string, DailyTargetSnapshot>;
   referenceDateStr: string;
@@ -5427,6 +5478,7 @@ export function calculateMacroConsistencyHeatmap(params: {
 }): MacroConsistencyHeatmapResult {
   const {
     meals = [],
+    healthLogs = [],
     currentTargets,
     targetSnapshots = {},
     referenceDateStr,
@@ -5435,17 +5487,7 @@ export function calculateMacroConsistencyHeatmap(params: {
   } = params;
 
   const totalDays = Math.max(7, weeksCount * 7);
-  const byDate = new Map<string, { kcal: number; protein: number }>();
-  for (const m of meals) {
-    let kcal = 0;
-    let protein = 0;
-    for (const it of m.items || []) {
-      kcal += it.kcal || 0;
-      protein += it.protein || 0;
-    }
-    const prev = byDate.get(m.date) || { kcal: 0, protein: 0 };
-    byDate.set(m.date, { kcal: prev.kcal + kcal, protein: prev.protein + protein });
-  }
+  const byDate = intakeByDate(meals, healthLogs, shiftDateYmd(referenceDateStr, 1 - totalDays), referenceDateStr);
 
   const cells: MacroHeatmapCell[] = [];
   let adherentDays = 0;
@@ -5456,13 +5498,14 @@ export function calculateMacroConsistencyHeatmap(params: {
 
   for (let offset = -(totalDays - 1); offset <= 0; offset++) {
     const date = shiftDateYmd(referenceDateStr, offset);
-    const snap = targetSnapshots[date];
+    const stored = targetSnapshots[date];
+    const snap = stored && isUsableDailyTarget(stored) ? stored : undefined;
     const targetKcal = Math.max(1, snap?.kcal ?? currentTargets.kcal);
     const targetProtein = Math.max(1, snap?.protein ?? currentTargets.protein);
     const dayTotals = byDate.get(date);
     const isAway = isDateInAwayPeriod(date, awayMode);
 
-    if (dayTotals && dayTotals.kcal > 0) {
+    if (dayTotals?.kcal !== undefined) {
       loggedDays++;
       const ratio = dayTotals.kcal / targetKcal;
       let status: MacroHeatmapCell['status'] = 'in_range';
@@ -5482,7 +5525,7 @@ export function calculateMacroConsistencyHeatmap(params: {
         status,
         actualKcal: Math.round(dayTotals.kcal),
         targetKcal: Math.round(targetKcal),
-        actualProtein: Math.round(dayTotals.protein),
+        actualProtein: Math.round(dayTotals.protein ?? 0),
         targetProtein: Math.round(targetProtein),
       });
     } else if (isAway) {
@@ -5535,6 +5578,7 @@ export function buildWeeklyCheckinDraft(params: {
   plannedSessions: PlannedSession[];
   workoutSessions: WorkoutSession[];
   meals: MealLog[];
+  healthLogs?: HealthDayLog[];
   currentTargets: { kcal: number; protein: number };
   targetSnapshots?: Record<string, DailyTargetSnapshot>;
   bodyPhotos?: BodyCheckPhoto[];
@@ -5547,6 +5591,7 @@ export function buildWeeklyCheckinDraft(params: {
     plannedSessions = [],
     workoutSessions = [],
     meals = [],
+    healthLogs = [],
     currentTargets,
     targetSnapshots = {},
     bodyPhotos = [],
@@ -5580,6 +5625,7 @@ export function buildWeeklyCheckinDraft(params: {
 
   const macroReport = calculateMacroAdherenceReport({
     meals,
+    healthLogs,
     currentTargets,
     targetSnapshots,
     referenceDateStr: weekEnd,

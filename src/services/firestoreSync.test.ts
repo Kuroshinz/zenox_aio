@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CalendarEvent } from '../types/calendar';
 import { DEFAULT_BUDGET, DEFAULT_HEALTH_PROFILE } from '../types/productivity';
-import { ProductivitySnapshotData } from '../utils/productivityBackup';
+import { buildProductivityBackup, parseProductivityBackup, type ProductivitySnapshotData } from '../utils/productivityBackup';
 import {
   buildZenoxAccountSyncBundle,
   decodeSyncBundleToken,
@@ -147,6 +147,36 @@ test('hasMeaningfulProductivityData distinguishes empty starter shell from real 
   const withBio = emptySnapshot();
   withBio.ctgProfile = { ...withBio.ctgProfile!, biometricsCompleted: true, heightCm: 175 };
   assert.equal(hasMeaningfulProductivityData(withBio), true);
+});
+
+test('task and goal deletions survive backups and stale device snapshots', () => {
+  const task = { id: 'task-1', title: 'Practice Spanish', status: 'todo' as const, priority: 'medium' as const, categoryId: 'study', subtasks: [], createdAt: 1 };
+  const goal = { id: 'goal-1', title: 'Study', categoryId: 'study', color: '#555', createdAt: 1 };
+  const retained = { ...task, id: 'task-2', goalId: goal.id };
+  const local = { ...emptySnapshot(), taskGoalDeletions: { tasks: [task.id], goals: [] } };
+  const remote = {
+    ...emptySnapshot(),
+    tasks: [task, retained, { ...task, id: 'task-user-init' }],
+    goals: [goal, { ...goal, id: 'goal-user-init' }, { ...goal, id: 'goal-2' }],
+    taskGoalDeletions: { tasks: [], goals: [goal.id] },
+  };
+
+  assert.equal(hasMeaningfulProductivityData(local), true);
+  const merged = mergeProductivitySnapshots(local, remote);
+  assert.deepEqual(merged.tasks, [{ ...retained, goalId: undefined }]);
+  assert.deepEqual(merged.goals.map((item) => item.id), ['goal-2']);
+  const restored = parseProductivityBackup(JSON.parse(JSON.stringify(buildProductivityBackup(merged))));
+  assert.deepEqual(restored?.taskGoalDeletions, { tasks: [task.id], goals: [goal.id] });
+  assert.deepEqual(mergeProductivitySnapshots(restored!, remote).tasks, merged.tasks);
+});
+
+test('a goal edit keeps its id and survives reconciliation with a stale snapshot', () => {
+  const original = { id: 'goal-1', title: 'Study', categoryId: 'study', color: '#555', createdAt: 1 };
+  const edited = { ...original, description: 'Practice Spanish', targetDate: '2027-01-15', updatedAt: 10 };
+  const local = { ...emptySnapshot(), goals: [edited] };
+  const remote = { ...emptySnapshot(), goals: [original] };
+  assert.deepEqual(mergeProductivitySnapshots(local, remote).goals, [edited]);
+  assert.deepEqual(mergeProductivitySnapshots(remote, local).goals, [edited]);
 });
 
 test('deleted training days stay deleted when an older device syncs', () => {

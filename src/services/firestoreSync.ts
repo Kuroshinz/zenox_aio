@@ -20,6 +20,7 @@ import {
 import { CalendarCategory, CalendarEvent } from '../types/calendar';
 import { isDemoEventId } from '../utils/calendarUtils';
 import type { CompetitionMilestone } from '../types/productivity';
+import { filterDeletedGoals, filterDeletedTasks, mergeTaskGoalDeletions, TASK_GOAL_DELETIONS_KEY, type TaskGoalDeletions } from '../utils/taskGoalSync';
 import type { ProductivitySnapshotData } from '../utils/productivityBackup';
 import { mergeWorkoutPlanDeletions, mergeWorkoutPlans, WORKOUT_PLAN_DELETIONS_KEY } from '../utils/workoutPlanSync';
 import { mergeDailyTargetSnapshots } from '../utils/dailyMacroTargets';
@@ -521,8 +522,6 @@ export async function hydrateLocalAccountFromFirestore(
     if (remote.productivity.updatedAt > localTs) {
       const d = remote.productivity.data as Record<string, unknown>;
       const mapping: Array<[string, string]> = [
-        ['tasks', 'gcal_prod_tasks'],
-        ['goals', 'gcal_prod_goals'],
         ['sessions', 'gcal_prod_focus_sessions'],
         ['transactions', 'gcal_prod_transactions'],
         ['budget', 'gcal_prod_budget'],
@@ -543,10 +542,7 @@ export async function hydrateLocalAccountFromFirestore(
       ];
       for (const [snapKey, storageKey] of mapping) {
         if (d[snapKey] !== undefined) {
-          const value = snapKey === 'tasks' && Array.isArray(d.tasks)
-            ? mergeTasksForHydration(accountStorage.getItem(storageKey, targetUid), d.tasks)
-            : d[snapKey];
-          accountStorage.setItem(storageKey, JSON.stringify(value), targetUid);
+          accountStorage.setItem(storageKey, JSON.stringify(d[snapKey]), targetUid);
         }
       }
       const readStored = <T,>(key: string, fallback: T): T => {
@@ -558,6 +554,24 @@ export async function hydrateLocalAccountFromFirestore(
         }
       };
       const incoming = d as Partial<ProductivitySnapshotData>;
+      const taskGoalDeletions = mergeTaskGoalDeletions(
+        readStored<TaskGoalDeletions | null>(TASK_GOAL_DELETIONS_KEY, null),
+        incoming.taskGoalDeletions,
+      );
+      accountStorage.setItem(TASK_GOAL_DELETIONS_KEY, JSON.stringify(taskGoalDeletions), targetUid);
+
+      const taskKey = 'gcal_prod_tasks';
+      const goalKey = 'gcal_prod_goals';
+      const storedTasks = accountStorage.getItem(taskKey, targetUid);
+      const storedGoals = readStored<ProductivitySnapshotData['goals'] | null>(goalKey, null);
+      if (storedTasks !== null || Array.isArray(incoming.tasks)) {
+        const tasks = mergeTasksForHydration(storedTasks, Array.isArray(incoming.tasks) ? incoming.tasks : []);
+        accountStorage.setItem(taskKey, JSON.stringify(filterDeletedTasks(tasks, taskGoalDeletions)), targetUid);
+      }
+      if (Array.isArray(storedGoals) || Array.isArray(incoming.goals)) {
+        const goals = mergeArrayByKey(Array.isArray(storedGoals) ? storedGoals : [], Array.isArray(incoming.goals) ? incoming.goals : [], 'id');
+        accountStorage.setItem(goalKey, JSON.stringify(filterDeletedGoals(goals, taskGoalDeletions)), targetUid);
+      }
       if (incoming.ctgProfile) {
         const profileKey = 'gcal_ctg_profile';
         const localProfile = readStored<ProductivitySnapshotData['ctgProfile']>(profileKey, undefined);
@@ -661,6 +675,7 @@ export function hasMeaningfulProductivityData(
   snap: Partial<ProductivitySnapshotData> | null | undefined
 ): boolean {
   if (!snap) return false;
+  if (snap.taskGoalDeletions?.tasks?.length || snap.taskGoalDeletions?.goals?.length) return true;
   if (Object.keys(snap.plannedSessionDeletions ?? {}).length > 0) return true;
   if (Object.keys(snap.nutritionSettings?.targetSnapshots ?? {}).length > 0) return true;
   const listFields: (keyof ProductivitySnapshotData)[] = [
@@ -771,7 +786,13 @@ export function mergeProductivitySnapshots(
   localSnap: ProductivitySnapshotData,
   remoteSnap: Partial<ProductivitySnapshotData> | null | undefined
 ): ProductivitySnapshotData {
-  if (!remoteSnap) return localSnap;
+  const taskGoalDeletions = mergeTaskGoalDeletions(localSnap.taskGoalDeletions, remoteSnap?.taskGoalDeletions);
+  if (!remoteSnap) return {
+    ...localSnap,
+    tasks: filterDeletedTasks(localSnap.tasks, taskGoalDeletions),
+    goals: filterDeletedGoals(localSnap.goals, taskGoalDeletions),
+    taskGoalDeletions,
+  };
 
   const localHasBio = Boolean(
     localSnap.ctgProfile?.biometricsCompleted && Number(localSnap.ctgProfile?.heightCm) > 0
@@ -794,8 +815,9 @@ export function mergeProductivitySnapshots(
 
   const plannedSessionDeletions = mergeWorkoutPlanDeletions(localSnap.plannedSessionDeletions, remoteSnap.plannedSessionDeletions);
   return {
-    tasks: mergeArrayByKey(localSnap.tasks, remoteSnap.tasks, 'id'),
-    goals: mergeArrayByKey(localSnap.goals, remoteSnap.goals, 'id'),
+    tasks: filterDeletedTasks(mergeArrayByKey(localSnap.tasks, remoteSnap.tasks, 'id'), taskGoalDeletions),
+    goals: filterDeletedGoals(mergeArrayByKey(localSnap.goals, remoteSnap.goals, 'id'), taskGoalDeletions),
+    taskGoalDeletions,
     sessions: mergeArrayByKey(localSnap.sessions, remoteSnap.sessions, 'id'),
     transactions: mergeArrayByKey(localSnap.transactions, remoteSnap.transactions, 'id'),
     budget:

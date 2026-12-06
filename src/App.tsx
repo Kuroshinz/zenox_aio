@@ -1,3 +1,4 @@
+import { activeMacroPhase, macroReferenceWeight, resolveDailyMacroTargets } from './utils/dailyMacroTargets';
 
 import {
   accountStorage,
@@ -109,7 +110,7 @@ import { mergeSyncedGoogleEvents } from './utils/calendarUtils';
 import { useProductivityStore, todayString } from './hooks/useProductivityStore';
 import { usePersistentState } from './hooks/usePersistentState';
 import { buildTaskEvents } from './utils/productivityUtils';
-import { buildWorkoutEvents, startOfWeek, tdee, calorieTarget, macroTargets, parseVnDate } from './utils/fitnessMetrics';
+import { buildWorkoutEvents, startOfWeek, resolveDailyIntake, parseVnDate } from './utils/fitnessMetrics';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { auth, initAuth, logout, getAccessToken, clearAccessToken, googleSignIn, AppUser } from './services/auth';
 import {
@@ -2382,44 +2383,22 @@ export default function App() {
     };
   }, [user, getFirestoreSyncUid, handleSyncCloudNow, lang]);
 
+  const nutritionDate = formatDateString(new Date());
   const nutritionSummary = useMemo(() => {
-    const todayStr = formatDateString(new Date());
-    const todayLog = productivity.healthLogs.find((l) => l.date === todayStr);
-    const consumedKcal = todayLog?.caloriesIn || 0;
-    const consumedProtein = todayLog?.protein || 0;
-
-    const roadmap = productivity.ctgPeriodizedRoadmap;
-    const currentId = roadmap?.activePhaseId;
-    let phase = roadmap?.phases.find((p) => p.id === currentId);
-    if (!phase || currentId === 'none') {
-      phase = roadmap?.phases.find((p) => p.isCurrent) || roadmap?.phases[0];
-    }
-
-    const effectiveWeight = todayLog?.weightKg || productivity.ctgProfile?.targetWeightKg || 65;
-    const estimatedTdee = tdee(productivity.ctgProfile, effectiveWeight);
-    const phaseGoal = phase
-      ? phase.phaseType === 'bulk'
-        ? 'bulk'
-        : phase.phaseType === 'maintain'
-        ? 'maintain'
-        : 'cut'
-      : productivity.ctgProfile.goal;
-    const targetKcal = phase?.targetKcal || calorieTarget(estimatedTdee, phaseGoal);
-    const targets = macroTargets(targetKcal, effectiveWeight, phaseGoal, productivity.nutritionSettings);
-    const targetProtein = phase?.macros.protein || targets.protein;
+    const log = productivity.healthLogs.find((entry) => entry.date === nutritionDate);
+    const { values } = resolveDailyIntake(productivity.meals.filter((meal) => meal.date === nutritionDate), log);
+    const weight = macroReferenceWeight(nutritionDate, productivity.healthLogs,
+      productivity.bodyPoints, productivity.ctgProfile.targetWeightKg);
+    const { targets } = resolveDailyMacroTargets(nutritionDate, productivity.ctgProfile, weight,
+      productivity.nutritionSettings, activeMacroPhase(productivity.ctgPeriodizedRoadmap));
 
     return {
-      consumedKcal,
-      targetKcal,
-      consumedProtein,
-      targetProtein,
+      consumedKcal: values.kcal ?? 0, targetKcal: targets.kcal,
+      consumedProtein: values.protein ?? 0, targetProtein: targets.protein,
+      consumedCarbs: values.carbs ?? 0, consumedFat: values.fat ?? 0,
     };
-  }, [
-    productivity.healthLogs,
-    productivity.ctgPeriodizedRoadmap,
-    productivity.ctgProfile,
-    productivity.nutritionSettings,
-  ]);
+  }, [nutritionDate, productivity.healthLogs, productivity.meals, productivity.bodyPoints,
+    productivity.ctgPeriodizedRoadmap, productivity.ctgProfile, productivity.nutritionSettings]);
 
   const activeRoadmapSummary = useMemo(() => {
     const roadmap = productivity.ctgPeriodizedRoadmap;
@@ -2885,6 +2864,7 @@ export default function App() {
                   budget={productivity.budget}
                   healthLogs={productivity.healthLogs}
                   healthProfile={productivity.healthProfile}
+                  nutritionSummary={nutritionSummary}
                   lang={lang}
                   onNavigate={handleViewChange}
                   onSetTaskStatus={productivity.setTaskStatus}
@@ -2939,6 +2919,7 @@ export default function App() {
                   onAddSubtask={productivity.addSubtask}
                   onRemoveSubtask={productivity.removeSubtask}
                   onAddGoal={productivity.addGoal}
+                  onUpdateGoal={productivity.updateGoal}
                   onDeleteGoal={productivity.deleteGoal}
                   onOpenTaskOnCalendar={(dateStr) => {
                     setCurrentDate(parseDateString(dateStr));
@@ -3380,6 +3361,7 @@ export default function App() {
       <Suspense fallback={null}>
         {isExportImportOpen && (
           <ExportImportModal
+            key={user?.uid ?? 'guest'}
             isOpen={isExportImportOpen}
             onClose={() => setIsExportImportOpen(false)}
             events={events}

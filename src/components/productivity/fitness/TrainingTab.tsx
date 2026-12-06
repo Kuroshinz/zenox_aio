@@ -87,6 +87,8 @@ import { workoutActivitySnapshot } from '../../../utils/mobileWorkout';
 import { ExerciseProgressDialog } from './ExerciseProgressDialog';
 import { CtgCalendarSyncModal } from './CtgCalendarSyncModal';
 import { SmartWorkoutImportModal } from './SmartWorkoutImportModal';
+import { WorkoutScheduleImportDialog } from './WorkoutScheduleImportDialog';
+import { plannedWorkoutsToWeeklyCsv } from '../../../utils/workoutScheduleImport';
 import { CalendarEvent } from '../../../types/calendar';
 import { getAccessToken, googleSignIn } from '../../../services/auth';
 import { accountStorage, getActiveUserUid } from '../../../services/accountStorage';
@@ -274,6 +276,7 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
     };
   }
   const [showSmartImportModal, setShowSmartImportModal] = useState(false);
+  const [weeklyImportContent, setWeeklyImportContent] = useState<string | null>(null);
   const [hasGoogleToken, setHasGoogleToken] = useState(false);
   const [googleUserEmail, setGoogleUserEmail] = useState<string | null>(null);
   const [isConnectingGoogle, setIsConnectingGoogle] = useState(false);
@@ -1842,12 +1845,12 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setShowSmartImportModal(true)}
+              onClick={() => onAddPlannedSession ? setWeeklyImportContent('') : setShowSmartImportModal(true)}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 dark:bg-zinc-800 hover:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-100 border border-zinc-700/60 dark:border-white/10 text-xs font-semibold cursor-pointer transition-colors"
-              title="Nhập buổi tập bằng cú pháp text hoặc file CSV"
+              title="Nhập lịch tập tuần từ Markdown hoặc CSV"
             >
               <Upload className="w-3.5 h-3.5 text-zinc-400" />
-              <span>Nhập text / file</span>
+              <span>Nhập lịch tập</span>
             </button>
             <button
               type="button"
@@ -3681,6 +3684,16 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
         lang={lang}
       />
 
+      {weeklyImportContent !== null && onAddPlannedSession && <WorkoutScheduleImportDialog
+        plannedSessions={plannedSessions}
+        customExercises={customExercises}
+        initialContent={weeklyImportContent || undefined}
+        onAdd={onAddPlannedSession}
+        onUpdate={onUpdatePlannedSession}
+        onClose={() => setWeeklyImportContent(null)}
+        onOpenJournal={() => { setWeeklyImportContent(null); setShowSmartImportModal(true); }}
+      />}
+
       {/* ZENOX Smart Workout Text & File Importer Studio Modal */}
       <SmartWorkoutImportModal
         isOpen={showSmartImportModal}
@@ -3689,7 +3702,10 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
         customExercises={customExercises}
         prs={prs}
         onLogWorkoutSession={onLogWorkoutSession}
-        onAddPlannedSession={onAddPlannedSession}
+        onReviewPlannedSessions={onAddPlannedSession && ((plans) => {
+          setShowSmartImportModal(false);
+          setWeeklyImportContent(plannedWorkoutsToWeeklyCsv(plans));
+        })}
         onOpenSyncStudio={() => setShowCalendarSyncModal(true)}
         lang={lang}
       />
