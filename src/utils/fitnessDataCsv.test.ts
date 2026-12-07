@@ -45,6 +45,40 @@ test('workout exports retain legacy sessions, attendance and zero load or RIR', 
   assert.match(result.csv, /"manual","sport","Walk"/);
 });
 
+test('workout exports include logged sports and keep placeholder sets out of attendance', () => {
+  const result = buildFitnessCsv({
+    ...data,
+    sportSessions: [
+      { id: 'pitch', date: day, type: 'football', durationMin: 60, note: 'Sân 7', createdAt: 1 },
+      { id: 'next', date: '2026-12-06', type: 'running', durationMin: 10, createdAt: 1 },
+    ],
+    workoutSessions: [...data.workoutSessions!, {
+      id: 'quick', date: day, title: 'Upper', startedAt: 0, note: 'Hoàn thành theo giáo án thể hình cá nhân.',
+      sets: [{ id: 'placeholder', exerciseId: 'row', setIndex: 0, reps: 10, weightKg: 20 }],
+    }],
+  }, 'workouts', range);
+  assert.equal(result.rowCount, 5);
+  assert.match(result.csv, /"pitch","sport_session","football",,,,"60","Sân 7"/);
+  assert.match(result.csv, /"quick","session","Upper"[^\r\n]+,"attendance"/);
+  assert.doesNotMatch(result.csv, /placeholder|"next"/);
+});
+
+test('daily nutrition exports preserve manual zeros, meal sources and locked targets', () => {
+  const targetDate = '2026-12-07';
+  const result = buildFitnessCsv({
+    ...data,
+    healthLogs: [{ date: day, caloriesIn: 150, protein: 0, nutritionComplete: true }, { date: '2026-12-06', steps: 200 }],
+    nutritionSettings: { overrides: {}, tdeeOffset: 0, targetSnapshots: {
+      [day]: { date: day, kcal: 2100, protein: 140, carbs: 220, fat: 65, goal: 'maintain', source: 'manual' },
+      [targetDate]: { date: targetDate, kcal: 2200, protein: 140, carbs: 250, fat: 65, goal: 'maintain', source: 'template', template: 'training' },
+    } },
+  }, 'nutrition', { startDate: day, endDate: targetDate });
+  assert.equal(result.rowCount, 2);
+  assert.match(result.csv, /"true","150","manual","2100","0","manual","140","0","meal","220"/);
+  assert.match(result.csv, /2026-12-07[^\r\n]+"2200"[^\r\n]+"template","training"/);
+  assert.doesNotMatch(result.csv, /2026-12-06/);
+});
+
 test('measurement exports keep both measurement sources and omit out-of-range days', () => {
   const result = buildFitnessCsv(data, 'measurements', range);
   assert.equal(result.rowCount, 2);

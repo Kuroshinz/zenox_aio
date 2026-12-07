@@ -31,7 +31,8 @@ export function FitnessCsvExport({ lang, getData, onDownload }: {
         {vi ? 'Nhóm dữ liệu' : 'Data group'}
         <select value={group} onChange={(event) => setGroup(event.target.value as FitnessCsvGroup)} className={field}>
           <option value="meals">{vi ? 'Bữa ăn' : 'Meals'}</option>
-          <option value="workouts">{vi ? 'Buổi tập' : 'Workouts'}</option>
+          <option value="nutrition">{vi ? 'Tổng kcal và macro theo ngày' : 'Daily calories and macros'}</option>
+          <option value="workouts">{vi ? 'Buổi tập và thể thao' : 'Workouts and sports'}</option>
           <option value="measurements">{vi ? 'Số đo và sức khỏe' : 'Measurements and health'}</option>
         </select>
       </label>
