@@ -89,6 +89,10 @@ export function playSuccessSound(): void {
   }
 }
 
+export function prepareNotificationSound(): void {
+  getAudioContext();
+}
+
 /**
  * Plays a clean, pleasant notification tone (A5 -> D6).
  */

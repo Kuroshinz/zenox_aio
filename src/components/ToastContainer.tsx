@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Info, AlertTriangle, AlertCircle, X, Volume2, Sparkles } from 'lucide-react';
+import { CheckCircle2, Info, AlertTriangle, AlertCircle, X } from 'lucide-react';
 import { ToastItem } from '../utils/notify';
 
 export const ToastContainer: React.FC = () => {
@@ -32,7 +32,7 @@ export const ToastContainer: React.FC = () => {
   if (toasts.length === 0) return null;
 
   return (
-    <div className="fixed top-5 right-5 sm:right-6 z-[999999] flex flex-col gap-3 max-w-sm sm:max-w-md w-full pointer-events-none px-4 sm:px-0">
+    <div className="fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-[999999] flex flex-col gap-2 pointer-events-none sm:left-auto sm:right-6 sm:w-full sm:max-w-sm">
       {toasts.map((toast) => {
         const isSuccess = toast.type === 'success';
         const isWarning = toast.type === 'warning';
@@ -41,9 +41,8 @@ export const ToastContainer: React.FC = () => {
         return (
           <div
             key={toast.id}
-            role="status"
-            aria-live="polite"
-            className={`pointer-events-auto rounded-2xl border p-4 shadow-2xl backdrop-blur-2xl transition-all duration-300 toast-card-enter ${
+            role={isError ? 'alert' : 'status'}
+            className={`pointer-events-auto rounded-2xl border p-3 shadow-xl backdrop-blur-xl transition-all duration-300 toast-card-enter ${
               isSuccess
                 ? 'bg-gradient-to-r from-[#06241a]/98 via-[#071914]/98 to-[#050f0c]/98 border-emerald-400/50 text-white toast-success-glow'
                 : isWarning
@@ -77,28 +76,7 @@ export const ToastContainer: React.FC = () => {
               </div>
 
               <div className="flex-1 min-w-0 pr-1">
-                <div className="flex items-center gap-2 mb-0.5">
-                  <span
-                    className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
-                      isSuccess
-                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'
-                        : isWarning
-                        ? 'bg-amber-500/20 text-amber-300 border-amber-400/40'
-                        : isError
-                        ? 'bg-rose-500/20 text-rose-300 border-rose-400/40'
-                        : 'bg-blue-500/20 text-blue-300 border-blue-400/40'
-                    }`}
-                  >
-                    {isSuccess ? 'Thành công' : isWarning ? 'Cảnh báo' : isError ? 'Lỗi' : 'Thông tin'}
-                  </span>
-                  {isSuccess && (
-                    <span className="text-[10px] text-emerald-400/80 font-mono flex items-center gap-1">
-                      <Volume2 className="w-3 h-3 text-emerald-400" />
-                      <span>Đã xác nhận</span>
-                    </span>
-                  )}
-                </div>
-                <h4 className="text-sm font-extrabold text-white tracking-tight leading-snug">
+                <h4 className="text-sm font-bold text-white leading-snug break-words">
                   {toast.title}
                 </h4>
                 {toast.message && (
@@ -111,15 +89,15 @@ export const ToastContainer: React.FC = () => {
               <button
                 type="button"
                 onClick={() => handleDismiss(toast.id)}
-                className="p-1 rounded-lg text-white/40 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0 -mr-1 -mt-1"
-                title="Đóng thông báo"
+                className="grid size-11 place-items-center rounded-lg text-white/65 hover:text-white hover:bg-white/10 transition-colors shrink-0 -mr-1 -mt-1"
+                aria-label="Đóng thông báo"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {/* Glowing animated progress timeout bar */}
-            <div className="mt-3.5 w-full h-1.5 bg-white/10 rounded-full overflow-hidden">
+            <div className="mt-2.5 w-full h-0.5 bg-white/10 rounded-full overflow-hidden" aria-hidden="true">
               <div
                 className={`h-full rounded-full transition-all ease-linear shadow-xs ${
                   isSuccess

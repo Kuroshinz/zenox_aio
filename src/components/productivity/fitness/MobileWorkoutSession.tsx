@@ -19,6 +19,8 @@ export function useMobileWorkoutLayout() {
 }
 
 type Props = LiveWorkoutSessionViewProps & {
+  restReady?: boolean;
+  restNextLabel?: string;
   onReviewFinish: (rpe?: number) => void;
   onApplyPreviousExercise: (exerciseId: string, sets: ReadonlyMap<number, SetLog>) => void;
   onUpdateSessionNote: (note: string) => void;
@@ -46,7 +48,7 @@ function NumericField({ value, label, decimal, disabled, onChange }: {
 }
 
 export function MobileWorkoutSession(props: Props) {
-  const { activeSession: session, workoutSessions, customExercises = [], restSecondsLeft, elapsedSeconds, lang, prs } = props;
+  const { activeSession: session, workoutSessions, customExercises = [], restSecondsLeft, restReady, restNextLabel, elapsedSeconds, lang, prs } = props;
   const vi = lang !== 'en';
   const [selected, setSelected] = useState<string>();
   const [sheet, setSheet] = useState<'rest' | 'review' | 'cancel' | 'exercises' | 'plates' | 'progress' | 'note' | 'history'>();
@@ -127,6 +129,24 @@ export function MobileWorkoutSession(props: Props) {
         <div className="zw-heading"><strong>{session.planned.title}</strong><small>{logged.length}/{totalSets} {vi ? 'hiệp' : 'sets'} · {clock(elapsedSeconds)}</small></div>
         <button type="button" className="zw-finish" disabled={!logged.length} onClick={() => setSheet('review')}>{vi ? 'Xong' : 'Finish'}</button>
       </header>
+      {(restSecondsLeft != null || restReady) && (
+        <div className="zw-rest-banner" data-ready={restReady === true}>
+          <div className="zw-rest-meta">
+            {restReady ? <Check size={18} aria-hidden="true" /> : <Timer size={18} aria-hidden="true" />}
+            <div>
+              <strong role="status">{restReady ? (vi ? 'Hết giờ nghỉ' : 'Rest complete') : (vi ? 'Đang nghỉ' : 'Resting')}</strong>
+              {restNextLabel && <span>{restNextLabel}</span>}
+            </div>
+          </div>
+          {restSecondsLeft != null && <time className="zw-rest-clock" dateTime={`PT${restSecondsLeft}S`}>{clock(restSecondsLeft)}</time>}
+          <div className="zw-rest-btns">
+            {restSecondsLeft != null && <button type="button" aria-label={vi ? 'Thêm 15 giây nghỉ' : 'Add 15 seconds of rest'} onClick={() => props.onAdjustRestTimer(15)}>+15s</button>}
+            <button type="button" className="zw-rest-skip" onClick={props.onSkipRestTimer}>
+              {restReady ? (vi ? 'Đã hiểu' : 'Dismiss') : (vi ? 'Bỏ qua' : 'Skip')}
+            </button>
+          </div>
+        </div>
+      )}
       <div className="zw-content">
         <nav className="zw-exercises" aria-label={vi ? 'Các bài tập' : 'Exercises'}>
           {prescriptions.map((item, position) => {
@@ -139,20 +159,6 @@ export function MobileWorkoutSession(props: Props) {
           })}
           <button type="button" aria-label={vi ? 'Thêm bài tập' : 'Add exercise'} onClick={() => openPicker(false)}><Plus size={22} /></button>
         </nav>
-        {restSecondsLeft != null && (
-          <div className="zw-rest-banner" role="status" aria-live="polite">
-            <div className="zw-rest-meta">
-              <Timer size={16} />
-              <strong>{vi ? 'Đang nghỉ' : 'Resting'} · {clock(restSecondsLeft)}</strong>
-              {nextSet && current && <span>{exerciseName(id)} · {nextSet.weightKg}×{nextSet.reps}</span>}
-            </div>
-            <div className="zw-rest-btns">
-              <button type="button" onClick={() => props.onAdjustRestTimer(-15)}>−15s</button>
-              <button type="button" onClick={() => props.onAdjustRestTimer(15)}>+15s</button>
-              <button type="button" className="zw-rest-skip" onClick={props.onSkipRestTimer}>{vi ? 'Xong nghỉ' : 'Skip'}</button>
-            </div>
-          </div>
-        )}
         {current ? <>
           <div className="zw-exercise-title">
             <div><h2>{exerciseName(id)}</h2>
@@ -171,7 +177,7 @@ export function MobileWorkoutSession(props: Props) {
             const prevSet = i > 0 ? rows[i - 1] : undefined;
             const canCopyPrev = Boolean(!set.completed && prevSet && (prevSet.weightKg !== set.weightKg || prevSet.reps !== set.reps));
             return (
-              <div key={id + '-' + i} className="zw-set" data-completed={set.completed}>
+              <div key={id + '-' + i} className="zw-set" data-completed={set.completed} data-next={set === nextSet}>
                 <div className="zw-set-grid">
                   <button type="button" className="zw-set-type" disabled={set.completed}
                     aria-label={(vi ? 'Đổi loại hiệp ' : 'Change set type ') + (i + 1)} onClick={() => props.onCycleSetType(id, i)}>
@@ -332,7 +338,8 @@ export function MobileWorkoutSession(props: Props) {
           </div>}
         </>}
         {sheet === 'rest' && <>
-          <h2>{vi ? 'Đồng hồ nghỉ' : 'Rest timer'}</h2>
+          <h2>{restReady ? (vi ? 'Hết giờ nghỉ' : 'Rest complete') : (vi ? 'Đồng hồ nghỉ' : 'Rest timer')}</h2>
+          {restReady && restNextLabel && <p className="zw-muted">{restNextLabel}</p>}
           {restSecondsLeft != null ? <>
             <p className="zw-countdown">{clock(restSecondsLeft)}</p>
             <div className="zw-actions"><button type="button" onClick={() => props.onAdjustRestTimer(-15)}>−15s</button><button type="button" onClick={() => props.onAdjustRestTimer(15)}>+15s</button>

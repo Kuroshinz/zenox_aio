@@ -1,6 +1,12 @@
 import type { Exercise, WorkoutSession } from '../types/productivity';
 import { isLegacyQuickWorkoutLog, isValidWorkoutSet, type ActiveSessionState } from './workoutTracking';
 
+export function workoutRestStatus(endsAt: number | undefined, now: number) {
+  if (endsAt === undefined || !Number.isFinite(endsAt)) return { secondsLeft: null, ready: false };
+  if (endsAt <= now) return { secondsLeft: null, ready: true };
+  return { secondsLeft: Math.ceil((endsAt - now) / 1000), ready: false };
+}
+
 export function summarizeWorkout(sets: WorkoutSession['sets']) {
   const working = sets.filter((set) => set.setType !== 'warmup' && isValidWorkoutSet(set));
   return {

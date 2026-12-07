@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { SetLog, WorkoutSession } from '../types/productivity';
 import type { ActiveSessionState } from './workoutTracking';
-import { nextSetProgression, previousRoutineWorkout, recentExerciseWorkouts, summarizeWorkout, workoutActivitySnapshot } from './mobileWorkout';
+import { nextSetProgression, previousRoutineWorkout, recentExerciseWorkouts, summarizeWorkout, workoutActivitySnapshot, workoutRestStatus } from './mobileWorkout';
 
 const planned = { id: 'upper', title: 'Upper', weekIndex: 0, dayIndex: 0, prescriptions: [
   { exerciseId: 'bench-press', sets: 2, reps: '8–12', rpe: 8, restSeconds: 90 },
@@ -14,6 +14,14 @@ const session: ActiveSessionState = {
     'bench-press-1': { completed: false, weightKg: 0, reps: 10, rir: 0 },
   },
 };
+
+test('rest countdown distinguishes dismissal from reaching the deadline while away', () => {
+  assert.deepEqual(workoutRestStatus(undefined, 3000), { secondsLeft: null, ready: false });
+  assert.deepEqual(workoutRestStatus(3001, 3000), { secondsLeft: 1, ready: false });
+  assert.deepEqual(workoutRestStatus(3000, 3000), { secondsLeft: null, ready: true });
+  assert.deepEqual(workoutRestStatus(3000, 9000), { secondsLeft: null, ready: true });
+  assert.deepEqual(workoutRestStatus(10500, 9000), { secondsLeft: 2, ready: false });
+});
 
 test('Live Activity uses the actual next set and includes bodyweight prescriptions', () => {
   const data = workoutActivitySnapshot(session, () => undefined, 500, 'vi');
