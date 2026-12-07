@@ -1,4 +1,4 @@
-import { MUSCLE_LABEL, type Exercise, type MuscleGroup } from '../types/productivity';
+import { MUSCLE_LABEL, type Exercise, type MuscleGroup, type PlannedSession } from '../types/productivity';
 
 const fields = ['day', 'workout', 'exercise', 'sets', 'reps', 'rir', 'rest_seconds', 'muscle'];
 const examples = [
@@ -125,4 +125,21 @@ export function exerciseKey(value: string) {
 export function scheduleExercise(name: string, catalog: Exercise[]): Exercise | undefined {
   const key = exerciseKey(name);
   return catalog.find((exercise) => exerciseKey(exercise.name) === key || exercise.id === key);
+}
+
+export function matchImportedWorkout(workout: ImportedWorkout, plans: PlannedSession[], catalog: Exercise[]) {
+  const sameSlot = plans.filter((plan) => plan.dayIndex === workout.dayIndex && exerciseKey(plan.title) === exerciseKey(workout.title));
+  if (sameSlot.length === 0) return { kind: 'new' } as const;
+
+  const exerciseIds = workout.exercises.map((exercise) => scheduleExercise(exercise.name, catalog)?.id);
+  const identical = sameSlot.some((plan) => plan.prescriptions.length === workout.exercises.length
+    && workout.exercises.every((exercise, index) => {
+      const prescription = plan.prescriptions[index];
+      return exerciseIds[index] === prescription.exerciseId
+        && prescription.sets === exercise.sets && prescription.reps === exercise.reps
+        && prescription.rpe === 10 - exercise.rir && prescription.restSeconds === exercise.restSeconds;
+    }));
+  if (identical) return { kind: 'duplicate' } as const;
+  if (sameSlot.length > 1) return { kind: 'ambiguous' } as const;
+  return { kind: 'conflict', plan: sameSlot[0] } as const;
 }

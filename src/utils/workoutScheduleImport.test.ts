@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { csvCell, parseWorkoutSchedule, scheduleCsv, scheduleMarkdown } from './workoutScheduleImport';
+import type { Exercise, PlannedSession } from '../types/productivity';
+import { csvCell, matchImportedWorkout, parseWorkoutSchedule, scheduleCsv, scheduleMarkdown } from './workoutScheduleImport';
 
 test('Markdown and Excel CSV import the same recurring Upper/Lower schedule', () => {
   const schedule = parseWorkoutSchedule(scheduleMarkdown);
@@ -22,4 +23,23 @@ test('quoted Vietnamese names, decimal RIR and semicolon CSV are preserved', () 
 test('invalid rows and a repeated exercise are rejected before saving', () => {
   assert.throws(() => parseWorkoutSchedule(scheduleCsv.replace('6-10', '10-6')), /Dòng 2.*reps/);
   assert.throws(() => parseWorkoutSchedule(scheduleCsv + '\nMon,Upper,bench press,3,6-10,2,150,chest'), /bị lặp/);
+});
+
+test('import detects identical and conflicting prescriptions without conflating weekdays', () => {
+  const [workout] = parseWorkoutSchedule(scheduleCsv);
+  const catalog: Exercise[] = workout.exercises.map(({ name, muscle }, index) => ({
+    id: `exercise-${index}`, name, muscle, equipment: '', cue: '',
+  }));
+  const plan: PlannedSession = {
+    id: 'plan-1', weekIndex: 1, dayIndex: workout.dayIndex, title: ' UPPER ',
+    prescriptions: workout.exercises.map(({ sets, reps, rir, restSeconds }, index) => ({
+      exerciseId: catalog[index].id, sets, reps, rpe: 10 - rir, restSeconds,
+    })),
+    weekSlots: { '2026-12-07': { date: '2026-12-07', startTime: '20:00', durationMinutes: 60 } },
+  };
+  const alternative = { ...plan, id: 'plan-2', prescriptions: plan.prescriptions.slice().reverse() };
+  assert.deepEqual(matchImportedWorkout(workout, [{ ...plan, dayIndex: 3 }], catalog), { kind: 'new' });
+  assert.deepEqual(matchImportedWorkout(workout, [alternative, plan], catalog), { kind: 'duplicate' });
+  assert.deepEqual(matchImportedWorkout(workout, [alternative], catalog), { kind: 'conflict', plan: alternative });
+  assert.deepEqual(matchImportedWorkout(workout, [alternative, { ...alternative, id: 'plan-3' }], catalog), { kind: 'ambiguous' });
 });

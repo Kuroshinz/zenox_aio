@@ -3734,7 +3734,7 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
         onSave={onUpdateWorkoutSession} />}
       {showScheduleImport && onAddCustomExercise && onAddPlannedSession && <WorkoutScheduleImportDialog
         plans={plannedSessions} customExercises={customExercises} addExercise={onAddCustomExercise}
-        addPlan={onAddPlannedSession} onClose={() => setShowScheduleImport(false)}
+        addPlan={onAddPlannedSession} updatePlan={onUpdatePlannedSession} onClose={() => setShowScheduleImport(false)}
         onOpenLegacy={() => { setShowScheduleImport(false); setShowSmartImportModal(true); }} />}
 
       <SmartWorkoutImportModal
