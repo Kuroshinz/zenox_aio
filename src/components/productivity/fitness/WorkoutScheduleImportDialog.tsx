@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { Exercise, PlannedSession } from '../../../types/productivity';
 import { EXERCISES } from '../../../utils/fitnessMetrics';
 import { exerciseKey, parseWorkoutSchedule, scheduleCsv, scheduleExercise, scheduleMarkdown } from '../../../utils/workoutScheduleImport';
@@ -23,11 +23,14 @@ interface Props {
 }
 
 export function WorkoutScheduleImportDialog({ plans, customExercises, addExercise, addPlan, onClose, onOpenLegacy }: Props) {
-  const [input, setInput] = useState(scheduleMarkdown);
+  const [input, setInput] = useState('');
   const [fileError, setFileError] = useState('');
   const [reading, setReading] = useState(false);
+  const [excluded, setExcluded] = useState<ReadonlySet<string>>(() => new Set());
+  const fileRead = useRef(0);
   const catalog = useMemo(() => [...customExercises, ...EXERCISES], [customExercises]);
   const preview = useMemo(() => {
+    if (!input.trim()) return { workouts: [], error: '' };
     try {
       return { workouts: parseWorkoutSchedule(input), error: '' };
     } catch (err) {
@@ -43,13 +46,25 @@ export function WorkoutScheduleImportDialog({ plans, customExercises, addExercis
         && prescription.sets === exercise.sets && prescription.reps === exercise.reps
         && prescription.rpe === 10 - exercise.rir && prescription.restSeconds === exercise.restSeconds;
     }));
-  const newWorkouts = preview.workouts.filter((workout) => !isDuplicate(workout));
-  const pendingExercises = new Set(newWorkouts.flatMap((workout) => workout.exercises
+  const workouts = preview.workouts.map((workout) => ({
+    workout,
+    key: `${workout.dayIndex}:${exerciseKey(workout.title)}`,
+    duplicate: isDuplicate(workout),
+  }));
+  const selected = workouts.filter(({ key, duplicate }) => !duplicate && !excluded.has(key)).map(({ workout }) => workout);
+  const duplicateCount = workouts.filter(({ duplicate }) => duplicate).length;
+  const pendingExercises = new Set(selected.flatMap((workout) => workout.exercises
     .filter((exercise) => !scheduleExercise(exercise.name, catalog)).map((exercise) => exerciseKey(exercise.name))));
+
+  const replaceInput = (value: string) => {
+    setInput(value);
+    setExcluded(new Set());
+    setFileError('');
+  };
 
   const save = () => {
     const available = [...catalog];
-    for (const workout of newWorkouts) {
+    for (const workout of selected) {
       const prescriptions = workout.exercises.map((exercise) => {
         let match = scheduleExercise(exercise.name, available);
         if (!match) {
@@ -67,7 +82,7 @@ export function WorkoutScheduleImportDialog({ plans, customExercises, addExercis
         title: workout.title, dayOfWeek: workout.dayOfWeek, prescriptions,
       });
     }
-    notifySuccess('Đã nhập lịch tập', `Đã thêm ${newWorkouts.length} buổi vào lịch hằng tuần.`);
+    notifySuccess('Đã nhập lịch tập', `Đã thêm ${selected.length} buổi vào lịch hằng tuần.`);
     onClose();
   };
 
@@ -90,26 +105,59 @@ export function WorkoutScheduleImportDialog({ plans, customExercises, addExercis
                 const file = event.currentTarget.files?.[0];
                 event.currentTarget.value = '';
                 if (!file) return;
+                const read = ++fileRead.current;
                 setFileError('');
                 setReading(true);
-                try { setInput(await file.text()); }
-                catch { setFileError('Không đọc được tệp.'); }
-                finally { setReading(false); }
+                try {
+                  const content = await file.text();
+                  if (read !== fileRead.current) return;
+                  replaceInput(content);
+                  if (!content.trim()) setFileError('Tệp không có nội dung.');
+                } catch {
+                  if (read === fileRead.current) setFileError('Không đọc được tệp.');
+                } finally {
+                  if (read === fileRead.current) setReading(false);
+                }
               }} />
           </label>
         </div>
         <label className="block text-sm font-semibold" htmlFor="schedule-import-content">Nội dung Markdown hoặc CSV</label>
         <textarea id="schedule-import-content" value={input}
-          onChange={(event) => { setInput(event.target.value); setFileError(''); }}
+          placeholder="Dán bảng theo mẫu hoặc chọn tệp lịch tập."
+          onChange={(event) => {
+            fileRead.current++;
+            setReading(false);
+            replaceInput(event.target.value);
+          }}
           rows={8} spellCheck={false} className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent p-2 font-mono text-xs dark:border-zinc-600" />
+        {reading && <p role="status" className="mt-2 text-sm text-slate-500 dark:text-zinc-400">Đang đọc tệp…</p>}
         {(fileError || preview.error) && <p role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">{fileError || preview.error}</p>}
-        {preview.workouts.length > 0 && (
+        {!reading && !fileError && workouts.length > 0 && (
           <div className="my-3 space-y-1 text-sm">
-            <p className="font-semibold">{newWorkouts.length} buổi mới · {preview.workouts.length - newWorkouts.length} buổi trùng · {pendingExercises.size} bài mới</p>
-            <ul className="max-h-40 space-y-1 overflow-auto">
-              {preview.workouts.map((workout) => (
-                <li key={workout.dayIndex + ':' + workout.title} className="rounded bg-slate-100 px-2 py-1 dark:bg-zinc-800">
-                  {workout.dayOfWeek} · {workout.title} · {workout.exercises.length} bài{isDuplicate(workout) ? ' · Đã có' : ''}
+            <p role="status" className="font-semibold">{selected.length}/{workouts.length - duplicateCount} buổi mới đã chọn · {duplicateCount} buổi đã có · {pendingExercises.size} bài mới</p>
+            <ul className="max-h-64 space-y-2 overflow-auto">
+              {workouts.map(({ workout, key, duplicate }) => (
+                <li key={key} className="rounded bg-slate-100 p-2 dark:bg-zinc-800">
+                  <label className="flex items-center gap-2 font-semibold">
+                    <input type="checkbox" checked={!duplicate && !excluded.has(key)} disabled={duplicate}
+                      onChange={(event) => {
+                        const checked = event.target.checked;
+                        setExcluded((previous) => {
+                          const next = new Set(previous);
+                          if (checked) next.delete(key);
+                          else next.add(key);
+                          return next;
+                        });
+                      }} />
+                    {workout.dayOfWeek} · {workout.title} · {workout.exercises.length} bài{duplicate ? ' · Đã có' : ''}
+                  </label>
+                  <ul className="mt-1 space-y-1 pl-5 text-xs text-slate-600 dark:text-zinc-300">
+                    {workout.exercises.map((exercise) => (
+                      <li key={exerciseKey(exercise.name)}>
+                        {exercise.name} · {exercise.sets} hiệp × {exercise.reps} lần · RIR {exercise.rir} · nghỉ {exercise.restSeconds} giây
+                      </li>
+                    ))}
+                  </ul>
                 </li>
               ))}
             </ul>
@@ -117,8 +165,10 @@ export function WorkoutScheduleImportDialog({ plans, customExercises, addExercis
         )}
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           <button type="button" onClick={onOpenLegacy} className="text-sm underline">Nhập nhật ký từ văn bản</button>
-          <button type="button" onClick={save} disabled={reading || Boolean(fileError) || !newWorkouts.length}
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">Thêm vào lịch tập</button>
+          <button type="button" onClick={save} disabled={reading || Boolean(fileError) || !selected.length}
+            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">
+            {selected.length ? `Thêm ${selected.length} buổi vào lịch tập` : 'Thêm vào lịch tập'}
+          </button>
         </div>
       </section>
     </div>
