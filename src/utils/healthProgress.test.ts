@@ -5,6 +5,22 @@ import { buildHealthProgress, buildHealthProgressCsv } from './healthProgress';
 
 const base = { period: 7 as const, endDate: '2026-12-06', bodyPoints: [], healthLogs: [], meals: [], workouts: [], plans: [] };
 
+test('sleep uses logged days only and includes available log source in CSV', () => {
+  const report = buildHealthProgress({ ...base, completeDaysOnly: true, healthLogs: [
+    { date: '2026-12-03', sleepHours: 7.5, source: 'apple-health' },
+    { date: '2026-12-04', sleepHours: 0, source: 'manual' },
+    { date: '2026-12-05', sleepHours: 25 },
+    { date: '2026-12-06', steps: 8000 },
+  ] });
+  assert.deepEqual(report.sleep, [
+    { date: '2026-12-03', hours: 7.5 },
+    { date: '2026-12-04', hours: 0 },
+  ]);
+  assert.equal(report.averageSleep, 3.75);
+  assert.match(buildHealthProgressCsv(report), /"7.5","apple-health"/);
+  assert.equal(buildHealthProgress(base).averageSleep, undefined);
+});
+
 test('reports only measured days and compares intake against locked targets on matching dates', () => {
   const meal: MealLog = {
     id: 'meal', date: '2026-12-03', slot: 'lunch', description: 'Lunch', createdAt: 1,

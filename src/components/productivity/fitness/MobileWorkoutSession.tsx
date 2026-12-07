@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, Disc, Dumbbell, History, Pause, Plus, Timer, X } from 'lucide-react';
 import { calculateBarbellPlates, exerciseById, EXERCISES } from '../../../utils/fitnessMetrics';
-import { collectCompletedWorkoutSets, isValidWorkoutSet, previousWorkoutSets } from '../../../utils/workoutTracking';
-import { nextSetProgression, previousRoutineWorkout, summarizeWorkout } from '../../../utils/mobileWorkout';
+import { collectCompletedWorkoutSets, isValidWorkoutSet } from '../../../utils/workoutTracking';
+import { nextSetProgression, previousRoutineWorkout, recentExerciseWorkouts, summarizeWorkout } from '../../../utils/mobileWorkout';
+import { usePersistentState } from '../../../hooks/usePersistentState';
 import type { SetLog } from '../../../types/productivity';
 import type { LiveWorkoutSessionViewProps } from './LiveWorkoutSessionView';
 import './mobileWorkout.css';
@@ -48,7 +49,8 @@ export function MobileWorkoutSession(props: Props) {
   const { activeSession: session, workoutSessions, customExercises = [], restSecondsLeft, elapsedSeconds, lang, prs } = props;
   const vi = lang !== 'en';
   const [selected, setSelected] = useState<string>();
-  const [sheet, setSheet] = useState<'rest' | 'review' | 'cancel' | 'exercises' | 'plates' | 'progress' | 'note'>();
+  const [sheet, setSheet] = useState<'rest' | 'review' | 'cancel' | 'exercises' | 'plates' | 'progress' | 'note' | 'history'>();
+  const [sameRoutine, setSameRoutine] = usePersistentState('gcal_workout_mobile_history_same_routine', false);
   const [rpe, setRpe] = useState<number>();
   const [search, setSearch] = useState('');
   const [swap, setSwap] = useState(false);
@@ -65,17 +67,15 @@ export function MobileWorkoutSession(props: Props) {
   const totals = useMemo(() => summarizeWorkout(logged), [logged]);
   const previous = useMemo(() => previousRoutineWorkout(session, workoutSessions), [session, workoutSessions]);
   const previousStats = previous && summarizeWorkout(previous.sets);
-  const history = useMemo(() => previousWorkoutSets(workoutSessions, {
-    exerciseIds: [id], before: session.startedAt, date: session.date,
-  }), [workoutSessions, id, session.startedAt, session.date]);
-  const lastExercise = history.get(id);
+  const history = useMemo(() => id ? recentExerciseWorkouts(workoutSessions, {
+    exerciseId: id, date: session.date, before: session.startedAt,
+    routineId: sameRoutine === true ? session.planned.id : undefined,
+  }) : [], [workoutSessions, id, sameRoutine, session.startedAt, session.date, session.planned.id]);
+  const lastExercise = history[0];
   const lastSets = lastExercise?.sets;
-  const sameRoutineSets = useMemo(() => previousWorkoutSets(workoutSessions, {
-    exerciseIds: [id], plannedSessionId: session.planned.id, before: session.startedAt, date: session.date,
-  }).get(id), [workoutSessions, id, session.planned.id, session.startedAt, session.date]);
   const rows = Array.from({ length: current?.sets ?? 0 }, (_, i) => session.sets[id + '-' + i]);
   const pendingIndex = rows.findIndex((set) => set && !set.completed && (set.setType ?? 'normal') === 'normal');
-  const progressionHistory = sameRoutineSets ?? lastExercise;
+  const progressionHistory = lastExercise;
   const progressionBaseline = progressionHistory?.sets.get(pendingIndex);
   const progression = current && progressionBaseline
     ? nextSetProgression(current, progressionBaseline, increment) : undefined;
@@ -160,7 +160,7 @@ export function MobileWorkoutSession(props: Props) {
             </div>
             <div className="zw-title-actions">
               {plateTarget >= 20 && <button type="button" className="zw-touch" aria-label={vi ? 'Tính đĩa tạ' : 'Plate calculator'} onClick={() => setSheet('plates')}><Disc size={19} /></button>}
-              <button type="button" className="zw-touch" aria-label={vi ? 'Lịch sử và kỷ lục' : 'History and records'} onClick={() => props.onInspectExercise?.(id)}><History size={20} /></button>
+              <button type="button" className="zw-touch" aria-label={vi ? 'Lịch sử các hiệp' : 'Set history'} onClick={() => setSheet('history')}><History size={20} /></button>
             </div>
           </div>
           {prs[id] && <p className="zw-pr">{vi ? 'Kỷ lục' : 'Best set'} · {prs[id].weightKg} kg × {prs[id].reps}</p>}
@@ -200,7 +200,7 @@ export function MobileWorkoutSession(props: Props) {
                     )}
                   </div>
                 )}
-                {!set.completed && old && <button type="button" className="zw-last" onClick={() => props.onApplyPreviousWorkoutSet(id, i, old)}>
+                {!set.completed && old && (old.setType ?? 'normal') === (set.setType ?? 'normal') && <button type="button" className="zw-last" onClick={() => props.onApplyPreviousWorkoutSet(id, i, old)}>
                   {vi ? 'Dùng lần trước' : 'Use previous'} · {old.weightKg} kg × {old.reps}{old.rir != null ? ' · RIR ' + old.rir : ''}
                 </button>}
               </div>
@@ -259,6 +259,29 @@ export function MobileWorkoutSession(props: Props) {
       {sheet && <dialog ref={dialog} className="zw-sheet" aria-label={vi ? 'Tùy chọn tập luyện' : 'Workout options'}
         onCancel={(event) => { event.preventDefault(); setSheet(undefined); }}>
         <button type="button" className="zw-sheet-close" aria-label={vi ? 'Đóng' : 'Close'} onClick={() => setSheet(undefined)}><X size={20} /></button>
+        {sheet === 'history' && <>
+          <h2>{vi ? 'Lịch sử các hiệp' : 'Set history'}</h2>
+          <p className="zw-muted">{exerciseName(id)}</p>
+          <div className="zw-actions" role="group" aria-label={vi ? 'Nguồn hiệp trước' : 'Previous set source'}>
+            <button type="button" aria-pressed={sameRoutine !== true} onClick={() => setSameRoutine(false)}>{vi ? 'Mọi giáo án' : 'All routines'}</button>
+            <button type="button" aria-pressed={sameRoutine === true} onClick={() => setSameRoutine(true)}>{vi ? 'Giáo án này' : 'This routine'}</button>
+          </div>
+          {!history.length && <p className="zw-muted">{vi ? 'Chưa có hiệp đã ghi trong phạm vi này.' : 'No sets logged in this scope.'}</p>}
+          <ul className="zw-history-list">
+            {history.map((workout) => <li key={workout.id}>
+              <strong>{workout.title}</strong>
+              <time dateTime={workout.date}>{workout.date}</time>
+              <ol>{[...workout.sets].sort(([a], [b]) => a - b).map(([i, set]) => <li key={i}>
+                <span>{vi ? 'Hiệp' : 'Set'} {i + 1}{set.setType === 'warmup' ? ' · W' : set.setType === 'dropset' ? ' · D' : set.setType === 'failure' ? ' · F' : ''}</span>
+                <strong>{set.weightKg} kg × {set.reps}{set.rir != null ? ' · RIR ' + set.rir : ''}</strong>
+              </li>)}</ol>
+            </li>)}
+          </ul>
+          {props.onInspectExercise && <button type="button" className="zw-primary" onClick={() => {
+            setSheet(undefined);
+            props.onInspectExercise?.(id);
+          }}>{vi ? 'Xem biểu đồ và kỷ lục' : 'View charts and records'}</button>}
+        </>}
         {sheet === 'review' && <>
           <h2>{vi ? 'Tổng kết buổi tập' : 'Workout summary'}</h2>
           {logged.length < totalSets && <p className="zw-muted">

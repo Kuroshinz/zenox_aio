@@ -30,6 +30,7 @@ export function HealthProgressTab({ lang, customExercises, onOpenSource, ...data
   const link = 'text-sm font-semibold text-indigo-600 hover:underline dark:text-indigo-300';
   const macroLabels = { kcal: 'Kcal', protein: 'Protein', carbs: 'Carbs', fat: 'Fat' };
   const lastWeight = report.weight.at(-1);
+  const lastSleep = report.sleep.at(-1);
   const startDate = report.rows[0].date;
 
   return (
@@ -59,7 +60,7 @@ export function HealthProgressTab({ lang, customExercises, onOpenSource, ...data
         </div>
       </header>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-4 lg:grid-cols-3">
         <div className={panel}>
           <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="font-semibold">{vi ? 'Cân nặng' : 'Weight'}</h3>
@@ -75,6 +76,22 @@ export function HealthProgressTab({ lang, customExercises, onOpenSource, ...data
           {report.weight.length === 1 && <p className="text-xs text-slate-500 dark:text-slate-400">
             {vi ? 'Cần thêm một ngày đo để tính thay đổi.' : 'Record another day to see the change.'}
           </p>}
+        </div>
+
+        <div className={panel}>
+          <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="font-semibold">{vi ? 'Giấc ngủ' : 'Sleep'}</h3>
+            {lastSleep && <button type="button" className={link} onClick={() => onOpenSource('overview', lastSleep.date)}>
+              {vi ? 'Mở nhật ký' : 'Open log'}
+            </button>}
+          </div>
+          {lastSleep && <p className="text-sm">
+            <strong>{formatNumber(report.averageSleep)} {vi ? 'giờ trung bình' : 'h average'}</strong>
+            {' · '}{report.sleep.length}/{period} {vi ? 'ngày đã ghi' : 'days logged'}
+          </p>}
+          <LineChart data={report.sleep.map(({ date, hours }) => ({ label: date.slice(5), value: hours }))}
+            height={142} color="#0891b2" formatValue={(value) => `${formatNumber(value)} h`}
+            emptyLabel={vi ? 'Chưa ghi giấc ngủ trong khoảng này' : 'No sleep logged in this period'} />
         </div>
 
         <div className={panel}>
@@ -138,7 +155,7 @@ export function HealthProgressTab({ lang, customExercises, onOpenSource, ...data
         {showDays && <div className="mt-3 overflow-auto">
           <table className="w-full whitespace-nowrap text-left text-xs">
             <thead className="text-slate-500 dark:text-slate-300"><tr>
-              {[vi ? 'Ngày' : 'Date', vi ? 'Cân nặng' : 'Weight', vi ? 'Buổi tập' : 'Workouts', 'Kcal', 'Protein', 'Carbs', 'Fat'].map((label) =>
+              {[vi ? 'Ngày' : 'Date', vi ? 'Cân nặng' : 'Weight', vi ? 'Buổi tập' : 'Workouts', 'Kcal', 'Protein', 'Carbs', 'Fat', vi ? 'Ngủ (giờ)' : 'Sleep (h)'].map((label) =>
                 <th key={label} scope="col" className="px-2 py-2">{label}</th>)}
             </tr></thead>
             <tbody>{[...report.rows].reverse().map((row) => <tr key={row.date} className="border-t border-slate-100 dark:border-white/10">
@@ -156,6 +173,9 @@ export function HealthProgressTab({ lang, customExercises, onOpenSource, ...data
                   </button> : value}
                 </td>;
               })}
+              <td className="px-2 py-2">{row.sleepHours === undefined ? '—' :
+                <button type="button" className={link} onClick={() => onOpenSource('overview', row.date)}>{formatNumber(row.sleepHours)}</button>}
+              </td>
             </tr>)}</tbody>
           </table>
         </div>}
