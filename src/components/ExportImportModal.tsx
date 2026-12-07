@@ -10,6 +10,18 @@ import {
   ProductivitySnapshotData,
 } from '../utils/productivityBackup';
 import { playNotificationSound } from '../utils/sound';
+import { FitnessCsvExport } from './FitnessCsvExport';
+
+function downloadFile(content: string, filename: string, mime: string) {
+  const url = URL.createObjectURL(new Blob([content], { type: mime }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 interface ExportImportModalProps {
   isOpen: boolean;
@@ -63,31 +75,14 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
   };
 
   const handleExportIcs = () => {
-    const icsContent = exportToIcs(events);
-    const blob = new Blob([icsContent], { type: 'text/calendar;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `google-calendar-export-${new Date().toISOString().split('T')[0]}.ics`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    downloadFile(exportToIcs(events), `google-calendar-export-${new Date().toISOString().split('T')[0]}.ics`, 'text/calendar;charset=utf-8');
     showNotification(lang === 'vi' ? 'Đã tải xuống tệp .ics thành công!' : 'ICS file downloaded successfully!');
   };
 
   const handleExportProductivity = () => {
     if (!onExportProductivityBackup) return;
     const backup = buildProductivityBackup(onExportProductivityBackup());
-    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `productivity-backup-${new Date().toISOString().split('T')[0]}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    downloadFile(JSON.stringify(backup, null, 2), `productivity-backup-${new Date().toISOString().split('T')[0]}.json`, 'application/json');
     showNotification(
       lang === 'vi' ? 'Đã tải xuống bản sao lưu năng suất!' : 'Productivity backup downloaded!'
     );
@@ -300,6 +295,8 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
               </button>
             </div>
           </div>
+
+          {onExportProductivityBackup && <FitnessCsvExport lang={lang} getData={onExportProductivityBackup} onDownload={downloadFile} />}
 
           {backupError && <p role="alert" className="text-xs text-rose-700 dark:text-rose-300">{backupError}</p>}
           {pendingBackup && restoreData && <section aria-labelledby="backup-preview-title" className="space-y-2 rounded-xl border border-amber-200 p-3 dark:border-amber-700/60">

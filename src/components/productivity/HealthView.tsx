@@ -940,7 +940,7 @@ export const HealthView: React.FC<HealthViewProps> = ({
           meals={meals} workouts={workoutSessions} plans={plannedSessions} targets={nutritionSettings.targetSnapshots}
           customExercises={customExercises} onOpenSource={(tab, date) => {
             if (tab === 'training') setHistoryEntry({ date });
-            if (tab === 'nutrition' && date) setSelectedDate(date);
+            if ((tab === 'overview' || tab === 'nutrition') && date) setSelectedDate(date);
             setActiveSubTab(tab);
           }} />
       )}

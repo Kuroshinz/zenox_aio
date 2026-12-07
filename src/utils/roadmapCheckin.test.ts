@@ -45,3 +45,13 @@ test('cannot suggest a change using closely spaced, expired or stale measurement
   assert.equal(getRoadmapWeightTrend(phase, valid, '2026-12-12'), null);
   assert.equal(getRoadmapWeightTrend({ ...phase, endDate: '31/12/2026' }, valid, '2026-12-23'), null);
 });
+
+test('an edited measurement is used by both check-in and trend on its original measurement day', () => {
+  const points = [
+    point('2026-12-02', 80, 1),
+    { ...point('2026-12-09', 79, 2), updatedAt: 10 },
+    point('2026-12-09', 83, 3),
+  ];
+  assert.equal(buildRoadmapCheckin(phase, points, '2026-12-09')?.weight, 79);
+  assert.equal(getRoadmapWeightTrend(phase, points, '2026-12-09')?.weeklyRateKg, -1);
+});
