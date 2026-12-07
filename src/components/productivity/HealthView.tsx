@@ -2053,7 +2053,7 @@ export const HealthView: React.FC<HealthViewProps> = ({
                   {lang === 'vi' ? 'Dinh dưỡng & Tỉ lệ Macros' : 'Nutrition & Macro Ratio'}
                 </h3>
                 <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                  {macroTotal > 0 ? `${macroTotal} kcal` : `${effectiveLog.caloriesIn || 0} kcal`}
+                  {intake.kcal === undefined ? (lang === 'vi' ? 'Chưa ghi kcal' : 'No calories logged') : `${intake.kcal} kcal`}
                 </span>
               </div>
             </div>
@@ -2104,7 +2104,7 @@ export const HealthView: React.FC<HealthViewProps> = ({
                 </svg>
                 <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
                   <span className="text-xs font-black font-mono leading-none text-slate-900 dark:text-slate-100">
-                    {macroTotal > 0 ? macroTotal : (effectiveLog.caloriesIn || 0)}
+                    {intake.kcal ?? '—'}
                   </span>
                   <span className="text-[8px] uppercase font-bold text-slate-400">kcal</span>
                 </div>
@@ -2131,13 +2131,6 @@ export const HealthView: React.FC<HealthViewProps> = ({
               </div>
             </div>
 
-            {intake.hasMeals && selectedLog.protein === undefined && (
-              <div className="mb-2 text-[10px] text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1">
-                <CheckCircle2 className="w-3 h-3" />
-                <span>{lang === 'vi' ? 'Đã tự động cộng dồn từ các bữa ăn trong ngày' : 'Auto-computed from logged meals'}</span>
-              </div>
-            )}
-
             <div className="grid grid-cols-3 gap-2 mb-3">
               {[
                 { key: 'protein' as const, label: 'Protein', color: '#75c6ac' },
@@ -2152,13 +2145,18 @@ export const HealthView: React.FC<HealthViewProps> = ({
                     type="number"
                     min={0}
                     step={1}
-                    value={effectiveLog[m.key] === undefined ? '' : effectiveLog[m.key]}
+                    value={selectedLog[m.key] ?? ''}
+                    placeholder={intake.sources[m.key] === 'meal' ? String(intake[m.key]) : undefined}
                     onChange={(e) => {
                       const v = e.target.value === '' ? undefined : Number(e.target.value);
                       patchLog({ [m.key]: v } as Partial<HealthDayLog>);
                     }}
                     className="mt-1 w-full text-xs px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100"
                   />
+                  <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                    {intake.sources[m.key] === 'meal' ? (lang === 'vi' ? 'Từ bữa ăn' : 'From meals')
+                      : intake.sources[m.key] === 'manual' ? (lang === 'vi' ? 'Nhập tay' : 'Manual') : null}
+                  </span>
                 </label>
               ))}
             </div>
@@ -2177,7 +2175,8 @@ export const HealthView: React.FC<HealthViewProps> = ({
                 {macros.protein}% Đạm · {macros.carbs}% Carbs · {macros.fat}% Béo
               </span>
               <span className="font-mono">
-                {macroTotal > 0 ? `${macroTotal} kcal` : lang === 'vi' ? 'Chưa có dữ liệu' : 'No data'}
+                {macroTotal > 0 ? (lang === 'vi' ? `Ước tính từ macro ${macroTotal} kcal` : `Estimated from macros ${macroTotal} kcal`)
+                  : lang === 'vi' ? 'Chưa có dữ liệu' : 'No data'}
               </span>
             </div>
           </div>

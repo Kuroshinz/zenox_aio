@@ -1,5 +1,5 @@
 import type { BodyPoint, HealthDayLog, MealLog, NutritionSettings, PlannedSession, WorkoutSession } from '../types/productivity';
-import { dailyMacroIntake, isUsableDailyTarget } from './dailyMacroTargets';
+import { dailyMacroFields, dailyMacroIntake, isUsableDailyTarget, latestMeasuredWeight } from './dailyMacroTargets';
 import { addDays, formatDateString, startOfWeek } from './fitnessMetrics';
 import { recordedHistorySets } from './trainingInsights';
 import { isPlannedWorkoutCompleted, plannedWorkoutDates } from './workoutTracking';
@@ -7,7 +7,7 @@ import { csvCell } from './workoutScheduleImport';
 
 export const healthProgressPeriods = [7, 30, 90] as const;
 export type HealthProgressPeriod = typeof healthProgressPeriods[number];
-export const progressMacros = ['kcal', 'protein', 'carbs', 'fat'] as const;
+export const progressMacros = dailyMacroFields;
 
 interface HealthProgressInput {
   period: HealthProgressPeriod;
@@ -54,11 +54,7 @@ export function buildHealthProgress(input: HealthProgressInput) {
     const date = addDays(start, offset);
     const log = logs.get(date)?.[0];
     const points = measurements.get(date) ?? [];
-    const latest = points.reduce<BodyPoint | undefined>((best, item) =>
-      Number.isFinite(item.weightKg) && item.weightKg > 0 && (!best ||
-        (item.updatedAt ?? item.createdAt) > (best.updatedAt ?? best.createdAt)) ? item : best, undefined);
-    const loggedWeight = log?.weightKg;
-    const weightKg = latest?.weightKg ?? (Number.isFinite(loggedWeight) && loggedWeight! > 0 ? loggedWeight : undefined);
+    const weightKg = latestMeasuredWeight(points, logs.get(date) ?? []);
     const workoutLogs = workouts.get(date) ?? [];
     const planned = schedule.get(date) ?? [];
     const sets = workoutLogs.flatMap((workout) => recordedHistorySets(workout))
@@ -73,15 +69,11 @@ export function buildHealthProgress(input: HealthProgressInput) {
     const includeNutrition = !input.completeDaysOnly || complete;
     const actual = includeNutrition ? dailyMacroIntake(meals.get(date) ?? [], date, log) : dailyMacroIntake([], date);
     const target = input.targets?.[date];
-    const manual = { kcal: log?.caloriesIn, protein: log?.protein, carbs: log?.carbs, fat: log?.fat };
-    const sources = Object.fromEntries(progressMacros.flatMap((macro) => actual[macro] === undefined ? [] :
-      [[macro, manual[macro] === undefined ? 'meal' : 'manual']])) as Partial<Record<typeof progressMacros[number], 'manual' | 'meal'>>;
-
     return {
       date, weightKg, planned: planned.length, workouts: workoutLogs.length,
       completedPlans: planned.filter((session) => isPlannedWorkoutCompleted(session, date, workoutLogs, planned)).length,
       workingSets: sets.length, volumeKg: sets.reduce((total, set) => total + set.weightKg * set.reps, 0),
-      actual, sources, complete, target: includeNutrition && target && isUsableDailyTarget(target) ? target : undefined,
+      actual, sources: actual.sources, complete, target: includeNutrition && target && isUsableDailyTarget(target) ? target : undefined,
     };
   });
 
