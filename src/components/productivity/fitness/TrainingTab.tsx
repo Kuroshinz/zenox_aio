@@ -75,14 +75,15 @@ import {
   startOfWeek,
 } from '../../../utils/fitnessMetrics';
 import { buildTrainingHistoryCsv, filterTrainingHistory, recordedHistorySets, summarizeTrainingHistory } from '../../../utils/trainingInsights';
-import { notifySuccess, notifyInfo } from '../../../utils/notify';
+import { notify, notifySuccess, notifyInfo } from '../../../utils/notify';
+import { playNotificationSound, prepareNotificationSound } from '../../../utils/sound';
 import { formatDateString, resolveNonConflictingSlot } from '../../../utils/calendarUtils';
 import { BarChart, ProgressBar } from '../../charts/SimpleCharts';
 import { TrackedScheduleMatrix, dayOfWeekToIndex } from './TrackedScheduleMatrix';
 import { CtgDeloadAdvisor } from './CtgDeloadAdvisor';
 import { LiveWorkoutSessionView } from './LiveWorkoutSessionView';
 import { MobileWorkoutSession, useMobileWorkoutLayout } from './MobileWorkoutSession';
-import { workoutActivitySnapshot } from '../../../utils/mobileWorkout';
+import { workoutActivitySnapshot, workoutRestStatus } from '../../../utils/mobileWorkout';
 import { ExerciseProgressDialog } from './ExerciseProgressDialog';
 import { CtgCalendarSyncModal } from './CtgCalendarSyncModal';
 import { SmartWorkoutImportModal } from './SmartWorkoutImportModal';
@@ -251,11 +252,12 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
   const [clockNow, setClockNow] = useState(Date.now);
   const [restPreset, setRestPreset] = useState<number | null>(null);
   const finishingSession = useRef<number | null>(null);
+  const announcedRestEnd = useRef<number | null>(null);
   const currentRest = activeSession && storedRestTimer?.sessionStartedAt === activeSession.startedAt
     ? storedRestTimer : null;
   const elapsedSeconds = activeSession ? Math.max(0, Math.floor((clockNow - activeSession.startedAt) / 1000)) : 0;
-  const restSecondsLeft = currentRest && currentRest.endsAt > clockNow
-    ? Math.ceil((currentRest.endsAt - clockNow) / 1000) : null;
+  const { secondsLeft: restSecondsLeft, ready: restReady } = workoutRestStatus(currentRest?.endsAt, clockNow);
+  const runningRestEnd = restReady ? undefined : currentRest?.endsAt;
   const [autoScheduleOnFinish, setAutoScheduleOnFinish] = useState(false); // DEFAULT FALSE to prevent unrequested calendar injection!
   const [showCalendarSyncModal, setShowCalendarSyncModal] = useState(false);
   const [weeklyScheduler, setWeeklyScheduler] = useState<{ weekStart: string; account: string } | null>(null);
@@ -381,8 +383,8 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
   const getExercise = useCallback((id: string) => exerciseById(id, customExercises), [customExercises]);
   const mobileLayout = useMobileWorkoutLayout();
   const activitySnapshot = useMemo(() => activeSession
-    ? workoutActivitySnapshot(activeSession, getExercise, currentRest?.endsAt, lang)
-    : null, [activeSession, getExercise, currentRest?.endsAt, lang]);
+    ? workoutActivitySnapshot(activeSession, getExercise, runningRestEnd, lang)
+    : null, [activeSession, getExercise, runningRestEnd, lang]);
   const activityPayload = activitySnapshot ? JSON.stringify(activitySnapshot) : '';
   const nextSetExercise = activitySnapshot?.next?.exercise;
   const nextSetPosition = activitySnapshot?.next?.position;
@@ -522,25 +524,6 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
 
   const prs = personalRecords(workoutSessions);
 
-  // Web Audio chime for rest timer completion
-  const playBeep = () => {
-    try {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(880, ctx.currentTime);
-      gain.gain.setValueAtTime(0.25, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.35);
-    } catch {}
-  };
-
   // Active session timers
   const activeStartedAt = activeSession?.startedAt;
   useEffect(() => {
@@ -549,14 +532,13 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
   }, [activeStartedAt]);
 
   useEffect(() => {
-    if (!currentRest || currentRest.endsAt > clockNow) return;
-    if (clockNow - currentRest.endsAt <= 1500 && !document.hidden) {
-      if (!Capacitor.isNativePlatform()) playBeep();
-      else triggerHaptic('medium');
-      notifyInfo(restReadyTitle, restReadyBody);
+    if (!restReady || restEndsAt === undefined || document.hidden || announcedRestEnd.current === restEndsAt) return;
+    announcedRestEnd.current = restEndsAt;
+    if (clockNow - restEndsAt <= 1500 && !Capacitor.isNativePlatform()) playNotificationSound();
+    if (!mobileLayout || isSessionMinimized) {
+      notify('info', restReadyTitle, restReadyBody, { playSound: false, saveToHistory: false });
     }
-    setRestTimer(null);
-  }, [clockNow, currentRest, setRestTimer, restReadyTitle, restReadyBody]);
+  }, [clockNow, restReady, restEndsAt, mobileLayout, isSessionMinimized, restReadyTitle, restReadyBody]);
 
   const stopRestTimer = () => {
     setRestTimer(null);
@@ -565,6 +547,7 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
 
   const startRestTimer = (seconds: number, setKey?: string) => {
     if (!activeSession || !Number.isFinite(seconds) || seconds <= 0) return;
+    if (!Capacitor.isNativePlatform()) prepareNotificationSound();
     const now = Date.now();
     setClockNow(now);
     setRestTimer({ sessionStartedAt: activeSession.startedAt, endsAt: now + seconds * 1000, setKey });
@@ -1464,6 +1447,8 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
           activeMesoWeek={activeMesoWeek}
           elapsedSeconds={elapsedSeconds}
           restSecondsLeft={restSecondsLeft}
+          restReady={restReady}
+          restNextLabel={[nextSetExercise, nextSetPosition, nextSetTarget].filter(Boolean).join(' · ')}
           prs={prs}
           workoutSessions={workoutSessions}
           onUpdateSet={handleUpdateSet}
