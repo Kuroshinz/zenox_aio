@@ -11,7 +11,7 @@
     "ios:sync": "npm run build && npx cap sync ios",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
-    "test": "node -e \"const fs=require('fs'),path=require('path'),cp=require('child_process'),tsx=require.resolve('tsx/cli');function walk(d){return fs.readdirSync(d,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(path.join(d,e.name)):e.name.endsWith('.test.ts')?[path.join(d,e.name)]:[])}for(const f of walk('src')){console.log('=== '+f+' ===');cp.execFileSync(process.execPath,[tsx,f],{stdio:'inherit'})}\""
+    "test": "node --import tsx --test \"src/**/*.test.ts\""
   },
   "dependencies": {
     "@capacitor/core": "^8.6.3",
