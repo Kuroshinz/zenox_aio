@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import type { Exercise, PlannedSession } from '../../../types/productivity';
 import { EXERCISES } from '../../../utils/fitnessMetrics';
-import { exerciseKey, parseWorkoutSchedule, scheduleCsv, scheduleExercise, scheduleMarkdown } from '../../../utils/workoutScheduleImport';
+import { exerciseKey, matchImportedWorkout, parseWorkoutSchedule, scheduleCsv, scheduleExercise, scheduleMarkdown } from '../../../utils/workoutScheduleImport';
 import { notifySuccess } from '../../../utils/notify';
 
 export function downloadWorkoutFile(name: string, content: string, mime: string) {
@@ -18,15 +18,17 @@ interface Props {
   customExercises: Exercise[];
   addExercise: (exercise: Omit<Exercise, 'id'>) => Exercise;
   addPlan: (plan: PlannedSession) => void;
+  updatePlan?: (plan: PlannedSession) => void;
   onClose: () => void;
   onOpenLegacy: () => void;
 }
 
-export function WorkoutScheduleImportDialog({ plans, customExercises, addExercise, addPlan, onClose, onOpenLegacy }: Props) {
+export function WorkoutScheduleImportDialog({ plans, customExercises, addExercise, addPlan, updatePlan, onClose, onOpenLegacy }: Props) {
   const [input, setInput] = useState('');
   const [fileError, setFileError] = useState('');
   const [reading, setReading] = useState(false);
   const [excluded, setExcluded] = useState<ReadonlySet<string>>(() => new Set());
+  const [replacements, setReplacements] = useState<ReadonlySet<PlannedSession>>(() => new Set());
   const fileRead = useRef(0);
   const catalog = useMemo(() => [...customExercises, ...EXERCISES], [customExercises]);
   const preview = useMemo(() => {
@@ -37,34 +39,32 @@ export function WorkoutScheduleImportDialog({ plans, customExercises, addExercis
       return { workouts: [], error: err instanceof Error ? err.message : String(err) };
     }
   }, [input]);
-  const isDuplicate = (workout: (typeof preview.workouts)[number]) => plans.some((plan) =>
-    plan.dayIndex === workout.dayIndex && exerciseKey(plan.title) === exerciseKey(workout.title)
-    && plan.prescriptions.length === workout.exercises.length
-    && workout.exercises.every((exercise, index) => {
-      const prescription = plan.prescriptions[index];
-      return scheduleExercise(exercise.name, catalog)?.id === prescription.exerciseId
-        && prescription.sets === exercise.sets && prescription.reps === exercise.reps
-        && prescription.rpe === 10 - exercise.rir && prescription.restSeconds === exercise.restSeconds;
-    }));
-  const workouts = preview.workouts.map((workout) => ({
+  const matches = useMemo(() => preview.workouts.map((workout) => ({
     workout,
     key: `${workout.dayIndex}:${exerciseKey(workout.title)}`,
-    duplicate: isDuplicate(workout),
+    match: matchImportedWorkout(workout, plans, catalog),
+  })), [preview.workouts, plans, catalog]);
+  const workouts = matches.map((entry) => ({
+    ...entry,
+    selected: entry.match.kind === 'new' ? !excluded.has(entry.key)
+      : entry.match.kind === 'conflict' && Boolean(updatePlan) && replacements.has(entry.match.plan),
   }));
-  const selected = workouts.filter(({ key, duplicate }) => !duplicate && !excluded.has(key)).map(({ workout }) => workout);
-  const duplicateCount = workouts.filter(({ duplicate }) => duplicate).length;
-  const pendingExercises = new Set(selected.flatMap((workout) => workout.exercises
+  const selected = workouts.filter((entry) => entry.selected);
+  const updateCount = selected.filter(({ match }) => match.kind === 'conflict').length;
+  const duplicateCount = workouts.filter(({ match }) => match.kind === 'duplicate').length;
+  const pendingExercises = new Set(selected.flatMap(({ workout }) => workout.exercises
     .filter((exercise) => !scheduleExercise(exercise.name, catalog)).map((exercise) => exerciseKey(exercise.name))));
 
   const replaceInput = (value: string) => {
     setInput(value);
     setExcluded(new Set());
+    setReplacements(new Set());
     setFileError('');
   };
 
   const save = () => {
     const available = [...catalog];
-    for (const workout of selected) {
+    for (const { workout, match } of selected) {
       const prescriptions = workout.exercises.map((exercise) => {
         let match = scheduleExercise(exercise.name, available);
         if (!match) {
@@ -76,13 +76,17 @@ export function WorkoutScheduleImportDialog({ plans, customExercises, addExercis
           rpe: 10 - exercise.rir, restSeconds: exercise.restSeconds,
         };
       });
+      if (match.kind === 'conflict') {
+        updatePlan?.({ ...match.plan, prescriptions });
+        continue;
+      }
       addPlan({
         id: 'import-' + Array.from(crypto.getRandomValues(new Uint32Array(4)), (value) => value.toString(16).padStart(8, '0')).join(''),
         weekIndex: 1, dayIndex: workout.dayIndex,
         title: workout.title, dayOfWeek: workout.dayOfWeek, prescriptions,
       });
     }
-    notifySuccess('Đã nhập lịch tập', `Đã thêm ${selected.length} buổi vào lịch hằng tuần.`);
+    notifySuccess('Đã nhập lịch tập', `Thêm ${selected.length - updateCount} buổi mới, cập nhật ${updateCount} buổi cũ.`);
     onClose();
   };
 
@@ -134,23 +138,49 @@ export function WorkoutScheduleImportDialog({ plans, customExercises, addExercis
         {(fileError || preview.error) && <p role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">{fileError || preview.error}</p>}
         {!reading && !fileError && workouts.length > 0 && (
           <div className="my-3 space-y-1 text-sm">
-            <p role="status" className="font-semibold">{selected.length}/{workouts.length - duplicateCount} buổi mới đã chọn · {duplicateCount} buổi đã có · {pendingExercises.size} bài mới</p>
+            <p role="status" className="font-semibold">{selected.length - updateCount} buổi mới · {updateCount} buổi sẽ cập nhật · {duplicateCount} buổi đã có · {pendingExercises.size} bài mới</p>
             <ul className="max-h-64 space-y-2 overflow-auto">
-              {workouts.map(({ workout, key, duplicate }) => (
+              {workouts.map(({ workout, key, match, selected: checked }) => (
                 <li key={key} className="rounded bg-slate-100 p-2 dark:bg-zinc-800">
                   <label className="flex items-center gap-2 font-semibold">
-                    <input type="checkbox" checked={!duplicate && !excluded.has(key)} disabled={duplicate}
+                    {match.kind === 'new' && <input type="checkbox" checked={checked}
                       onChange={(event) => {
-                        const checked = event.target.checked;
+                        const include = event.target.checked;
                         setExcluded((previous) => {
                           const next = new Set(previous);
-                          if (checked) next.delete(key);
+                          if (include) next.delete(key);
                           else next.add(key);
                           return next;
                         });
-                      }} />
-                    {workout.dayOfWeek} · {workout.title} · {workout.exercises.length} bài{duplicate ? ' · Đã có' : ''}
+                      }} />}
+                    {workout.dayOfWeek} · {workout.title} · {workout.exercises.length} bài{match.kind === 'duplicate' ? ' · Đã có' : ''}
                   </label>
+                  {match.kind === 'ambiguous' && <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">Có nhiều buổi cùng tên vào ngày này. Hãy đổi tên buổi trong tệp nếu muốn nhập thêm.</p>}
+                  {match.kind === 'conflict' && <div className="my-2 space-y-1 text-xs">
+                    <p className="font-semibold text-amber-700 dark:text-amber-400">Buổi cùng tên, cùng ngày có nội dung khác.</p>
+                    <details>
+                      <summary className="cursor-pointer">Xem {match.plan.prescriptions.length} bài trong lịch hiện tại</summary>
+                      <ul className="mt-1 space-y-1 pl-4">
+                        {match.plan.prescriptions.map((prescription, index) => <li key={`${prescription.exerciseId}:${index}`}>
+                          {catalog.find((exercise) => exercise.id === prescription.exerciseId)?.name ?? prescription.exerciseId} · {prescription.sets} hiệp × {prescription.reps} lần · RIR {10 - prescription.rpe} · nghỉ {prescription.restSeconds} giây{prescription.supersetId ? ' · Superset' : ''}
+                        </li>)}
+                      </ul>
+                    </details>
+                    {updatePlan && <label className="flex items-center gap-2">
+                      <input type="checkbox" checked={checked} onChange={(event) => {
+                        const replace = event.target.checked;
+                        setReplacements((previous) => {
+                          const next = new Set(previous);
+                          if (replace) next.add(match.plan);
+                          else next.delete(match.plan);
+                          return next;
+                        });
+                      }} />
+                      Thay danh sách bài và thông số bằng nội dung nhập
+                    </label>}
+                    {checked && match.plan.prescriptions.some((prescription) => prescription.supersetId) &&
+                      <p>Buổi cập nhật sẽ dùng danh sách bài riêng lẻ theo tệp nhập.</p>}
+                  </div>}
                   <ul className="mt-1 space-y-1 pl-5 text-xs text-slate-600 dark:text-zinc-300">
                     {workout.exercises.map((exercise) => (
                       <li key={exerciseKey(exercise.name)}>
@@ -167,7 +197,7 @@ export function WorkoutScheduleImportDialog({ plans, customExercises, addExercis
           <button type="button" onClick={onOpenLegacy} className="text-sm underline">Nhập nhật ký từ văn bản</button>
           <button type="button" onClick={save} disabled={reading || Boolean(fileError) || !selected.length}
             className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">
-            {selected.length ? `Thêm ${selected.length} buổi vào lịch tập` : 'Thêm vào lịch tập'}
+            {updateCount ? `Lưu ${selected.length} buổi đã chọn` : selected.length ? `Thêm ${selected.length} buổi vào lịch tập` : 'Thêm vào lịch tập'}
           </button>
         </div>
       </section>
