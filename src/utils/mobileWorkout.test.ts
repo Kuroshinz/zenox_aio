@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { SetLog, WorkoutSession } from '../types/productivity';
 import type { ActiveSessionState } from './workoutTracking';
-import { nextSetProgression, previousRoutineWorkout, summarizeWorkout, workoutActivitySnapshot } from './mobileWorkout';
+import { nextSetProgression, previousRoutineWorkout, recentExerciseWorkouts, summarizeWorkout, workoutActivitySnapshot } from './mobileWorkout';
 
 const planned = { id: 'upper', title: 'Upper', weekIndex: 0, dayIndex: 0, prescriptions: [
   { exerciseId: 'bench-press', sets: 2, reps: '8–12', rpe: 8, restSeconds: 90 },
@@ -42,4 +42,20 @@ test('progression uses the rep ceiling, target RIR, and chosen load increment', 
   assert.equal(nextSetProgression(target, { ...previous, reps: 12, weightKg: 0 }, 1), undefined);
   assert.equal(nextSetProgression(target, { ...previous, setType: 'warmup' }, 1), undefined);
   assert.equal(nextSetProgression({ ...target, reps: 'AMRAP' }, previous, 1), undefined);
+});
+
+test('mobile set history scopes by routine and keeps valid historical sets in workout order', () => {
+  const set: SetLog = { id: 'log', exerciseId: 'bench-press', setIndex: 0, weightKg: 0, reps: 8, rir: 0 };
+  const older: WorkoutSession = { id: 'older', date: '2026-12-04', sessionId: planned.id, title: 'Upper', startedAt: 100, sets: [set] };
+  const latest = { ...older, id: 'latest', sessionId: 'other', date: '2026-12-05', startedAt: 200 };
+  const history: WorkoutSession[] = [older, latest,
+    { ...latest, id: 'attendance', logMode: 'attendance', startedAt: 275 },
+    { ...latest, id: 'future', date: '2026-12-06', startedAt: 700 },
+    { ...latest, id: 'invalid', startedAt: 250, sets: [{ ...set, reps: 0 }] },
+  ];
+  const match = { exerciseId: set.exerciseId, date: session.date, before: session.startedAt };
+  assert.deepEqual(recentExerciseWorkouts(history, match).map(({ id }) => id), ['latest', 'older']);
+  const same = recentExerciseWorkouts(history, { ...match, routineId: planned.id });
+  assert.deepEqual(same.map(({ id }) => id), ['older']);
+  assert.deepEqual(same[0].sets.get(0), set);
 });

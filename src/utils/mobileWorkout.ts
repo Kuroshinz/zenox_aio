@@ -18,6 +18,25 @@ export function previousRoutineWorkout(session: ActiveSessionState, history: Wor
   ).sort((a, b) => (b.finishedAt ?? b.startedAt) - (a.finishedAt ?? a.startedAt))[0];
 }
 
+export function recentExerciseWorkouts(
+  history: WorkoutSession[],
+  match: { exerciseId: string; date?: string; before: number; routineId?: string },
+) {
+  const matching = history.filter((workout) => (!match.routineId || workout.sessionId === match.routineId) &&
+    (!match.date || workout.date <= match.date) &&
+    (workout.finishedAt ?? workout.startedAt) <= match.before && !isLegacyQuickWorkoutLog(workout))
+    .sort((a, b) => b.date.localeCompare(a.date) || b.startedAt - a.startedAt);
+  const recent: Array<{ id: string; date: string; title: string; sets: Map<number, WorkoutSession['sets'][number]> }> = [];
+  for (const workout of matching) {
+    const sets = new Map(workout.sets.filter((set) => set.exerciseId === match.exerciseId && isValidWorkoutSet(set))
+      .map((set) => [set.setIndex, set]));
+    if (!sets.size) continue;
+    recent.push({ id: workout.id, date: workout.date, title: workout.title, sets });
+    if (recent.length === 5) break;
+  }
+  return recent;
+}
+
 export function nextSetProgression(
   target: Pick<ActiveSessionState['prescriptions'][number], 'reps' | 'rpe'>,
   previous: WorkoutSession['sets'][number],

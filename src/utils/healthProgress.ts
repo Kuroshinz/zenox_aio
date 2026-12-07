@@ -53,6 +53,9 @@ export function buildHealthProgress(input: HealthProgressInput) {
   const rows = Array.from({ length: input.period }, (_, offset) => {
     const date = addDays(start, offset);
     const log = logs.get(date)?.[0];
+    const storedSleep = log?.sleepHours;
+    const sleepHours = typeof storedSleep === 'number' && Number.isFinite(storedSleep) && storedSleep >= 0 && storedSleep <= 24
+      ? storedSleep : undefined;
     const points = measurements.get(date) ?? [];
     const weightKg = latestMeasuredWeight(points, logs.get(date) ?? []);
     const workoutLogs = workouts.get(date) ?? [];
@@ -70,7 +73,8 @@ export function buildHealthProgress(input: HealthProgressInput) {
     const actual = includeNutrition ? dailyMacroIntake(meals.get(date) ?? [], date, log) : dailyMacroIntake([], date);
     const target = input.targets?.[date];
     return {
-      date, weightKg, planned: planned.length, workouts: workoutLogs.length,
+      date, weightKg, sleepHours, sleepSource: sleepHours === undefined ? undefined : log?.source,
+      planned: planned.length, workouts: workoutLogs.length,
       completedPlans: planned.filter((session) => isPlannedWorkoutCompleted(session, date, workoutLogs, planned)).length,
       workingSets: sets.length, volumeKg: sets.reduce((total, set) => total + set.weightKg * set.reps, 0),
       actual, sources: actual.sources, complete, target: includeNutrition && target && isUsableDailyTarget(target) ? target : undefined,
@@ -78,8 +82,10 @@ export function buildHealthProgress(input: HealthProgressInput) {
   });
 
   const weight = rows.flatMap((row) => row.weightKg === undefined ? [] : [{ date: row.date, kg: row.weightKg }]);
+  const sleep = rows.flatMap((row) => row.sleepHours === undefined ? [] : [{ date: row.date, hours: row.sleepHours }]);
   return {
-    rows, weight,
+    rows, weight, sleep,
+    averageSleep: sleep.length ? sleep.reduce((total, { hours }) => total + hours, 0) / sleep.length : undefined,
     weightChange: weight.length > 1 ? weight.at(-1)!.kg - weight[0].kg : undefined,
     training: rows.reduce((total, row) => ({
       planned: total.planned + row.planned,
@@ -119,11 +125,11 @@ export function buildHealthProgress(input: HealthProgressInput) {
 export function buildHealthProgressCsv(report: ReturnType<typeof buildHealthProgress>): string {
   const header = ['Date', 'Weight kg', 'Workouts logged', 'Current plans', 'Plans completed', 'Working sets', 'Volume kg',
     ...progressMacros.flatMap((macro) => [macro + ' actual', macro + ' locked target']), 'Nutrition complete',
-    ...progressMacros.map((macro) => macro + ' actual source')];
+    ...progressMacros.map((macro) => macro + ' actual source'), 'Sleep hours', 'Sleep day log source'];
   const rows = report.rows.map((row) => [
     row.date, row.weightKg, row.workouts, row.planned, row.completedPlans, row.workingSets, row.volumeKg,
     ...progressMacros.flatMap((macro) => [row.actual[macro], row.target?.[macro]]), row.complete ? 1 : 0,
-    ...progressMacros.map((macro) => row.sources[macro]),
+    ...progressMacros.map((macro) => row.sources[macro]), row.sleepHours, row.sleepSource,
   ]);
   return '\uFEFF' + [header, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n');
 }
