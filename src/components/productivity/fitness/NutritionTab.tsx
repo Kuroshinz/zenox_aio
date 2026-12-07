@@ -612,7 +612,12 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
   const currentTotals = useMemo(() => ({
     kcal: currentIntake.kcal ?? 0, protein: currentIntake.protein ?? 0, carbs: currentIntake.carbs ?? 0, fat: currentIntake.fat ?? 0,
   }), [currentIntake]);
-  const hasNutritionLog = [currentIntake.kcal, currentIntake.protein, currentIntake.carbs, currentIntake.fat].some((value) => value !== undefined);
+  const hasNutritionLog = Object.keys(currentIntake.sources).length > 0;
+  const manualMacroLabels = [
+    ['kcal', 'kcal'], ['protein', lang === 'vi' ? 'đạm' : 'protein'],
+    ['carbs', lang === 'vi' ? 'tinh bột' : 'carbs'], ['fat', lang === 'vi' ? 'chất béo' : 'fat'],
+  ] as const;
+  const manualMacroFields = manualMacroLabels.filter(([field]) => currentIntake.sources[field] === 'manual').map(([, label]) => label);
 
   // Water tracking handled in unified state above
 
@@ -1256,17 +1261,16 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
               Năng Lượng Ngày ({selectedDate})
             </div>
             <div className="text-xl font-bold text-gray-900 dark:text-gray-100 mt-1">
-              {currentTotals.kcal} <span className="text-xs font-normal text-gray-400">/ {targets.kcal} kcal</span>
+              {currentIntake.kcal ?? '—'} <span className="text-xs font-normal text-gray-400">/ {targets.kcal} kcal</span>
             </div>
             <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">
               {currentTotals.kcal <= targets.kcal
                 ? `Còn lại ${targets.kcal - currentTotals.kcal} kcal cho mục tiêu`
                 : `Vượt mức +${currentTotals.kcal - targets.kcal} kcal`}
             </p>
-            {[currentDayLog?.caloriesIn, currentDayLog?.protein, currentDayLog?.carbs, currentDayLog?.fat]
-              .some((value) => value !== undefined) && (
-                <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">Ưu tiên số đã nhập trong nhật ký sức khỏe.</p>
-            )}
+            {manualMacroFields.length > 0 && <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
+              {lang === 'vi' ? 'Theo số nhập tay' : 'Using manual values'} · {manualMacroFields.join(', ')}
+            </p>}
             <div className="flex items-center gap-3 mt-3 text-[11px]">
               <span className="flex items-center gap-1 font-medium text-rose-500">
                 <span className="w-2 h-2 rounded-full bg-rose-500 inline-block" /> Đạm
