@@ -21,7 +21,7 @@ function datedWeights(phase: PhaseDates, bodyPoints: BodyPoint[], today: string)
     const day = calendarDay(point.date);
     if (day === null || day < start || day > Math.min(end, currentDay) || !Number.isFinite(point.weightKg) || point.weightKg <= 0) continue;
     const previous = pointsByDay.get(day);
-    if (!previous || point.createdAt >= previous.createdAt) pointsByDay.set(day, point);
+    if (!previous || (point.updatedAt ?? point.createdAt) > (previous.updatedAt ?? previous.createdAt)) pointsByDay.set(day, point);
   }
   return { start, end, currentDay, points: [...pointsByDay].sort(([a], [b]) => b - a) };
 }

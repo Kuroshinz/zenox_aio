@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
 import { Download } from 'lucide-react';
 import type { Exercise } from '../../../types/productivity';
-import { exerciseById } from '../../../utils/fitnessMetrics';
+import { addDays, exerciseById, todayString } from '../../../utils/fitnessMetrics';
 import { buildHealthProgress, buildHealthProgressCsv, healthProgressPeriods, progressMacros, type HealthProgressPeriod } from '../../../utils/healthProgress';
 import { LineChart } from '../../charts/SimpleCharts';
 import { downloadWorkoutFile } from './WorkoutScheduleImportDialog';
 
-type ProgressSource = 'training' | 'nutrition' | 'inbody';
+type ProgressSource = 'training' | 'nutrition' | 'inbody' | 'overview';
 type Props = Omit<Parameters<typeof buildHealthProgress>[0], 'period' | 'completeDaysOnly'> & {
   lang: 'vi' | 'en';
   customExercises: Exercise[];
@@ -17,7 +17,10 @@ export function HealthProgressTab({ lang, customExercises, onOpenSource, ...data
   const [period, setPeriod] = useState<HealthProgressPeriod>(7);
   const [showDays, setShowDays] = useState(false);
   const [completeDaysOnly, setCompleteDaysOnly] = useState(false);
-  const { endDate, bodyPoints, healthLogs, meals, workouts, plans, targets } = data;
+  const [includeToday, setIncludeToday] = useState(true);
+  const { endDate: selectedEndDate, bodyPoints, healthLogs, meals, workouts, plans, targets } = data;
+  const endsToday = selectedEndDate === todayString();
+  const endDate = endsToday && !includeToday ? addDays(selectedEndDate, -1) : selectedEndDate;
   const report = useMemo(() => buildHealthProgress({ period, endDate, bodyPoints, healthLogs, meals, workouts, plans, targets, completeDaysOnly }),
     [period, endDate, bodyPoints, healthLogs, meals, workouts, plans, targets, completeDaysOnly]);
   const vi = lang === 'vi';
@@ -35,6 +38,10 @@ export function HealthProgressTab({ lang, customExercises, onOpenSource, ...data
         <div>
           <h2 id="health-progress-title" className="text-lg font-bold">{vi ? 'Tiến độ sức khỏe' : 'Health progress'}</h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">{startDate} → {endDate}</p>
+          {endsToday && <label className="mt-2 inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+            <input type="checkbox" checked={includeToday} onChange={(event) => setIncludeToday(event.target.checked)} />
+            {vi ? 'Tính cả hôm nay' : 'Include today'}
+          </label>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div role="group" aria-label={vi ? 'Khoảng theo dõi' : 'Reporting period'} className="flex gap-1 rounded-xl bg-slate-100 p-1 dark:bg-white/10">
@@ -142,7 +149,7 @@ export function HealthProgressTab({ lang, customExercises, onOpenSource, ...data
                 const source = row.sources[macro];
                 const value = formatNumber(row.actual[macro]);
                 return <td key={macro} className="px-2 py-2">
-                  {source ? <button type="button" className={link} onClick={() => onOpenSource('nutrition', row.date)}>
+                  {source ? <button type="button" className={link} onClick={() => onOpenSource(source === 'manual' ? 'overview' : 'nutrition', row.date)}>
                     {value}<span className="ml-1 text-[10px] font-normal text-slate-500 dark:text-slate-400">
                       {source === 'manual' ? (vi ? 'Nhập tay' : 'Manual') : (vi ? 'Bữa ăn' : 'Meals')}
                     </span>
