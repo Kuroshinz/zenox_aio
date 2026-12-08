@@ -95,6 +95,7 @@ import { accountStorage, getActiveUserUid } from '../../../services/accountStora
 import { usePersistentState } from '../../../hooks/usePersistentState';
 import {
   collectCompletedWorkoutSets,
+  workoutSetRir,
   isLegacyQuickWorkoutLog,
   isValidWorkoutSet,
   isPlannedWorkoutCompleted,
@@ -882,21 +883,20 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
     });
   };
 
-  const handleUpdateRir = (exerciseId: string, setIndex: number, rir: number) => {
-    if (!activeSession) return;
+  const handleUpdateRir = (exerciseId: string, setIndex: number, rir: number | undefined) => {
+    if (rir !== undefined && (!Number.isFinite(rir) || rir < 0 || rir > 10)) return;
     const key = `${exerciseId}-${setIndex}`;
-    const cur = activeSession.sets[key];
-    if (!cur || cur.completed || !Number.isFinite(rir) || rir < 0 || rir > 10) return;
-    setActiveSession({
-      ...activeSession,
-      sets: {
-        ...activeSession.sets,
-        [key]: {
-          ...cur,
-          rpe: 10 - rir,
-          rir,
+    setActiveSession((session) => {
+      const current = session?.sets[key];
+      if (!session || !current || current.completed) return session;
+      const { rpe: _rpe, rir: _rir, ...set } = current;
+      return {
+        ...session,
+        sets: {
+          ...session.sets,
+          [key]: rir === undefined ? set : { ...set, rpe: 10 - rir, rir },
         },
-      },
+      };
     });
   };
 
@@ -914,15 +914,14 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
     setActiveSession((session) => {
       const current = session?.sets[key];
       if (!session || !current || current.completed || !isValidWorkoutSet(previous)) return session;
-      const rir = previous.rir ?? (previous.rpe === undefined ? undefined : Math.max(0, 10 - previous.rpe));
-      const rpe = previous.rpe ?? (rir === undefined ? undefined : Math.max(0, 10 - rir));
+      const rir = workoutSetRir(previous);
       return {
         ...session,
         sets: {
           ...session.sets,
           [key]: {
             ...current, weightKg: previous.weightKg, reps: previous.reps,
-            ...(rpe === undefined ? {} : { rpe, rir }),
+            ...(rir === undefined ? {} : { rpe: previous.rpe ?? 10 - rir, rir }),
           },
         },
       };

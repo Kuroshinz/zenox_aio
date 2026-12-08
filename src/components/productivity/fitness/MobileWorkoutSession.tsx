@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, Disc, Dumbbell, History, Pause, Plus, Timer, X } from 'lucide-react';
 import { calculateBarbellPlates, exerciseById, EXERCISES } from '../../../utils/fitnessMetrics';
-import { collectCompletedWorkoutSets, isValidWorkoutSet } from '../../../utils/workoutTracking';
-import { nextSetProgression, previousRoutineWorkout, recentExerciseWorkouts, summarizeWorkout } from '../../../utils/mobileWorkout';
+import { collectCompletedWorkoutSets, isValidWorkoutSet, workoutSetRir } from '../../../utils/workoutTracking';
+import { canFillMobileSet, nextSetProgression, previousRoutineWorkout, recentExerciseWorkouts, summarizeWorkout } from '../../../utils/mobileWorkout';
 import { usePersistentState } from '../../../hooks/usePersistentState';
 import type { SetLog } from '../../../types/productivity';
 import type { LiveWorkoutSessionViewProps } from './LiveWorkoutSessionView';
@@ -81,10 +81,7 @@ export function MobileWorkoutSession(props: Props) {
   const progressionBaseline = progressionHistory?.sets.get(pendingIndex);
   const progression = current && progressionBaseline
     ? nextSetProgression(current, progressionBaseline, increment) : undefined;
-  const canApplyLast = lastSets && rows.some((set, i) => {
-    const old = lastSets.get(i);
-    return set && !set.completed && old && (old.setType ?? 'normal') === (set.setType ?? 'normal');
-  });
+  const canApplyLast = lastSets && rows.some((set, i) => canFillMobileSet(set, lastSets.get(i)));
   const nextSet = rows.find((set) => set && !set.completed);
   const plateTarget = nextSet?.weightKg ?? rows[0]?.weightKg ?? 0;
   const totalSets = prescriptions.reduce((sum, item) => sum + item.sets, 0);
@@ -174,6 +171,8 @@ export function MobileWorkoutSession(props: Props) {
           {rows.map((set, i) => {
             if (!set) return null;
             const old = lastSets?.get(i);
+            const oldRir = old && workoutSetRir(old);
+            const rir = workoutSetRir(set);
             const prevSet = i > 0 ? rows[i - 1] : undefined;
             const canCopyPrev = Boolean(!set.completed && prevSet && (prevSet.weightKg !== set.weightKg || prevSet.reps !== set.reps));
             return (
@@ -185,9 +184,14 @@ export function MobileWorkoutSession(props: Props) {
                   </button>
                   <NumericField value={set.weightKg} decimal disabled={set.completed} label={(vi ? 'Tạ hiệp ' : 'Weight set ') + (i + 1)} onChange={(value) => props.onUpdateSet(id, i, value, set.reps)} />
                   <NumericField value={set.reps} disabled={set.completed} label={'Reps ' + (i + 1)} onChange={(value) => props.onUpdateSet(id, i, set.weightKg, value)} />
-                  <select aria-label={'RIR ' + (i + 1)} disabled={set.completed} value={set.rir ?? ''} onChange={(event) => props.onUpdateRir(id, i, Number(event.target.value))}>
-                    <option value="" disabled>–</option>
+                  <select aria-label={'RIR ' + (i + 1)} disabled={set.completed} value={rir ?? ''}
+                    onChange={(event) => {
+                      const value = event.currentTarget.value;
+                      props.onUpdateRir(id, i, value === '' ? undefined : Number(value));
+                    }}>
+                    <option value="" aria-label={vi ? 'Bỏ trống RIR' : 'Leave RIR blank'}>–</option>
                     {Array.from({ length: 11 }, (_, n) => <option key={n} value={n}>{n}</option>)}
+                    {rir != null && !Number.isInteger(rir) && <option value={rir}>{rir}</option>}
                   </select>
                   <button type="button" className="zw-log" aria-pressed={set.completed} disabled={!set.completed && !isValidWorkoutSet(set)}
                     aria-label={(set.completed ? (vi ? 'Hoàn tác hiệp ' : 'Undo set ') : (vi ? 'Ghi hiệp ' : 'Log set ')) + (i + 1)}
@@ -206,8 +210,8 @@ export function MobileWorkoutSession(props: Props) {
                     )}
                   </div>
                 )}
-                {!set.completed && old && (old.setType ?? 'normal') === (set.setType ?? 'normal') && <button type="button" className="zw-last" onClick={() => props.onApplyPreviousWorkoutSet(id, i, old)}>
-                  {vi ? 'Dùng lần trước' : 'Use previous'} · {old.weightKg} kg × {old.reps}{old.rir != null ? ' · RIR ' + old.rir : ''}
+                {canFillMobileSet(set, old) && <button type="button" className="zw-last" onClick={() => props.onApplyPreviousWorkoutSet(id, i, old)}>
+                  {vi ? 'Dùng lần trước' : 'Use previous'} · {old.weightKg} kg × {old.reps}{oldRir != null ? ' · RIR ' + oldRir : ''}
                 </button>}
               </div>
             );
@@ -277,10 +281,24 @@ export function MobileWorkoutSession(props: Props) {
             {history.map((workout) => <li key={workout.id}>
               <strong>{workout.title}</strong>
               <time dateTime={workout.date}>{workout.date}</time>
-              <ol>{[...workout.sets].sort(([a], [b]) => a - b).map(([i, set]) => <li key={i}>
-                <span>{vi ? 'Hiệp' : 'Set'} {i + 1}{set.setType === 'warmup' ? ' · W' : set.setType === 'dropset' ? ' · D' : set.setType === 'failure' ? ' · F' : ''}</span>
-                <strong>{set.weightKg} kg × {set.reps}{set.rir != null ? ' · RIR ' + set.rir : ''}</strong>
-              </li>)}</ol>
+              <ol>{[...workout.sets].sort(([a], [b]) => a - b).map(([i, set]) => {
+                const rir = workoutSetRir(set);
+                const label = (vi ? 'Hiệp ' : 'Set ') + (i + 1);
+                return <li key={i}>
+                  <div className="zw-history-set">
+                    <span>{label}{set.setType === 'warmup' ? ' · W' : set.setType === 'dropset' ? ' · D' : set.setType === 'failure' ? ' · F' : ''}</span>
+                    <strong>{set.weightKg} kg × {set.reps}{rir != null ? ' · RIR ' + rir : ''}</strong>
+                  </div>
+                  {canFillMobileSet(rows[i], set) && <button type="button" className="zw-last"
+                    aria-label={vi ? `Điền hiệp ${i + 1} từ ${workout.title}, ${workout.date}` : `Fill set ${i + 1} from ${workout.title}, ${workout.date}`}
+                    onClick={() => {
+                      props.onApplyPreviousWorkoutSet(id, i, set);
+                      setSheet(undefined);
+                    }}>
+                    {vi ? 'Điền hiệp' : 'Fill set'}
+                  </button>}
+                </li>;
+              })}</ol>
             </li>)}
           </ul>
           {props.onInspectExercise && <button type="button" className="zw-primary" onClick={() => {

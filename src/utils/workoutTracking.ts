@@ -144,6 +144,11 @@ export function isValidWorkoutSet(set: Pick<SetLog, 'weightKg' | 'reps'>): boole
   return Number.isFinite(set.weightKg) && set.weightKg >= 0 && Number.isInteger(set.reps) && set.reps > 0;
 }
 
+export function workoutSetRir({ rir, rpe }: Pick<SetLog, 'rir' | 'rpe'>): number | undefined {
+  const value = rir ?? (rpe == null ? undefined : 10 - rpe);
+  return value != null && Number.isFinite(value) && value >= 0 && value <= 10 ? value : undefined;
+}
+
 export function collectCompletedWorkoutSets(session: ActiveSessionState): SetLog[] {
   return session.prescriptions.flatMap(({ exerciseId, sets }) =>
     Array.from({ length: sets }, (_, setIndex) => {

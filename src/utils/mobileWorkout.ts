@@ -1,5 +1,5 @@
-import type { Exercise, WorkoutSession } from '../types/productivity';
-import { isLegacyQuickWorkoutLog, isValidWorkoutSet, type ActiveSessionState } from './workoutTracking';
+import type { Exercise, SetLog, WorkoutSession } from '../types/productivity';
+import { isLegacyQuickWorkoutLog, isValidWorkoutSet, workoutSetRir, type ActiveSessionState, type LiveSet } from './workoutTracking';
 
 export function workoutRestStatus(endsAt: number | undefined, now: number) {
   if (endsAt === undefined || !Number.isFinite(endsAt)) return { secondsLeft: null, ready: false };
@@ -43,6 +43,11 @@ export function recentExerciseWorkouts(
   return recent;
 }
 
+export function canFillMobileSet(current: LiveSet | undefined, previous: SetLog | undefined): previous is SetLog {
+  return Boolean(current && !current.completed && previous && isValidWorkoutSet(previous) &&
+    (current.setType ?? 'normal') === (previous.setType ?? 'normal'));
+}
+
 export function nextSetProgression(
   target: Pick<ActiveSessionState['prescriptions'][number], 'reps' | 'rpe'>,
   previous: WorkoutSession['sets'][number],
@@ -54,8 +59,8 @@ export function nextSetProgression(
   const upper = Number(range[2] ?? range[1]);
   if (lower < 1 || upper < lower || !Number.isFinite(target.rpe) || target.rpe < 1 || target.rpe > 10) return;
 
-  const previousRir = previous.rir ?? (previous.rpe == null ? undefined : 10 - previous.rpe);
-  if (previousRir == null || !Number.isFinite(previousRir) || previousRir > 10 || previousRir < 10 - target.rpe) return;
+  const previousRir = workoutSetRir(previous);
+  if (previousRir == null || previousRir < 10 - target.rpe) return;
 
   if (previous.reps < upper) return { weightKg: previous.weightKg, reps: previous.reps + 1 };
   if (previous.weightKg > 0 && Number.isFinite(incrementKg) && incrementKg > 0) {

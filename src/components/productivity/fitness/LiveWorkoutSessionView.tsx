@@ -56,7 +56,7 @@ export interface LiveWorkoutSessionViewProps {
   onUpdateSet: (exerciseId: string, setIndex: number, weightKg: number, reps: number) => void;
   onToggleSet: (exerciseId: string, setIndex: number, restSeconds: number) => void;
   onCycleSetType: (exerciseId: string, setIndex: number) => void;
-  onUpdateRir: (exerciseId: string, setIndex: number, rir: number) => void;
+  onUpdateRir: (exerciseId: string, setIndex: number, rir: number | undefined) => void;
   onCopyPrevSet: (exerciseId: string, setIndex: number) => void;
   onApplyPreviousWorkoutSet: (exerciseId: string, setIndex: number, set: SetLog) => void;
   onApplyQuickScale: (
