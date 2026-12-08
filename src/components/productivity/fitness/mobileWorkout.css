@@ -56,7 +56,9 @@
 .zw-history-list > li { border: 1px solid var(--zw-border); border-radius: 10px; background: var(--zw-field); padding: 10px; font-size: 13px; }
 .zw-history-list time { display: block; color: var(--zw-muted); }
 .zw-history-list ol { margin-top: 6px; }
-.zw-history-list ol li { display: flex; justify-content: space-between; gap: 8px; padding-block: 4px; }
+.zw-history-list ol li { padding-block: 4px; }
+.zw-history-set { display: flex; justify-content: space-between; gap: 8px; }
+.zw-history-list .zw-last { min-height: 44px; padding-inline: 0; }
 .zw-more { margin-top: 10px; font-size: 13px; }
 .zw-more summary { display: list-item; width: fit-content; min-height: 44px; line-height: 44px; cursor: pointer; }
 .zw-dock { position: absolute; z-index: 2; bottom: max(10px,env(safe-area-inset-bottom)); left: max(12px,env(safe-area-inset-left)); right: max(12px,env(safe-area-inset-right)); max-width: 480px; margin-inline: auto; border-radius: 20px; padding: 4px; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 3px; }

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { SetLog, WorkoutSession } from '../types/productivity';
-import type { ActiveSessionState } from './workoutTracking';
-import { nextSetProgression, previousRoutineWorkout, recentExerciseWorkouts, summarizeWorkout, workoutActivitySnapshot, workoutRestStatus } from './mobileWorkout';
+import { workoutSetRir, type ActiveSessionState } from './workoutTracking';
+import { canFillMobileSet, nextSetProgression, previousRoutineWorkout, recentExerciseWorkouts, summarizeWorkout, workoutActivitySnapshot, workoutRestStatus } from './mobileWorkout';
 
 const planned = { id: 'upper', title: 'Upper', weekIndex: 0, dayIndex: 0, prescriptions: [
   { exerciseId: 'bench-press', sets: 2, reps: '8–12', rpe: 8, restSeconds: 90 },
@@ -66,4 +66,22 @@ test('mobile set history scopes by routine and keeps valid historical sets in wo
   const same = recentExerciseWorkouts(history, { ...match, routineId: planned.id });
   assert.deepEqual(same.map(({ id }) => id), ['older']);
   assert.deepEqual(same[0].sets.get(0), set);
+});
+
+test('historical values can only fill an unfinished mobile set of the same type', () => {
+  const current = session.sets['bench-press-1'];
+  const previous: SetLog = { id: 'old', exerciseId: 'bench-press', setIndex: 1, weightKg: 0, reps: 8 };
+  assert.equal(canFillMobileSet(current, previous), true);
+  assert.equal(canFillMobileSet({ ...current, setType: 'normal' }, previous), true);
+  assert.equal(canFillMobileSet({ ...current, completed: true }, previous), false);
+  assert.equal(canFillMobileSet(current, { ...previous, setType: 'warmup' }), false);
+  assert.equal(canFillMobileSet(current, { ...previous, reps: 0 }), false);
+  assert.equal(canFillMobileSet(undefined, previous), false);
+});
+
+test('RIR preserves zero, accepts older RPE-only values, and stays blank without valid effort', () => {
+  assert.equal(workoutSetRir({ rir: 0, rpe: 8 }), 0);
+  assert.equal(workoutSetRir({ rpe: 7.5 }), 2.5);
+  assert.equal(workoutSetRir({}), undefined);
+  assert.equal(workoutSetRir({ rpe: 11 }), undefined);
 });
