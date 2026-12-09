@@ -83,7 +83,7 @@ import { TrackedScheduleMatrix, dayOfWeekToIndex } from './TrackedScheduleMatrix
 import { CtgDeloadAdvisor } from './CtgDeloadAdvisor';
 import { LiveWorkoutSessionView } from './LiveWorkoutSessionView';
 import { MobileWorkoutSession, useMobileWorkoutLayout } from './MobileWorkoutSession';
-import { workoutActivitySnapshot, workoutRestStatus } from '../../../utils/mobileWorkout';
+import { adjustWorkoutRestDeadline, workoutActivitySnapshot, workoutRestStatus } from '../../../utils/mobileWorkout';
 import { ExerciseProgressDialog } from './ExerciseProgressDialog';
 import { CtgCalendarSyncModal } from './CtgCalendarSyncModal';
 import { SmartWorkoutImportModal } from './SmartWorkoutImportModal';
@@ -552,6 +552,15 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
     const now = Date.now();
     setClockNow(now);
     setRestTimer({ sessionStartedAt: activeSession.startedAt, endsAt: now + seconds * 1000, setKey });
+  };
+
+  const adjustRestTimer = (deltaSeconds: number) => {
+    const now = Date.now();
+    const endsAt = adjustWorkoutRestDeadline(currentRest?.endsAt, now, deltaSeconds);
+    if (!currentRest || endsAt === undefined) return;
+    setClockNow(now);
+    setRestTimer({ ...currentRest, endsAt });
+    if (endsAt === now) void cancelRestTimerNotification();
   };
 
   const handleApplyReadinessAdjustment = (adjustmentPct: number) => {
@@ -1478,13 +1487,9 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
             setCalcTab('plates');
             setShowCalculatorModal(true);
           }}
-          onAdjustRestTimer={(delta) => {
-            const remaining = currentRest ? Math.ceil((currentRest.endsAt - Date.now()) / 1000) : 0;
-            const next = Math.max(0, remaining) + delta;
-            if (next > 0) startRestTimer(next, currentRest?.setKey);
-            else stopRestTimer();
-          }}
+          onAdjustRestTimer={adjustRestTimer}
           onSkipRestTimer={stopRestTimer}
+          onStartCustomRest={(seconds) => startRestTimer(seconds, currentRest?.setKey)}
           onStartRestPreset={(seconds) => {
             setRestPreset(seconds);
             startRestTimer(seconds, currentRest?.setKey);

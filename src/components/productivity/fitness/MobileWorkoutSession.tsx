@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, Disc, Dumbbell, History, Pause, Plus, Timer, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, Disc, Dumbbell, History, Plus, Timer, X } from 'lucide-react';
 import { calculateBarbellPlates, exerciseById, EXERCISES } from '../../../utils/fitnessMetrics';
 import { collectCompletedWorkoutSets, isValidWorkoutSet, workoutSetRir } from '../../../utils/workoutTracking';
 import { canFillMobileSet, nextSetProgression, previousRoutineWorkout, recentExerciseWorkouts, summarizeWorkout } from '../../../utils/mobileWorkout';
@@ -21,6 +21,7 @@ export function useMobileWorkoutLayout() {
 type Props = LiveWorkoutSessionViewProps & {
   restReady?: boolean;
   restNextLabel?: string;
+  onStartCustomRest: (seconds: number) => void;
   onReviewFinish: (rpe?: number) => void;
   onApplyPreviousExercise: (exerciseId: string, sets: ReadonlyMap<number, SetLog>) => void;
   onUpdateSessionNote: (note: string) => void;
@@ -118,6 +119,18 @@ export function MobileWorkoutSession(props: Props) {
     props.onMoveExercise?.(index, direction);
   };
   const openPicker = (replace: boolean) => { setSearch(''); setSwap(replace); setSheet('exercises'); };
+  const restAdjustments = [-15, 15].map((seconds) => {
+    const label = seconds < 0
+      ? (vi ? 'Giảm 15 giây nghỉ' : 'Subtract 15 seconds of rest')
+      : (vi ? 'Thêm 15 giây nghỉ' : 'Add 15 seconds of rest');
+    return <button key={seconds} type="button" aria-label={label} onClick={() => props.onAdjustRestTimer(seconds)}>
+      {seconds < 0 ? '−15s' : '+15s'}
+    </button>;
+  });
+  const dismissRest = () => {
+    props.onSkipRestTimer();
+    setSheet(undefined);
+  };
 
   return (
     <div className="zw-live" aria-label={vi ? 'Buổi tập đang diễn ra' : 'Active workout'}>
@@ -137,7 +150,7 @@ export function MobileWorkoutSession(props: Props) {
           </div>
           {restSecondsLeft != null && <time className="zw-rest-clock" dateTime={`PT${restSecondsLeft}S`}>{clock(restSecondsLeft)}</time>}
           <div className="zw-rest-btns">
-            {restSecondsLeft != null && <button type="button" aria-label={vi ? 'Thêm 15 giây nghỉ' : 'Add 15 seconds of rest'} onClick={() => props.onAdjustRestTimer(15)}>+15s</button>}
+            {restSecondsLeft != null && restAdjustments}
             <button type="button" className="zw-rest-skip" onClick={props.onSkipRestTimer}>
               {restReady ? (vi ? 'Đã hiểu' : 'Dismiss') : (vi ? 'Bỏ qua' : 'Skip')}
             </button>
@@ -260,8 +273,8 @@ export function MobileWorkoutSession(props: Props) {
       </div>
       <nav className="zw-dock zw-glass" aria-label={vi ? 'Điều khiển buổi tập' : 'Workout controls'}>
         <button type="button" disabled={index === 0} onClick={() => move(-1)}><ChevronLeft size={20} />{vi ? 'Bài trước' : 'Previous'}</button>
-        <button type="button" className={restSecondsLeft != null ? 'zw-rest-active' : ''} onClick={() => setSheet('rest')}>
-          {restSecondsLeft != null ? <Pause size={17} /> : <Timer size={19} />}
+        <button type="button" className={restSecondsLeft != null ? 'zw-rest-active' : ''} aria-label={vi ? 'Đồng hồ nghỉ' : 'Rest timer'} onClick={() => setSheet('rest')}>
+          <Timer size={19} aria-hidden="true" />
           {restSecondsLeft != null ? clock(restSecondsLeft) : vi ? 'Nghỉ' : 'Rest'}
         </button>
         <button type="button" disabled={index >= prescriptions.length - 1} onClick={() => move(1)}>{vi ? 'Bài sau' : 'Next'}<ChevronRight size={20} /></button>
@@ -356,14 +369,30 @@ export function MobileWorkoutSession(props: Props) {
           </div>}
         </>}
         {sheet === 'rest' && <>
-          <h2>{restReady ? (vi ? 'Hết giờ nghỉ' : 'Rest complete') : (vi ? 'Đồng hồ nghỉ' : 'Rest timer')}</h2>
+          <h2 aria-live="polite">{restReady ? (vi ? 'Hết giờ nghỉ' : 'Rest complete') : (vi ? 'Đồng hồ nghỉ' : 'Rest timer')}</h2>
           {restReady && restNextLabel && <p className="zw-muted">{restNextLabel}</p>}
           {restSecondsLeft != null ? <>
             <p className="zw-countdown">{clock(restSecondsLeft)}</p>
-            <div className="zw-actions"><button type="button" onClick={() => props.onAdjustRestTimer(-15)}>−15s</button><button type="button" onClick={() => props.onAdjustRestTimer(15)}>+15s</button>
-              <button type="button" onClick={props.onSkipRestTimer}>{vi ? 'Bỏ qua' : 'Skip'}</button></div>
-          </> : <div className="zw-actions">{[60, 90, 120, 180].map((seconds) =>
-            <button type="button" key={seconds} onClick={() => { props.onStartRestPreset(seconds); setSheet(undefined); }}>{seconds}s</button>)}</div>}
+            <div className="zw-actions">{restAdjustments}
+              <button type="button" onClick={dismissRest}>{vi ? 'Bỏ qua' : 'Skip'}</button>
+            </div>
+          </> : restReady ? (
+            <button type="button" className="zw-primary" onClick={dismissRest}>{vi ? 'Đã hiểu' : 'Dismiss'}</button>
+          ) : <>
+            <p className="zw-muted">{vi ? 'Mức nhanh áp dụng cho các hiệp sau trong buổi này.' : 'Quick durations also apply to later sets in this workout.'}</p>
+            <div className="zw-actions">{[30, 60, 90, 120, 180, 300].map((seconds) =>
+              <button type="button" key={seconds} onClick={() => { props.onStartRestPreset(seconds); setSheet(undefined); }}>{seconds}s</button>)}</div>
+            <form className="zw-custom-rest" onSubmit={(event) => {
+              event.preventDefault();
+              const seconds = Number(new FormData(event.currentTarget).get('seconds'));
+              props.onStartCustomRest(seconds);
+              setSheet(undefined);
+            }}>
+              <label htmlFor="zw-custom-rest-seconds">{vi ? 'Chỉ lượt nghỉ này (giây)' : 'This rest only (seconds)'}</label>
+              <input id="zw-custom-rest-seconds" name="seconds" type="number" inputMode="numeric" required min={1} max={3600} />
+              <button type="submit">{vi ? 'Bắt đầu' : 'Start'}</button>
+            </form>
+          </>}
         </>}
         {sheet === 'cancel' && <>
           <h2>{vi ? 'Hủy buổi tập này?' : 'Discard this workout?'}</h2>

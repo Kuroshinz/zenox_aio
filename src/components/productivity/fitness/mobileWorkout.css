@@ -94,6 +94,11 @@
 .zw-rpe button[aria-pressed=true] { color: var(--zw-accent); background: var(--zw-selected); border-color: var(--zw-accent); }
 .zw-primary { width: 100%; min-height: 46px; border-radius: 11px; margin-top: 13px; font-weight: 750; color: #2d1b16; background: #f5c7ae; }
 .zw-countdown { font-size: 30px; font-variant-numeric: tabular-nums; }
+.zw-custom-rest { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 6px 8px; margin-top: 16px; font-size: 13px; }
+.zw-custom-rest label { grid-column: 1 / -1; font-weight: 650; }
+.zw-custom-rest :is(input,button) { min-height: 44px; border-radius: 10px; padding: 5px 10px; }
+.zw-custom-rest input { width: 100%; border: 1px solid var(--zw-border); background: var(--zw-field); font-size: 16px; }
+.zw-custom-rest button { background: var(--zw-selected); color: var(--zw-accent); font-weight: 700; }
 .zw-search { display: block; text-align: left; min-height: 44px; width: 100%; padding: 4px 8px; margin: 12px 0; border-radius: 10px; }
 .zw-picker { display: grid; gap: 5px; }
 .zw-picker button { width: 100%; display: flex; align-items: center; gap: 8px; text-align: left; }
