@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { SetLog, WorkoutSession } from '../types/productivity';
 import { workoutSetRir, type ActiveSessionState } from './workoutTracking';
-import { canFillMobileSet, nextSetProgression, previousRoutineWorkout, recentExerciseWorkouts, summarizeWorkout, workoutActivitySnapshot, workoutRestStatus } from './mobileWorkout';
+import { adjustWorkoutRestDeadline, canFillMobileSet, nextSetProgression, previousRoutineWorkout, recentExerciseWorkouts, summarizeWorkout, workoutActivitySnapshot, workoutRestStatus } from './mobileWorkout';
 
 const planned = { id: 'upper', title: 'Upper', weekIndex: 0, dayIndex: 0, prescriptions: [
   { exerciseId: 'bench-press', sets: 2, reps: '8–12', rpe: 8, restSeconds: 90 },
@@ -21,6 +21,16 @@ test('rest countdown distinguishes dismissal from reaching the deadline while aw
   assert.deepEqual(workoutRestStatus(3000, 3000), { secondsLeft: null, ready: true });
   assert.deepEqual(workoutRestStatus(3000, 9000), { secondsLeft: null, ready: true });
   assert.deepEqual(workoutRestStatus(10500, 9000), { secondsLeft: 2, ready: false });
+});
+
+test('rest adjustments preserve the exact deadline and end short rests without restarting them', () => {
+  const now = 1250;
+  assert.equal(adjustWorkoutRestDeadline(31400, now, 15), 46400);
+  assert.equal(adjustWorkoutRestDeadline(31400, now, -15), 16400);
+  assert.equal(adjustWorkoutRestDeadline(16000, now, -15), now);
+  assert.deepEqual(workoutRestStatus(adjustWorkoutRestDeadline(16000, now, -15), now), { secondsLeft: null, ready: true });
+  assert.equal(adjustWorkoutRestDeadline(1000, now, 15), undefined);
+  assert.equal(adjustWorkoutRestDeadline(undefined, now, 15), undefined);
 });
 
 test('Live Activity uses the actual next set and includes bodyweight prescriptions', () => {

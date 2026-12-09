@@ -7,6 +7,11 @@ export function workoutRestStatus(endsAt: number | undefined, now: number) {
   return { secondsLeft: Math.ceil((endsAt - now) / 1000), ready: false };
 }
 
+export function adjustWorkoutRestDeadline(endsAt: number | undefined, now: number, deltaSeconds: number) {
+  if (endsAt === undefined || !Number.isFinite(endsAt) || endsAt <= now) return;
+  return Math.max(now, endsAt + deltaSeconds * 1000);
+}
+
 export function summarizeWorkout(sets: WorkoutSession['sets']) {
   const working = sets.filter((set) => set.setType !== 'warmup' && isValidWorkoutSet(set));
   return {
