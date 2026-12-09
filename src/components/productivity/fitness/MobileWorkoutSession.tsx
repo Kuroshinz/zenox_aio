@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, Disc, Dumbbell, History, List, Plus, Timer, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Disc, Dumbbell, History, List, Plus, Timer, X } from 'lucide-react';
 import { calculateBarbellPlates, exerciseById, EXERCISES } from '../../../utils/fitnessMetrics';
 import { collectCompletedWorkoutSets, isValidWorkoutSet, workoutSetRir } from '../../../utils/workoutTracking';
 import { canFillMobileSet, nextSetProgression, previousRoutineWorkout, recentExerciseWorkouts, summarizeWorkout } from '../../../utils/mobileWorkout';
@@ -220,15 +220,18 @@ export function MobileWorkoutSession(props: Props) {
                   </button>
                   <NumericField value={set.weightKg} decimal disabled={set.completed} label={(vi ? 'Tạ hiệp ' : 'Weight set ') + (i + 1)} onChange={(value) => props.onUpdateSet(id, i, value, set.reps)} />
                   <NumericField value={set.reps} disabled={set.completed} label={'Reps ' + (i + 1)} onChange={(value) => props.onUpdateSet(id, i, set.weightKg, value)} />
-                  <select aria-label={'RIR ' + (i + 1)} disabled={set.completed} value={rir ?? ''}
-                    onChange={(event) => {
-                      const value = event.currentTarget.value;
-                      props.onUpdateRir(id, i, value === '' ? undefined : Number(value));
-                    }}>
-                    <option value="" aria-label={vi ? 'Bỏ trống RIR' : 'Leave RIR blank'}>–</option>
-                    {Array.from({ length: 11 }, (_, n) => <option key={n} value={n}>{n}</option>)}
-                    {rir != null && !Number.isInteger(rir) && <option value={rir}>{rir}</option>}
-                  </select>
+                  <div className="zw-rir">
+                    <select aria-label={'RIR ' + (i + 1)} disabled={set.completed} value={rir ?? ''}
+                      onChange={(event) => {
+                        const value = event.currentTarget.value;
+                        props.onUpdateRir(id, i, value === '' ? undefined : Number(value));
+                      }}>
+                      <option value="" aria-label={vi ? 'Bỏ trống RIR' : 'Leave RIR blank'}>–</option>
+                      {Array.from({ length: 11 }, (_, n) => <option key={n} value={n}>{n}</option>)}
+                      {rir != null && !Number.isInteger(rir) && <option value={rir}>{rir}</option>}
+                    </select>
+                    {!set.completed && <ChevronDown size={12} aria-hidden="true" />}
+                  </div>
                   <button type="button" className="zw-log" aria-pressed={set.completed} disabled={!set.completed && !isValidWorkoutSet(set)}
                     aria-label={(set.completed ? (vi ? 'Hoàn tác hiệp ' : 'Undo set ') : (vi ? 'Ghi hiệp ' : 'Log set ')) + (i + 1)}
                     onClick={() => {
