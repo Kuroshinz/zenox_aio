@@ -52,6 +52,11 @@ html:has(.zw-live[open]) #root { visibility: hidden; }
 .zw-set-grid :is(input,select,button) { width: 100%; min-width: 0; min-height: 44px; border-radius: 9px; }
 .zw-set-grid :is(input,select),.zw-search,.zw-bar-weight select { background: var(--zw-field); border: 1px solid var(--zw-border); color: var(--zw-text); font-size: 16px; text-align: center; font-variant-numeric: tabular-nums; padding-inline: 2px; }
 .zw-set-grid :is(input,select) { font-size: 18px; font-weight: 650; }
+.zw-rir { position: relative; min-width: 0; }
+.zw-rir select { display: block; appearance: none; color-scheme: light; }
+.dark .zw-rir select { color-scheme: dark; }
+.zw-rir select:not(:disabled) { padding-inline-end: 14px; }
+.zw-rir svg { position: absolute; inset-inline-end: 4px; top: calc(50% - 6px); pointer-events: none; color: var(--zw-muted); }
 .zw-set-type { color: var(--zw-muted); font-weight: 700; }
 .zw-log { display: grid; place-items: center; background: var(--zw-accent); color: var(--zw-surface); }
 .zw-log[aria-pressed=true] { background: #1f684e; color: white; }
