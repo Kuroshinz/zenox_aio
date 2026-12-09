@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, Disc, Dumbbell, History, List, Plus, Timer, X } from 'lucide-react';
 import { calculateBarbellPlates, exerciseById, EXERCISES } from '../../../utils/fitnessMetrics';
 import { collectCompletedWorkoutSets, isValidWorkoutSet, workoutSetRir } from '../../../utils/workoutTracking';
@@ -61,6 +62,7 @@ export function MobileWorkoutSession(props: Props) {
   const [barWeight, setBarWeight] = useState(20);
   const [increment, setIncrement] = useState(2.5);
   const content = useRef<HTMLDivElement>(null);
+  const workoutDialog = useRef<HTMLDialogElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const prescriptions = session.prescriptions;
   const index = Math.max(0, prescriptions.findIndex((item) => item.exerciseId === selected));
@@ -111,6 +113,12 @@ export function MobileWorkoutSession(props: Props) {
   useEffect(() => {
     content.current?.scrollTo({ top: 0 });
   }, [id]);
+  useLayoutEffect(() => {
+    const element = workoutDialog.current;
+    if (!element) return;
+    element.showModal();
+    return () => element.close();
+  }, []);
   useEffect(() => {
     const element = dialog.current;
     if (!sheet || !element) return;
@@ -136,9 +144,11 @@ export function MobileWorkoutSession(props: Props) {
     setSheet(undefined);
   };
 
-  return (
-    <div className="zw-live" aria-label={vi ? 'Buổi tập đang diễn ra' : 'Active workout'}>
-      <header className="zw-header zw-glass">
+  return createPortal(
+    <dialog ref={workoutDialog} className="zw-live" data-workout-focus
+      aria-label={vi ? 'Buổi tập đang diễn ra' : 'Active workout'}
+      onCancel={(event) => event.preventDefault()}>
+      <header className="zw-header">
         <button type="button" className="zw-touch" aria-label={vi ? 'Thu nhỏ buổi tập' : 'Minimize workout'} onClick={props.onMinimize}><ArrowLeft size={20} /></button>
         <div className="zw-heading">
           <strong>{session.planned.title}</strong>
@@ -156,7 +166,6 @@ export function MobileWorkoutSession(props: Props) {
             {restReady ? <Check size={18} aria-hidden="true" /> : <Timer size={18} aria-hidden="true" />}
             <div>
               <strong role="status">{restReady ? (vi ? 'Hết giờ nghỉ' : 'Rest complete') : (vi ? 'Đang nghỉ' : 'Resting')}</strong>
-              {restNextLabel && <span>{restNextLabel}</span>}
             </div>
           </div>
           {restSecondsLeft != null && <time className="zw-rest-clock" dateTime={`PT${restSecondsLeft}S`}>{clock(restSecondsLeft)}</time>}
@@ -171,25 +180,23 @@ export function MobileWorkoutSession(props: Props) {
       <div ref={content} className="zw-content">
         {current ? <>
           <section className="zw-exercise-panel" aria-labelledby="zw-current-exercise">
-            <button type="button" className="zw-queue-trigger" aria-label={vi ? 'Danh sách bài tập' : 'Exercise list'} onClick={() => setSheet('queue')}>
-              <List size={16} aria-hidden="true" />{vi ? 'Bài' : 'Exercise'} {index + 1}/{prescriptions.length}
-            </button>
+            <div className="zw-exercise-controls">
+              <button type="button" className="zw-queue-trigger" aria-label={vi ? 'Danh sách bài tập' : 'Exercise list'} onClick={() => setSheet('queue')}>
+                <List size={16} aria-hidden="true" />{vi ? 'Bài' : 'Exercise'} {index + 1}/{prescriptions.length}
+              </button>
+              <div className="zw-exercise-actions">
+                {plateTarget >= 20 && <button type="button" className="zw-touch" aria-label={vi ? 'Tính đĩa tạ' : 'Plate calculator'} onClick={() => setSheet('plates')}>
+                  <Disc size={19} aria-hidden="true" />
+                </button>}
+                <button type="button" className="zw-touch" aria-label={vi ? 'Lịch sử các hiệp' : 'Set history'} onClick={() => setSheet('history')}>
+                  <History size={20} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
             <h2 id="zw-current-exercise">{exerciseName(id)}</h2>
             <p className="zw-exercise-target">{current.sets} {vi ? 'hiệp' : 'sets'} × {current.reps} reps
               {current.rpe > 0 && ' · RIR ' + Math.max(0, 10 - current.rpe)}
               {current.restSeconds > 0 && ' · ' + current.restSeconds + 's'}</p>
-            {(prs[id] || bestCurrentE1rm > 0) && <p className="zw-exercise-stats">
-              {prs[id] && <span>{vi ? 'Kỷ lục' : 'Best set'} · {prs[id].weightKg} kg × {prs[id].reps}</span>}
-              {bestCurrentE1rm > 0 && <span>e1RM · {bestCurrentE1rm} kg</span>}
-            </p>}
-            <div className="zw-exercise-actions">
-              <button type="button" aria-label={vi ? 'Lịch sử các hiệp' : 'Set history'} onClick={() => setSheet('history')}>
-                <History size={17} aria-hidden="true" />{vi ? 'Lịch sử' : 'History'}
-              </button>
-              {plateTarget >= 20 && <button type="button" aria-label={vi ? 'Tính đĩa tạ' : 'Plate calculator'} onClick={() => setSheet('plates')}>
-                <Disc size={17} aria-hidden="true" />{vi ? 'Đĩa tạ' : 'Plates'}
-              </button>}
-            </div>
           </section>
           <div className="zw-set-grid zw-labels" aria-hidden="true"><span>{vi ? 'Hiệp' : 'Set'}</span><span>kg</span><span>Reps</span><span>RIR</span><span /></div>
           {rows.map((set, i) => {
@@ -290,7 +297,7 @@ export function MobileWorkoutSession(props: Props) {
           </details>
         </> : <button type="button" onClick={() => openPicker(false)}>{vi ? 'Thêm bài tập' : 'Add exercise'}</button>}
       </div>
-      <nav className="zw-dock zw-glass" aria-label={vi ? 'Điều khiển buổi tập' : 'Workout controls'}>
+      <nav className="zw-dock" aria-label={vi ? 'Điều khiển buổi tập' : 'Workout controls'}>
         <button type="button" disabled={index === 0} onClick={() => move(-1)}><ChevronLeft size={20} />{vi ? 'Bài trước' : 'Previous'}</button>
         <button type="button" className={restSecondsLeft != null ? 'zw-rest-active' : ''} aria-label={vi ? 'Đồng hồ nghỉ' : 'Rest timer'} onClick={() => setSheet('rest')}>
           <Timer size={19} aria-hidden="true" />
@@ -299,7 +306,7 @@ export function MobileWorkoutSession(props: Props) {
         <button type="button" disabled={index >= prescriptions.length - 1} onClick={() => move(1)}>{vi ? 'Bài sau' : 'Next'}<ChevronRight size={20} /></button>
       </nav>
       {sheet && <dialog ref={dialog} className="zw-sheet" aria-label={vi ? 'Tùy chọn tập luyện' : 'Workout options'}
-        onCancel={(event) => { event.preventDefault(); setSheet(undefined); }}>
+        onCancel={(event) => { event.preventDefault(); event.stopPropagation(); setSheet(undefined); }}>
         <button type="button" className="zw-sheet-close" aria-label={vi ? 'Đóng' : 'Close'} onClick={() => setSheet(undefined)}><X size={20} /></button>
         {sheet === 'queue' && <>
           <h2>{vi ? 'Danh sách bài tập' : 'Exercise list'}</h2>
@@ -324,6 +331,10 @@ export function MobileWorkoutSession(props: Props) {
         {sheet === 'history' && <>
           <h2>{vi ? 'Lịch sử các hiệp' : 'Set history'}</h2>
           <p className="zw-muted">{exerciseName(id)}</p>
+          {(prs[id] || bestCurrentE1rm > 0) && <p className="zw-exercise-stats zw-muted">
+            {prs[id] && <span>{vi ? 'Kỷ lục' : 'Best set'} · {prs[id].weightKg} kg × {prs[id].reps}</span>}
+            {bestCurrentE1rm > 0 && <span>e1RM · {bestCurrentE1rm} kg</span>}
+          </p>}
           <div className="zw-actions" role="group" aria-label={vi ? 'Nguồn hiệp trước' : 'Previous set source'}>
             <button type="button" aria-pressed={sameRoutine !== true} onClick={() => setSameRoutine(false)}>{vi ? 'Mọi giáo án' : 'All routines'}</button>
             <button type="button" aria-pressed={sameRoutine === true} onClick={() => setSameRoutine(true)}>{vi ? 'Giáo án này' : 'This routine'}</button>
@@ -409,7 +420,7 @@ export function MobileWorkoutSession(props: Props) {
         </>}
         {sheet === 'rest' && <>
           <h2 aria-live="polite">{restReady ? (vi ? 'Hết giờ nghỉ' : 'Rest complete') : (vi ? 'Đồng hồ nghỉ' : 'Rest timer')}</h2>
-          {restReady && restNextLabel && <p className="zw-muted">{restNextLabel}</p>}
+          {restNextLabel && <p className="zw-muted">{restNextLabel}</p>}
           {restSecondsLeft != null ? <>
             <p className="zw-countdown">{clock(restSecondsLeft)}</p>
             <div className="zw-actions">{restAdjustments}
@@ -469,6 +480,7 @@ export function MobileWorkoutSession(props: Props) {
           </p>
         </>}
       </dialog>}
-    </div>
+    </dialog>,
+    document.body,
   );
 }

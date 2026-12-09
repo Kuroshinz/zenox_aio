@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import type { WorkoutSession } from '../../../types/productivity';
 import { todayString } from '../../../utils/fitnessMetrics';
@@ -42,7 +43,7 @@ export function ExerciseProgressDialog({ exerciseId, exerciseName, sessions, cue
     return () => element?.close();
   }, []);
 
-  return (
+  return createPortal(
     <dialog ref={dialog} aria-labelledby={headingId} onCancel={(event) => { event.preventDefault(); onClose(); }}
       className="fixed inset-0 m-auto w-[calc(100%-1.5rem)] max-w-xl max-h-[88dvh] overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-black/60 dark:border-white/10 dark:bg-gray-900 dark:text-gray-100">
       <header className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 dark:border-white/10 dark:bg-gray-900">
@@ -138,6 +139,7 @@ export function ExerciseProgressDialog({ exerciseId, exerciseName, sessions, cue
             className="mt-1.5 block w-full rounded-lg border border-slate-200 bg-white p-2 dark:border-white/10 dark:bg-gray-800" />
         </label>
       </div>
-    </dialog>
+    </dialog>,
+    document.body,
   );
 }
