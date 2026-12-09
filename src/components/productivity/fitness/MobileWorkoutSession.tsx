@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, Disc, Dumbbell, History, Plus, Timer, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, Disc, Dumbbell, History, List, Plus, Timer, X } from 'lucide-react';
 import { calculateBarbellPlates, exerciseById, EXERCISES } from '../../../utils/fitnessMetrics';
 import { collectCompletedWorkoutSets, isValidWorkoutSet, workoutSetRir } from '../../../utils/workoutTracking';
 import { canFillMobileSet, nextSetProgression, previousRoutineWorkout, recentExerciseWorkouts, summarizeWorkout } from '../../../utils/mobileWorkout';
@@ -52,14 +52,15 @@ export function MobileWorkoutSession(props: Props) {
   const { activeSession: session, workoutSessions, customExercises = [], restSecondsLeft, restReady, restNextLabel, elapsedSeconds, lang, prs } = props;
   const vi = lang !== 'en';
   const [selected, setSelected] = useState<string>();
-  const [sheet, setSheet] = useState<'rest' | 'review' | 'cancel' | 'exercises' | 'plates' | 'progress' | 'note' | 'history'>();
+  const [sheet, setSheet] = useState<'rest' | 'review' | 'cancel' | 'queue' | 'exercises' | 'plates' | 'progress' | 'note' | 'history'>();
+  const [focusedSet, setFocusedSet] = useState<string>();
   const [sameRoutine, setSameRoutine] = usePersistentState('gcal_workout_mobile_history_same_routine', false);
   const [rpe, setRpe] = useState<number>();
   const [search, setSearch] = useState('');
   const [swap, setSwap] = useState(false);
   const [barWeight, setBarWeight] = useState(20);
   const [increment, setIncrement] = useState(2.5);
-  const activeTab = useRef<HTMLButtonElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const prescriptions = session.prescriptions;
   const index = Math.max(0, prescriptions.findIndex((item) => item.exerciseId === selected));
@@ -83,7 +84,10 @@ export function MobileWorkoutSession(props: Props) {
   const progression = current && progressionBaseline
     ? nextSetProgression(current, progressionBaseline, increment) : undefined;
   const canApplyLast = lastSets && rows.some((set, i) => canFillMobileSet(set, lastSets.get(i)));
-  const nextSet = rows.find((set) => set && !set.completed);
+  const nextSetIndex = rows.findIndex((set) => set && !set.completed);
+  const nextSet = rows[nextSetIndex];
+  const focusedIndex = rows.findIndex((set, i) => set && !set.completed && focusedSet === id + '-' + i);
+  const quickSetIndex = focusedIndex < 0 ? nextSetIndex : focusedIndex;
   const plateTarget = nextSet?.weightKg ?? rows[0]?.weightKg ?? 0;
   const totalSets = prescriptions.reduce((sum, item) => sum + item.sets, 0);
   const allCurrentDone = rows.length > 0 && rows.every((set) => Boolean(set?.completed));
@@ -105,7 +109,7 @@ export function MobileWorkoutSession(props: Props) {
   const plateBreakdown = useMemo(() => calculateBarbellPlates(plateTarget, barWeight), [plateTarget, barWeight]);
 
   useEffect(() => {
-    activeTab.current?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    content.current?.scrollTo({ top: 0 });
   }, [id]);
   useEffect(() => {
     const element = dialog.current;
@@ -136,8 +140,15 @@ export function MobileWorkoutSession(props: Props) {
     <div className="zw-live" aria-label={vi ? 'Buổi tập đang diễn ra' : 'Active workout'}>
       <header className="zw-header zw-glass">
         <button type="button" className="zw-touch" aria-label={vi ? 'Thu nhỏ buổi tập' : 'Minimize workout'} onClick={props.onMinimize}><ArrowLeft size={20} /></button>
-        <div className="zw-heading"><strong>{session.planned.title}</strong><small>{logged.length}/{totalSets} {vi ? 'hiệp' : 'sets'} · {clock(elapsedSeconds)}</small></div>
+        <div className="zw-heading">
+          <strong>{session.planned.title}</strong>
+          <small><Timer size={13} aria-hidden="true" />{clock(elapsedSeconds)}</small>
+        </div>
         <button type="button" className="zw-finish" disabled={!logged.length} onClick={() => setSheet('review')}>{vi ? 'Xong' : 'Finish'}</button>
+        <div className="zw-workout-progress">
+          <progress aria-label={vi ? 'Tiến độ buổi tập' : 'Workout progress'} value={logged.length} max={totalSets || 1} />
+          <span>{logged.length}/{totalSets} {vi ? 'hiệp' : 'sets'}</span>
+        </div>
       </header>
       {(restSecondsLeft != null || restReady) && (
         <div className="zw-rest-banner" data-ready={restReady === true}>
@@ -157,30 +168,30 @@ export function MobileWorkoutSession(props: Props) {
           </div>
         </div>
       )}
-      <div className="zw-content">
-        <nav className="zw-exercises" aria-label={vi ? 'Các bài tập' : 'Exercises'}>
-          {prescriptions.map((item, position) => {
-            const selected = item.exerciseId === id;
-            const done = Array.from({ length: item.sets }, (_, i) => session.sets[item.exerciseId + '-' + i]).filter((set) => set?.completed).length;
-            return <button type="button" key={item.exerciseId} ref={selected ? activeTab : undefined}
-              aria-current={selected ? 'step' : undefined} onClick={() => setSelected(item.exerciseId)}>
-              <span>{position + 1} · {done}/{item.sets}</span><strong>{exerciseName(item.exerciseId)}</strong>
-            </button>;
-          })}
-          <button type="button" aria-label={vi ? 'Thêm bài tập' : 'Add exercise'} onClick={() => openPicker(false)}><Plus size={22} /></button>
-        </nav>
+      <div ref={content} className="zw-content">
         {current ? <>
-          <div className="zw-exercise-title">
-            <div><h2>{exerciseName(id)}</h2>
-              <p>{current.sets} {vi ? 'hiệp' : 'sets'} · {current.reps} reps{current.rpe > 0 ? ' · RIR ' + Math.max(0, 10 - current.rpe) : ''}{current.restSeconds > 0 ? ' · ' + current.restSeconds + 's' : ''}{bestCurrentE1rm > 0 ? ` · e1RM ${bestCurrentE1rm} kg` : ''}</p>
+          <section className="zw-exercise-panel" aria-labelledby="zw-current-exercise">
+            <button type="button" className="zw-queue-trigger" aria-label={vi ? 'Danh sách bài tập' : 'Exercise list'} onClick={() => setSheet('queue')}>
+              <List size={16} aria-hidden="true" />{vi ? 'Bài' : 'Exercise'} {index + 1}/{prescriptions.length}
+            </button>
+            <h2 id="zw-current-exercise">{exerciseName(id)}</h2>
+            <p className="zw-exercise-target">{current.sets} {vi ? 'hiệp' : 'sets'} × {current.reps} reps
+              {current.rpe > 0 && ' · RIR ' + Math.max(0, 10 - current.rpe)}
+              {current.restSeconds > 0 && ' · ' + current.restSeconds + 's'}</p>
+            {(prs[id] || bestCurrentE1rm > 0) && <p className="zw-exercise-stats">
+              {prs[id] && <span>{vi ? 'Kỷ lục' : 'Best set'} · {prs[id].weightKg} kg × {prs[id].reps}</span>}
+              {bestCurrentE1rm > 0 && <span>e1RM · {bestCurrentE1rm} kg</span>}
+            </p>}
+            <div className="zw-exercise-actions">
+              <button type="button" aria-label={vi ? 'Lịch sử các hiệp' : 'Set history'} onClick={() => setSheet('history')}>
+                <History size={17} aria-hidden="true" />{vi ? 'Lịch sử' : 'History'}
+              </button>
+              {plateTarget >= 20 && <button type="button" aria-label={vi ? 'Tính đĩa tạ' : 'Plate calculator'} onClick={() => setSheet('plates')}>
+                <Disc size={17} aria-hidden="true" />{vi ? 'Đĩa tạ' : 'Plates'}
+              </button>}
             </div>
-            <div className="zw-title-actions">
-              {plateTarget >= 20 && <button type="button" className="zw-touch" aria-label={vi ? 'Tính đĩa tạ' : 'Plate calculator'} onClick={() => setSheet('plates')}><Disc size={19} /></button>}
-              <button type="button" className="zw-touch" aria-label={vi ? 'Lịch sử các hiệp' : 'Set history'} onClick={() => setSheet('history')}><History size={20} /></button>
-            </div>
-          </div>
-          {prs[id] && <p className="zw-pr">{vi ? 'Kỷ lục' : 'Best set'} · {prs[id].weightKg} kg × {prs[id].reps}</p>}
-          <div className="zw-set-grid zw-labels" aria-hidden="true"><span>#</span><span>kg</span><span>Reps</span><span>RIR</span><span /></div>
+          </section>
+          <div className="zw-set-grid zw-labels" aria-hidden="true"><span>{vi ? 'Hiệp' : 'Set'}</span><span>kg</span><span>Reps</span><span>RIR</span><span /></div>
           {rows.map((set, i) => {
             if (!set) return null;
             const old = lastSets?.get(i);
@@ -189,7 +200,12 @@ export function MobileWorkoutSession(props: Props) {
             const prevSet = i > 0 ? rows[i - 1] : undefined;
             const canCopyPrev = Boolean(!set.completed && prevSet && (prevSet.weightKg !== set.weightKg || prevSet.reps !== set.reps));
             return (
-              <div key={id + '-' + i} className="zw-set" data-completed={set.completed} data-next={set === nextSet}>
+              <div key={id + '-' + i} className="zw-set" data-completed={set.completed} data-next={i === quickSetIndex}
+                onFocusCapture={(event) => {
+                  if (!set.completed && (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement)) {
+                    setFocusedSet(id + '-' + i);
+                  }
+                }}>
                 <div className="zw-set-grid">
                   <button type="button" className="zw-set-type" disabled={set.completed}
                     aria-label={(vi ? 'Đổi loại hiệp ' : 'Change set type ') + (i + 1)} onClick={() => props.onCycleSetType(id, i)}>
@@ -208,9 +224,12 @@ export function MobileWorkoutSession(props: Props) {
                   </select>
                   <button type="button" className="zw-log" aria-pressed={set.completed} disabled={!set.completed && !isValidWorkoutSet(set)}
                     aria-label={(set.completed ? (vi ? 'Hoàn tác hiệp ' : 'Undo set ') : (vi ? 'Ghi hiệp ' : 'Log set ')) + (i + 1)}
-                    onClick={() => props.onToggleSet(id, i, current.restSeconds)}>{set.completed ? <Check size={20} /> : <Plus size={20} />}</button>
+                    onClick={() => {
+                      if (set.completed) setFocusedSet(id + '-' + i);
+                      props.onToggleSet(id, i, current.restSeconds);
+                    }}><Check size={21} aria-hidden="true" /></button>
                 </div>
-                {!set.completed && (
+                {i === quickSetIndex && (
                   <div className="zw-steppers">
                     <button type="button" onClick={() => props.onUpdateSet(id, i, Math.max(0, Math.round((set.weightKg - increment) * 10) / 10), set.reps)}>−{increment}kg</button>
                     <button type="button" onClick={() => props.onUpdateSet(id, i, Math.round((set.weightKg + increment) * 10) / 10, set.reps)}>+{increment}kg</button>
@@ -223,7 +242,7 @@ export function MobileWorkoutSession(props: Props) {
                     )}
                   </div>
                 )}
-                {canFillMobileSet(set, old) && <button type="button" className="zw-last" onClick={() => props.onApplyPreviousWorkoutSet(id, i, old)}>
+                {i === quickSetIndex && canFillMobileSet(set, old) && <button type="button" className="zw-last" onClick={() => props.onApplyPreviousWorkoutSet(id, i, old)}>
                   {vi ? 'Dùng lần trước' : 'Use previous'} · {old.weightKg} kg × {old.reps}{oldRir != null ? ' · RIR ' + oldRir : ''}
                 </button>}
               </div>
@@ -282,6 +301,26 @@ export function MobileWorkoutSession(props: Props) {
       {sheet && <dialog ref={dialog} className="zw-sheet" aria-label={vi ? 'Tùy chọn tập luyện' : 'Workout options'}
         onCancel={(event) => { event.preventDefault(); setSheet(undefined); }}>
         <button type="button" className="zw-sheet-close" aria-label={vi ? 'Đóng' : 'Close'} onClick={() => setSheet(undefined)}><X size={20} /></button>
+        {sheet === 'queue' && <>
+          <h2>{vi ? 'Danh sách bài tập' : 'Exercise list'}</h2>
+          <ol className="zw-queue">
+            {prescriptions.map((item, position) => {
+              const done = Array.from({ length: item.sets }, (_, i) => session.sets[item.exerciseId + '-' + i])
+                .filter((set) => set?.completed && isValidWorkoutSet(set)).length;
+              return <li key={item.exerciseId}>
+                <button type="button" aria-current={item.exerciseId === id ? 'step' : undefined} onClick={() => {
+                  setSelected(item.exerciseId);
+                  setSheet(undefined);
+                }}>
+                  <span>{done === item.sets ? <Check size={17} aria-label={vi ? 'Đã xong' : 'Complete'} /> : position + 1}</span>
+                  <strong>{exerciseName(item.exerciseId)}</strong>
+                  <small>{done}/{item.sets} {vi ? 'hiệp' : 'sets'}</small>
+                </button>
+              </li>;
+            })}
+          </ol>
+          <button type="button" className="zw-primary" onClick={() => openPicker(false)}>{vi ? 'Thêm bài tập' : 'Add exercise'}</button>
+        </>}
         {sheet === 'history' && <>
           <h2>{vi ? 'Lịch sử các hiệp' : 'Set history'}</h2>
           <p className="zw-muted">{exerciseName(id)}</p>
