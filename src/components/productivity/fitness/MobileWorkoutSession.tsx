@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Disc, Dumbbell, History, List, Plus, Timer, X } from 'lucide-react';
 import { calculateBarbellPlates, exerciseById, EXERCISES } from '../../../utils/fitnessMetrics';
@@ -32,21 +32,52 @@ function clock(seconds: number) {
   return String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
 }
 
-function NumericField({ value, label, decimal, disabled, onChange }: {
-  value: number; label: string; decimal?: boolean; disabled: boolean; onChange: (value: number) => void;
+function NumericField({ value, label, decimal, disabled, inputRef, onNext, onChange }: {
+  value: number;
+  label: string;
+  decimal?: boolean;
+  disabled: boolean;
+  inputRef?: Ref<HTMLInputElement>;
+  onNext?: () => void;
+  onChange: (value: number) => void;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   return (
-    <input aria-label={label} inputMode={decimal ? 'decimal' : 'numeric'} disabled={disabled}
+    <input ref={inputRef} aria-label={label} inputMode={decimal ? 'decimal' : 'numeric'}
+      enterKeyHint={onNext ? 'next' : 'done'} disabled={disabled}
       value={draft ?? String(value)} onFocus={(event) => event.currentTarget.select()} onBlur={() => setDraft(null)}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        if (onNext) onNext();
+        else event.currentTarget.blur();
+      }}
       onChange={(event) => {
         const input = event.target.value;
         if (!(decimal ? /^\d*[.,]?\d*$/ : /^\d*$/).test(input)) return;
         setDraft(input);
+        if (input === '') return;
         const next = Number(input.replace(',', '.'));
         if (Number.isFinite(next)) onChange(next);
       }} />
   );
+}
+
+function SetNumericFields({ index, weightKg, reps, completed, vi, onUpdate }: {
+  index: number;
+  weightKg: number;
+  reps: number;
+  completed: boolean;
+  vi: boolean;
+  onUpdate: (weightKg: number, reps: number) => void;
+}) {
+  const repsInput = useRef<HTMLInputElement>(null);
+  return <>
+    <NumericField value={weightKg} decimal disabled={completed} label={(vi ? 'Tạ hiệp ' : 'Weight set ') + (index + 1)}
+      onNext={() => repsInput.current?.focus()} onChange={(value) => onUpdate(value, reps)} />
+    <NumericField value={reps} inputRef={repsInput} disabled={completed} label={'Reps ' + (index + 1)}
+      onChange={(value) => onUpdate(weightKg, value)} />
+  </>;
 }
 
 export function MobileWorkoutSession(props: Props) {
@@ -218,8 +249,8 @@ export function MobileWorkoutSession(props: Props) {
                     aria-label={(vi ? 'Đổi loại hiệp ' : 'Change set type ') + (i + 1)} onClick={() => props.onCycleSetType(id, i)}>
                     {set.setType === 'warmup' ? 'W' : set.setType === 'dropset' ? 'D' : set.setType === 'failure' ? 'F' : i + 1}
                   </button>
-                  <NumericField value={set.weightKg} decimal disabled={set.completed} label={(vi ? 'Tạ hiệp ' : 'Weight set ') + (i + 1)} onChange={(value) => props.onUpdateSet(id, i, value, set.reps)} />
-                  <NumericField value={set.reps} disabled={set.completed} label={'Reps ' + (i + 1)} onChange={(value) => props.onUpdateSet(id, i, set.weightKg, value)} />
+                  <SetNumericFields index={i} weightKg={set.weightKg} reps={set.reps} completed={set.completed} vi={vi}
+                    onUpdate={(weightKg, reps) => props.onUpdateSet(id, i, weightKg, reps)} />
                   <div className="zw-rir">
                     <select aria-label={'RIR ' + (i + 1)} disabled={set.completed} value={rir ?? ''}
                       onChange={(event) => {
