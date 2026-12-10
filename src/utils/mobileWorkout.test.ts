@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { SetLog, WorkoutSession } from '../types/productivity';
 import { workoutSetRir, type ActiveSessionState } from './workoutTracking';
-import { adjustWorkoutRestDeadline, canFillMobileSet, nextSetProgression, previousRoutineWorkout, recentExerciseWorkouts, summarizeWorkout, workoutActivitySnapshot, workoutRestStatus } from './mobileWorkout';
+import { adjustWorkoutRestDeadline, canFillMobileSet, nextSetProgression, previousMatchingMobileSet, previousRoutineWorkout, recentExerciseWorkouts, summarizeWorkout, workoutActivitySnapshot, workoutRestStatus } from './mobileWorkout';
 
 const planned = { id: 'upper', title: 'Upper', weekIndex: 0, dayIndex: 0, prescriptions: [
   { exerciseId: 'bench-press', sets: 2, reps: '8–12', rpe: 8, restSeconds: 90 },
@@ -87,6 +87,21 @@ test('historical values can only fill an unfinished mobile set of the same type'
   assert.equal(canFillMobileSet(current, { ...previous, setType: 'warmup' }), false);
   assert.equal(canFillMobileSet(current, { ...previous, reps: 0 }), false);
   assert.equal(canFillMobileSet(undefined, previous), false);
+});
+
+test('quick reuse finds the newest compatible set at the same index in the selected history', () => {
+  const normal: SetLog = { id: 'normal', exerciseId: 'bench-press', setIndex: 1, weightKg: 45, reps: 8, rir: 0 };
+  const older: WorkoutSession = { id: 'older', date: '2026-12-04', sessionId: planned.id, title: 'Upper', startedAt: 100, sets: [normal] };
+  const newer: WorkoutSession = { ...older, id: 'newer', date: '2026-12-05', sessionId: 'other', startedAt: 200,
+    sets: [{ ...normal, setIndex: 0 }, { ...normal, setType: 'warmup' }] };
+  const all = recentExerciseWorkouts([older, newer], { exerciseId: normal.exerciseId, before: 300 });
+  const current = session.sets['bench-press-1'];
+  assert.equal(previousMatchingMobileSet(all, 1, current)?.set, normal);
+  assert.equal(previousMatchingMobileSet(all, 1, { ...current, setType: 'warmup' })?.workout.id, 'newer');
+  assert.equal(previousMatchingMobileSet(all, 2, current), undefined);
+  assert.equal(previousMatchingMobileSet(all, 1, { ...current, completed: true }), undefined);
+  const other = recentExerciseWorkouts([older, newer], { exerciseId: normal.exerciseId, before: 300, routineId: 'other' });
+  assert.equal(previousMatchingMobileSet(other, 1, current), undefined);
 });
 
 test('RIR preserves zero, accepts older RPE-only values, and stays blank without valid effort', () => {

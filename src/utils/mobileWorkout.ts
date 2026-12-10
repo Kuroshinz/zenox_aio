@@ -1,6 +1,13 @@
 import type { Exercise, SetLog, WorkoutSession } from '../types/productivity';
 import { isLegacyQuickWorkoutLog, isValidWorkoutSet, workoutSetRir, type ActiveSessionState, type LiveSet } from './workoutTracking';
 
+type ExerciseWorkoutHistory = {
+  id: string;
+  date: string;
+  title: string;
+  sets: Map<number, SetLog>;
+};
+
 export function workoutRestStatus(endsAt: number | undefined, now: number) {
   if (endsAt === undefined || !Number.isFinite(endsAt)) return { secondsLeft: null, ready: false };
   if (endsAt <= now) return { secondsLeft: null, ready: true };
@@ -37,7 +44,7 @@ export function recentExerciseWorkouts(
     (!match.date || workout.date <= match.date) &&
     (workout.finishedAt ?? workout.startedAt) <= match.before && !isLegacyQuickWorkoutLog(workout))
     .sort((a, b) => b.date.localeCompare(a.date) || b.startedAt - a.startedAt);
-  const recent: Array<{ id: string; date: string; title: string; sets: Map<number, WorkoutSession['sets'][number]> }> = [];
+  const recent: ExerciseWorkoutHistory[] = [];
   for (const workout of matching) {
     const sets = new Map(workout.sets.filter((set) => set.exerciseId === match.exerciseId && isValidWorkoutSet(set))
       .map((set) => [set.setIndex, set]));
@@ -51,6 +58,13 @@ export function recentExerciseWorkouts(
 export function canFillMobileSet(current: LiveSet | undefined, previous: SetLog | undefined): previous is SetLog {
   return Boolean(current && !current.completed && previous && isValidWorkoutSet(previous) &&
     (current.setType ?? 'normal') === (previous.setType ?? 'normal'));
+}
+
+export function previousMatchingMobileSet(history: readonly ExerciseWorkoutHistory[], index: number, current: LiveSet | undefined) {
+  for (const workout of history) {
+    const set = workout.sets.get(index);
+    if (canFillMobileSet(current, set)) return { workout, set };
+  }
 }
 
 export function nextSetProgression(
