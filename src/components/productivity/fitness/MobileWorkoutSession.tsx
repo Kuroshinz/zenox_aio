@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Disc, Dumbbell, History, List, Plus, Timer, X } from 'lucide-react';
 import { calculateBarbellPlates, exerciseById, EXERCISES } from '../../../utils/fitnessMetrics';
 import { collectCompletedWorkoutSets, isValidWorkoutSet, workoutSetRir } from '../../../utils/workoutTracking';
-import { canFillMobileSet, nextSetProgression, previousRoutineWorkout, recentExerciseWorkouts, summarizeWorkout } from '../../../utils/mobileWorkout';
+import { canFillMobileSet, nextSetProgression, previousMatchingMobileSet, previousRoutineWorkout, recentExerciseWorkouts, summarizeWorkout } from '../../../utils/mobileWorkout';
 import { usePersistentState } from '../../../hooks/usePersistentState';
 import type { SetLog } from '../../../types/productivity';
 import type { LiveWorkoutSessionViewProps } from './LiveWorkoutSessionView';
@@ -112,8 +112,9 @@ export function MobileWorkoutSession(props: Props) {
   const lastSets = lastExercise?.sets;
   const rows = Array.from({ length: current?.sets ?? 0 }, (_, i) => session.sets[id + '-' + i]);
   const pendingIndex = rows.findIndex((set) => set && !set.completed && (set.setType ?? 'normal') === 'normal');
-  const progressionHistory = lastExercise;
-  const progressionBaseline = progressionHistory?.sets.get(pendingIndex);
+  const progressionMatch = previousMatchingMobileSet(history, pendingIndex, rows[pendingIndex]);
+  const progressionHistory = progressionMatch?.workout;
+  const progressionBaseline = progressionMatch?.set;
   const progression = current && progressionBaseline
     ? nextSetProgression(current, progressionBaseline, increment) : undefined;
   const canApplyLast = lastSets && rows.some((set, i) => canFillMobileSet(set, lastSets.get(i)));
@@ -121,6 +122,8 @@ export function MobileWorkoutSession(props: Props) {
   const nextSet = rows[nextSetIndex];
   const focusedIndex = rows.findIndex((set, i) => set && !set.completed && focusedSet === id + '-' + i);
   const quickSetIndex = focusedIndex < 0 ? nextSetIndex : focusedIndex;
+  const quickPrevious = previousMatchingMobileSet(history, quickSetIndex, rows[quickSetIndex]);
+  const quickPreviousRir = quickPrevious && workoutSetRir(quickPrevious.set);
   const plateTarget = nextSet?.weightKg ?? rows[0]?.weightKg ?? 0;
   const totalSets = prescriptions.reduce((sum, item) => sum + item.sets, 0);
   const allCurrentDone = rows.length > 0 && rows.every((set) => Boolean(set?.completed));
@@ -232,8 +235,6 @@ export function MobileWorkoutSession(props: Props) {
           <div className="zw-set-grid zw-labels" aria-hidden="true"><span>{vi ? 'Hiệp' : 'Set'}</span><span>kg</span><span>Reps</span><span>RIR</span><span /></div>
           {rows.map((set, i) => {
             if (!set) return null;
-            const old = lastSets?.get(i);
-            const oldRir = old && workoutSetRir(old);
             const rir = workoutSetRir(set);
             const prevSet = i > 0 ? rows[i - 1] : undefined;
             const canCopyPrev = Boolean(!set.completed && prevSet && (prevSet.weightKg !== set.weightKg || prevSet.reps !== set.reps));
@@ -283,8 +284,10 @@ export function MobileWorkoutSession(props: Props) {
                     )}
                   </div>
                 )}
-                {i === quickSetIndex && canFillMobileSet(set, old) && <button type="button" className="zw-last" onClick={() => props.onApplyPreviousWorkoutSet(id, i, old)}>
-                  {vi ? 'Dùng lần trước' : 'Use previous'} · {old.weightKg} kg × {old.reps}{oldRir != null ? ' · RIR ' + oldRir : ''}
+                {i === quickSetIndex && quickPrevious && <button type="button" className="zw-last"
+                  onClick={() => props.onApplyPreviousWorkoutSet(id, i, quickPrevious.set)}>
+                  {vi ? 'Dùng lần trước' : 'Use previous'} · {quickPrevious.set.weightKg} kg × {quickPrevious.set.reps}{quickPreviousRir != null ? ' · RIR ' + quickPreviousRir : ''}
+                  {quickPrevious.workout !== lastExercise && ' · ' + quickPrevious.workout.date}
                 </button>}
               </div>
             );
