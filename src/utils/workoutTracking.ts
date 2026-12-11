@@ -100,6 +100,7 @@ export interface ActiveSessionState {
   sets: Record<string, LiveSet>;
   note?: string;
   structureChanged?: boolean;
+  restPresetSeconds?: number;
 }
 
 interface PreviousExerciseSets {

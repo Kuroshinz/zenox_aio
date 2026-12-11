@@ -251,7 +251,7 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
     sessionStartedAt: number; endsAt: number; setKey?: string;
   } | null>('gcal_workout_rest_timer', null);
   const [clockNow, setClockNow] = useState(Date.now);
-  const [restPreset, setRestPreset] = useState<number | null>(null);
+  const restPreset = activeSession?.restPresetSeconds;
   const finishingSession = useRef<number | null>(null);
   const announcedRestEnd = useRef<number | null>(null);
   const currentRest = activeSession && storedRestTimer?.sessionStartedAt === activeSession.startedAt
@@ -672,7 +672,6 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
       sets: initialSets,
     });
     setClockNow(now);
-    setRestPreset(null);
     stopRestTimer();
     setIsSessionMinimized(false);
   };
@@ -1489,9 +1488,15 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
           }}
           onAdjustRestTimer={adjustRestTimer}
           onSkipRestTimer={stopRestTimer}
+          restPreset={restPreset}
+          onResetRestPreset={() => setActiveSession((session) => {
+            if (!session) return session;
+            const { restPresetSeconds: _restPreset, ...withoutPreset } = session;
+            return withoutPreset;
+          })}
           onStartCustomRest={(seconds) => startRestTimer(seconds, currentRest?.setKey)}
           onStartRestPreset={(seconds) => {
-            setRestPreset(seconds);
+            setActiveSession((session) => session ? { ...session, restPresetSeconds: seconds } : session);
             startRestTimer(seconds, currentRest?.setKey);
           }}
           customExercises={customExercises}
