@@ -35,6 +35,20 @@ test('month, exercise and stable routine identity combine, and volume sums withi
   assert.deepEqual(volume.buckets.slice(0, -1).map(({ value }) => value), [null, null, null]);
 });
 
+test('rep records count matching repetitions within the period, preferring recent ties and real working sets', () => {
+  const sessions = [
+    workout('older', '2026-11-20', [set(40, 8), set(30, 12)]),
+    workout('latest', '2026-12-04', [{ ...set(40, 8), rir: 2 }, set(35.25, 12), set(200, 8, 'warmup'), set(0, 15)]),
+    workout('outside', '2026-10-01', [set(80, 8)]),
+    workout('other-exercise', '2026-12-04', [{ ...set(500, 8), exerciseId: 'other' }]),
+    { ...workout('attendance', '2026-12-04', [set(100, 8)]), logMode: 'attendance' as const },
+  ];
+  const { repRecords } = buildTrainingInsights(sessions, 'bench-press', 4, '2026-12-04', 'volume');
+  assert.deepEqual(repRecords.map(({ date, set }) => [set.reps, set.weightKg, set.rir, date]), [
+    [8, 40, 2, '2026-12-04'], [12, 35.25, 0, '2026-12-04'], [15, 0, 0, '2026-12-04'],
+  ]);
+});
+
 test('exercise-filtered totals and CSV use the selected exercise only', () => {
   const session = workout('mixed', '2026-12-04', [
     set(30), { ...set(60, 3, 'warmup'), setIndex: Number.NaN }, set(80, 0),

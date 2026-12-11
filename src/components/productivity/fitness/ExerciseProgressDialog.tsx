@@ -4,6 +4,7 @@ import { X } from 'lucide-react';
 import type { WorkoutSession } from '../../../types/productivity';
 import { todayString } from '../../../utils/fitnessMetrics';
 import { buildTrainingInsights, type TrainingMetric, type TrainingPeriod } from '../../../utils/trainingInsights';
+import { workoutSetRir } from '../../../utils/workoutTracking';
 
 const periods: TrainingPeriod[] = [4, 8, 12];
 const metrics: { id: TrainingMetric; label: string; unit: string }[] = [
@@ -13,6 +14,7 @@ const metrics: { id: TrainingMetric; label: string; unit: string }[] = [
   { id: 'estimate', label: '1RM ước tính', unit: 'kg' },
 ];
 const numberFormat = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
+const setNumberFormat = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 3 });
 const setLabels = { warmup: 'Khởi động', normal: 'Hiệp chính', dropset: 'Giảm tạ', failure: 'Đến giới hạn' };
 
 interface Props {
@@ -30,7 +32,7 @@ export function ExerciseProgressDialog({ exerciseId, exerciseName, sessions, cue
   const dialog = useRef<HTMLDialogElement>(null);
   const headingId = useId();
   const today = todayString();
-  const { rows, buckets, best, delta, measuredSessions } = useMemo(
+  const { rows, buckets, best, delta, measuredSessions, repRecords } = useMemo(
     () => buildTrainingInsights(sessions, exerciseId, period, today, metric.id),
     [sessions, exerciseId, period, today, metric.id],
   );
@@ -111,6 +113,27 @@ export function ExerciseProgressDialog({ exerciseId, exerciseName, sessions, cue
           )}
         </div>
 
+        {repRecords.length > 0 && <details className="rounded-xl border border-slate-200 px-3 dark:border-white/10">
+          <summary className="cursor-pointer py-3 text-sm font-bold">Kỷ lục theo reps</summary>
+          <p className="mb-2 text-xs text-slate-500 dark:text-slate-400">Mức tạ cao nhất cho từng số reps trong {period} tuần.</p>
+          <table className="mb-3 w-full text-left text-xs tabular-nums" aria-label="Kỷ lục theo reps">
+            <thead className="text-slate-500 dark:text-slate-400">
+              <tr><th scope="col">Reps</th><th scope="col">kg</th><th scope="col">RIR</th><th scope="col">Ngày</th></tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200 dark:divide-white/10">
+              {repRecords.map(({ date, set }) => {
+                const rir = workoutSetRir(set);
+                return <tr key={set.reps}>
+                  <td className="py-2.5">{set.reps}</td>
+                  <td className="font-bold">{setNumberFormat.format(set.weightKg)}</td>
+                  <td>{rir == null ? '—' : setNumberFormat.format(rir)}</td>
+                  <td><time dateTime={date}>{date.slice(8, 10)}/{date.slice(5, 7)}/{date.slice(0, 4)}</time></td>
+                </tr>;
+              })}
+            </tbody>
+          </table>
+        </details>}
+
         <section className="space-y-2">
           <h3 className="text-sm font-bold">Lịch sử từng hiệp</h3>
           {rows.length === 0 && <p className="text-xs text-slate-500 dark:text-gray-400">Chưa ghi hiệp tập nào cho bài này trong khoảng đã chọn.</p>}
@@ -121,13 +144,15 @@ export function ExerciseProgressDialog({ exerciseId, exerciseName, sessions, cue
                 <span className="ml-2 text-slate-500 dark:text-gray-400">{session.date} · {workingCount} hiệp chính{value === null ? '' : ` · ${format(value)}`}</span>
               </summary>
               <ul className="space-y-1 pb-3">
-                {sets.map((set, index) => (
-                  <li key={set.id || index} className="flex flex-wrap justify-between gap-1 rounded-lg bg-slate-50 px-2 py-1.5 dark:bg-white/5">
-                    <span>{setLabels[set.setType ?? 'normal']} {index + 1}</span>
-                    <strong>{numberFormat.format(set.weightKg)} kg × {set.reps} lần</strong>
-                    <span>{set.rir == null ? '—' : `RIR ${set.rir}`}</span>
-                  </li>
-                ))}
+                {sets.map((set, index) => {
+                  const setNumber = Number.isInteger(set.setIndex) && set.setIndex >= 0 ? set.setIndex + 1 : index + 1;
+                  const rir = workoutSetRir(set);
+                  return <li key={set.id || index} className="flex flex-wrap justify-between gap-1 rounded-lg bg-slate-50 px-2 py-1.5 dark:bg-white/5">
+                    <span>{setLabels[set.setType ?? 'normal']} {setNumber}</span>
+                    <strong>{setNumberFormat.format(set.weightKg)} kg × {set.reps} lần</strong>
+                    <span>{rir == null ? '—' : `RIR ${setNumberFormat.format(rir)}`}</span>
+                  </li>;
+                })}
               </ul>
             </details>
           ))}

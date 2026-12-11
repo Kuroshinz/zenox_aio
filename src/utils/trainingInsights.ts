@@ -89,7 +89,18 @@ export function buildTrainingInsights(
   const recorded = chronological.flatMap(({ value }) => value === null ? [] : [value]);
   const delta = recorded.length > 1 ? rounded(recorded.at(-1)! - recorded[0]) : null;
   const best = recorded.length ? rounded(Math.max(...recorded)) : null;
-  return { startDate, endDate, rows, buckets, best, delta, measuredSessions: recorded.length };
+  const recordsByReps = new Map<number, { date: string; set: SetLog }>();
+  for (const { session, sets } of rows) {
+    for (const set of sets) {
+      if (set.setType === 'warmup') continue;
+      const previous = recordsByReps.get(set.reps);
+      if (!previous || set.weightKg > previous.set.weightKg) {
+        recordsByReps.set(set.reps, { date: session.date, set });
+      }
+    }
+  }
+  const repRecords = [...recordsByReps.values()].sort((a, b) => a.set.reps - b.set.reps);
+  return { startDate, endDate, rows, buckets, best, delta, measuredSessions: recorded.length, repRecords };
 }
 
 function rounded(value: number) { return Math.round(value * 10) / 10; }
