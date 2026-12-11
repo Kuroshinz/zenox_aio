@@ -2741,8 +2741,8 @@ export default function App() {
         />
 
         {/* Viewport Content */}
-        <main className="flex-1 overflow-y-auto overflow-x-hidden w-full min-w-0 touch-pan-y p-3 pb-24 sm:p-5 sm:pb-24 lg:p-6">
-          <div key={view} className="view-slide-down-smooth h-full w-full flex flex-col min-w-0">
+        <main className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden w-full min-w-0 touch-pan-y p-3 sm:p-5 lg:p-6">
+          <div key={view} className={`view-slide-down-smooth w-full flex flex-col min-w-0 ${view === 'tasks' || view === 'health' ? 'min-h-full lg:h-full' : 'h-full'}`}>
           {view === 'month' ||
           view === 'week' ||
           view === 'day' ||
@@ -2896,7 +2896,7 @@ export default function App() {
               </div>
             </div>
           ) : (
-            <div className="h-full">
+            <div className={view === 'tasks' || view === 'health' ? 'min-w-0 flex-1 lg:h-full' : 'h-full'}>
               <Suspense fallback={<ChunkFallback />}>
               {view === 'analytics' && (
                 <TimeAnalyticsView
@@ -3203,9 +3203,9 @@ export default function App() {
           return (
             <nav
               aria-label="Điều hướng nhanh"
-              className="fixed lg:hidden inset-x-3 bottom-[max(0.6rem,env(safe-area-inset-bottom))] z-40 pointer-events-none"
+              className="relative lg:hidden shrink-0 z-40 pt-1.5 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.6rem,var(--zenox-safe-bottom))]"
             >
-              <div className="max-w-md mx-auto pointer-events-auto liquid-glass-bar rounded-[28px] p-1.5">
+              <div className="max-w-md mx-auto liquid-glass-bar rounded-[24px] p-1">
                 <div className="relative grid grid-cols-5 items-center">
                   <div
                     aria-hidden="true"
@@ -3225,7 +3225,7 @@ export default function App() {
                           triggerHaptic('light');
                           handleViewChange(item.id);
                         }}
-                        className={`relative z-10 flex flex-col items-center justify-center gap-0.5 py-2 px-1 rounded-[22px] transition-all duration-200 cursor-pointer active:scale-95 ${
+                        className={`relative z-10 flex flex-col items-center justify-center gap-0.5 min-h-11 py-1.5 px-1 rounded-[20px] transition-all duration-200 cursor-pointer active:scale-95 ${
                           item.active
                             ? 'text-slate-900 dark:text-white font-semibold'
                             : 'text-slate-600 dark:text-slate-300/80 hover:text-slate-900 dark:hover:text-white font-medium'
