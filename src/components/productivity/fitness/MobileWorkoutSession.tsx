@@ -22,6 +22,8 @@ export function useMobileWorkoutLayout() {
 type Props = LiveWorkoutSessionViewProps & {
   restReady?: boolean;
   restNextLabel?: string;
+  restPreset?: number;
+  onResetRestPreset: () => void;
   onStartCustomRest: (seconds: number) => void;
   onReviewFinish: (rpe?: number) => void;
   onApplyPreviousExercise: (exerciseId: string, sets: ReadonlyMap<number, SetLog>) => void;
@@ -458,6 +460,11 @@ export function MobileWorkoutSession(props: Props) {
         {sheet === 'rest' && <>
           <h2 aria-live="polite">{restReady ? (vi ? 'Hết giờ nghỉ' : 'Rest complete') : (vi ? 'Đồng hồ nghỉ' : 'Rest timer')}</h2>
           {restNextLabel && <p className="zw-muted">{restNextLabel}</p>}
+          {props.restPreset !== undefined && <div className="zw-actions">
+            <button type="button" onClick={props.onResetRestPreset}>
+              {vi ? `Đang dùng ${props.restPreset}s · Về mức giáo án` : `Using ${props.restPreset}s · Use plan rest`}
+            </button>
+          </div>}
           {restSecondsLeft != null ? <>
             <p className="zw-countdown">{clock(restSecondsLeft)}</p>
             <div className="zw-actions">{restAdjustments}
