@@ -862,9 +862,9 @@ export const HealthView: React.FC<HealthViewProps> = ({
   }
 
   return (
-    <div className="flex-1 flex flex-col h-full w-full min-w-0 overflow-y-auto overflow-x-hidden bg-slate-50 dark:bg-transparent p-3 sm:p-5 lg:p-8 select-none">
+    <div className="flex-1 flex flex-col w-full min-w-0 lg:h-full lg:overflow-y-auto lg:overflow-x-hidden bg-slate-50 dark:bg-transparent p-0 sm:p-5 lg:p-8 select-none">
       {/* ZENOX Brand Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 mb-4 sm:mb-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4 mb-3 sm:mb-6">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-extrabold text-xl sm:text-2xl md:text-3xl tracking-tight text-slate-900 dark:text-white">
@@ -902,8 +902,8 @@ export const HealthView: React.FC<HealthViewProps> = ({
       </div>
 
       {/* Health sections */}
-      <div className="sticky top-0 z-20 pt-1 pb-2.5 sm:pt-2 sm:pb-3 mb-4 sm:mb-6 bg-slate-50/90 dark:bg-[#070204]/90 backdrop-blur-xl w-full max-w-full rounded-b-2xl sm:rounded-none sm:bg-transparent sm:dark:bg-transparent sm:backdrop-blur-none">
-        <div className="p-1.5 rounded-2xl lg:rounded-full bg-slate-200/70 dark:bg-white/[0.05] backdrop-blur-2xl border border-slate-200 dark:border-white/[0.12] shadow-lg grid grid-cols-4 lg:inline-flex items-center gap-1 lg:gap-1.5 w-full lg:w-auto">
+      <div className="sticky top-0 z-20 pt-1 pb-2 sm:pt-2 sm:pb-3 mb-3 sm:mb-6 bg-slate-50 dark:bg-[#18191b] w-full min-w-0 max-w-full sm:bg-transparent sm:dark:bg-transparent">
+        <div className="p-1 rounded-xl lg:rounded-full bg-slate-200/70 dark:bg-white/[0.05] backdrop-blur-2xl border border-slate-200 dark:border-white/[0.12] grid grid-cols-4 lg:inline-flex items-center gap-1 lg:gap-1.5 w-full lg:w-auto">
           {[
             { id: 'overview', label: lang === 'vi' ? 'Tổng quan' : 'Overview', icon: HeartPulse },
             { id: 'progress', label: lang === 'vi' ? 'Tiến độ' : 'Progress', icon: TrendingUp },
@@ -920,14 +920,15 @@ export const HealthView: React.FC<HealthViewProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveSubTab(tab.id as SubTab)}
-                className={`inline-flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 h-9 px-2 sm:px-4 rounded-xl sm:rounded-full text-[11px] sm:text-xs font-bold transition-all duration-200 cursor-pointer whitespace-nowrap ${
+                aria-current={isActive ? "page" : undefined}
+                className={`inline-flex items-center justify-center sm:justify-start gap-1 sm:gap-2 min-h-10 min-w-0 px-1 sm:px-4 rounded-lg sm:rounded-full text-[11px] sm:text-xs leading-tight font-bold transition-all duration-200 cursor-pointer whitespace-normal ${
                   isActive
                     ? 'bg-white text-slate-950 shadow-[0_2px_12px_rgba(255,255,255,0.35)] font-extrabold'
                     : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white/40 dark:hover:bg-white/[0.08] font-semibold'
                 }`}
               >
                 <Icon className="hidden w-3.5 h-3.5 shrink-0 min-[420px]:block sm:w-4 sm:h-4" />
-                <span className="truncate">{tab.label}</span>
+                <span>{tab.label}</span>
               </button>
             );
           })}
@@ -1076,15 +1077,15 @@ export const HealthView: React.FC<HealthViewProps> = ({
         <div className="w-full shrink-0 flex flex-col">
           {/* CTG Active Transformation Wave Banner */}
           {ctgActivePhase ? (
-            <div className="bg-gradient-to-r from-rose-950/40 via-indigo-950/30 to-[#0b101b] border border-rose-500/40 rounded-2xl sm:rounded-3xl p-4 sm:p-5 mb-5 sm:mb-6 shadow-xl relative overflow-hidden space-y-4 shrink-0 min-h-fit">
+            <div className="bg-gradient-to-r from-rose-950/40 via-indigo-950/30 to-[#0b101b] border border-rose-500/40 rounded-2xl sm:rounded-3xl p-3 sm:p-5 mb-4 sm:mb-6 shadow-xl relative overflow-hidden space-y-3 sm:space-y-4 shrink-0 min-h-fit">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-white/10 pb-3">
-                <div className="flex items-start sm:items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-2xl bg-rose-500/20 border border-rose-500/30 text-rose-400 flex items-center justify-center shrink-0">
+                <div className="flex items-start sm:items-center gap-2 sm:gap-3 min-w-0">
+                  <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-2xl bg-rose-500/20 border border-rose-500/30 text-rose-400 flex items-center justify-center shrink-0">
                     <Compass className="w-5 h-5" />
                   </div>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                      <span className="inline-flex items-center whitespace-nowrap text-[10px] font-extrabold px-2.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30 shrink-0">
+                      <span className="inline-flex items-center text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30 min-w-0">
                         Lộ Trình ZENOX Đang Chạy
                       </span>
                       <span className="text-[11px] sm:text-xs text-white/50 font-mono">
@@ -1106,25 +1107,25 @@ export const HealthView: React.FC<HealthViewProps> = ({
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 shrink-0 self-end md:self-center">
+                <div className="grid grid-cols-3 gap-1.5 w-full md:w-auto md:flex md:flex-wrap items-center md:gap-2 shrink-0 md:self-center">
                   <button
                     type="button"
                     onClick={() => setActiveSubTab('roadmap')}
-                    className="px-3 py-1.5 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-white text-xs font-semibold cursor-pointer transition-colors flex items-center gap-1.5"
+                    className="justify-center min-h-10 min-w-0 px-1 sm:px-3 py-1.5 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-white text-xs font-semibold cursor-pointer transition-colors flex items-center gap-1.5"
                   >
                     <span>Lộ Trình</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setActiveSubTab('nutrition')}
-                    className="px-3 py-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 text-xs font-semibold cursor-pointer transition-colors flex items-center gap-1.5"
+                    className="justify-center min-h-10 min-w-0 px-1 sm:px-3 py-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 text-xs font-semibold cursor-pointer transition-colors flex items-center gap-1.5"
                   >
                     <span>Dinh Dưỡng</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setActiveSubTab('training')}
-                    className="px-3 py-1.5 rounded-xl border border-orange-500/30 bg-orange-500/10 hover:bg-orange-500/20 text-orange-300 text-xs font-semibold cursor-pointer transition-colors flex items-center gap-1.5"
+                    className="justify-center min-h-10 min-w-0 px-1 sm:px-3 py-1.5 rounded-xl border border-orange-500/30 bg-orange-500/10 hover:bg-orange-500/20 text-orange-300 text-xs font-semibold cursor-pointer transition-colors flex items-center gap-1.5"
                   >
                     <span>Giáo Án</span>
                   </button>
@@ -1132,7 +1133,7 @@ export const HealthView: React.FC<HealthViewProps> = ({
               </div>
 
               {/* Quick 3 Pillar stats */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3 text-xs">
                 <div className="p-3 rounded-2xl bg-white/5 border border-white/5 space-y-1">
                   <span className="text-[10px] text-white/40 uppercase font-bold block">Cân nặng & Mục tiêu</span>
                   <div className="text-base font-bold font-mono text-white">
@@ -1140,7 +1141,7 @@ export const HealthView: React.FC<HealthViewProps> = ({
                   </div>
                 </div>
 
-                <div className="p-3 rounded-2xl bg-white/5 border border-white/5 space-y-1">
+                <div className="col-span-2 order-last sm:col-span-1 sm:order-none min-w-0 p-2.5 sm:p-3 rounded-2xl bg-white/5 border border-white/5 space-y-1">
                   <span className="text-[10px] text-white/40 uppercase font-bold block">Mục tiêu dinh dưỡng</span>
                   <div className="text-base font-bold font-mono text-rose-300">
                     {ctgActivePhase.targetKcal.toLocaleString('vi-VN')} kcal <span className="text-xs text-white/50 font-normal">({ctgActivePhase.macros.protein}g P / {ctgActivePhase.macros.carbs}g C / {ctgActivePhase.macros.fat}g F)</span>

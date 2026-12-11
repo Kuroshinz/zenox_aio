@@ -409,9 +409,9 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
   const categoryOf = (id: string) => categories.find((c) => c.id === id);
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-y-auto bg-gray-50/50 dark:bg-transparent p-3 sm:p-5 lg:p-8 select-none">
+    <div className="flex-1 flex flex-col w-full min-w-0 lg:h-full lg:overflow-y-auto bg-gray-50/50 dark:bg-transparent p-0 sm:p-5 lg:p-8 select-none">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 sm:mb-6">
         <div>
           <div className="flex items-center gap-2">
             <ListChecks className="w-6 h-6 text-rose-600 dark:text-rose-400" />
@@ -426,20 +426,20 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="grid grid-cols-2 sm:flex items-center gap-2">
           <button
             onClick={() => {
               resetTaskForm();
               setShowTaskForm(true);
             }}
-            className="flex items-center gap-1.5 px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+            className="flex items-center justify-center gap-1.5 min-w-0 min-h-11 px-2 sm:px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-semibold shadow-xs transition-colors cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>{lang === 'vi' ? 'Thêm công việc' : 'New task'}</span>
           </button>
           <button
             onClick={() => openGoalForm()}
-            className="flex items-center gap-1.5 px-3.5 py-2 bg-white dark:bg-white/[0.04] border border-gray-300 dark:border-white/[0.1] hover:bg-gray-50 dark:hover:bg-white/[0.08] text-gray-700 dark:text-gray-200 rounded-xl text-xs font-semibold transition-colors cursor-pointer"
+            className="flex items-center justify-center gap-1.5 min-w-0 min-h-11 px-2 sm:px-3.5 py-2 bg-white dark:bg-white/[0.04] border border-gray-300 dark:border-white/[0.1] hover:bg-gray-50 dark:hover:bg-white/[0.08] text-gray-700 dark:text-gray-200 rounded-xl text-xs font-semibold transition-colors cursor-pointer"
           >
             <Target className="w-4 h-4 text-rose-500" />
             <span>{lang === 'vi' ? 'Thêm mục tiêu' : 'New goal'}</span>
@@ -448,7 +448,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
       </div>
 
       {/* Summary strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3 mb-4 sm:mb-6">
         {[
           {
             label: lang === 'vi' ? 'Tổng công việc' : 'Total tasks',
@@ -479,13 +479,13 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
           return (
             <div
               key={card.label}
-              className="bg-white dark:bg-white/[0.03] backdrop-blur-xl p-3.5 rounded-xl border border-slate-200 dark:border-white/[0.08] shadow-xs flex items-center gap-3"
+              className="bg-white dark:bg-white/[0.03] backdrop-blur-xl min-w-0 p-2.5 sm:p-3.5 rounded-xl border border-slate-200 dark:border-white/[0.08] shadow-xs flex items-center gap-2 sm:gap-3"
             >
               <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${card.cls}`}>
                 <Icon className="w-4.5 h-4.5" />
               </div>
               <div className="min-w-0">
-                <div className="text-xs font-medium text-slate-400 truncate">
+                <div className="text-xs font-medium text-slate-400 [overflow-wrap:anywhere]">
                   {card.label}
                 </div>
                 <div className="text-xl font-semibold text-slate-900 dark:text-white tabular-nums tracking-tight mt-0.5">{card.value}</div>
@@ -495,69 +495,76 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
         })}
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+      <div className="grid grid-cols-1 xl:grid-cols-12 min-w-0 gap-5 sm:gap-6">
         {/* Tasks column */}
-        <div className="xl:col-span-7 space-y-4">
+        <div className="xl:col-span-7 min-w-0 space-y-4">
           {/* Quick Task Input Bar */}
           <form
             onSubmit={handleQuickAddTask}
-            className="bg-white dark:bg-white/[0.03] backdrop-blur-xl rounded-xl border border-slate-200 dark:border-white/[0.08] p-2.5 shadow-xs flex flex-wrap sm:flex-nowrap items-center gap-2"
+            className="bg-white dark:bg-white/[0.03] backdrop-blur-xl rounded-xl border border-slate-200 dark:border-white/[0.08] p-2.5 shadow-xs grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2"
           >
-            <div className="flex items-center gap-2 flex-1 min-w-[200px]">
+            <div className="flex items-center gap-2 min-w-0">
               <Plus className="w-4 h-4 text-rose-500 shrink-0 ml-1.5" />
               <input
                 type="text"
                 value={quickTitle}
                 onChange={(e) => setQuickTitle(e.target.value)}
                 placeholder={
-                  lang === 'vi' ? 'Thêm nhanh việc cần làm (nhấn Enter để lưu)' : 'Add task (press Enter to save)'
+                  lang === 'vi' ? 'Thêm nhanh công việc…' : 'Quick add a task…'
                 }
-                className="w-full text-base sm:text-xs bg-transparent border-none outline-none text-gray-800 dark:text-gray-100 placeholder:text-gray-400"
+                className="w-full min-w-0 min-h-11 text-base sm:text-xs bg-transparent border-none outline-none text-gray-800 dark:text-gray-100 placeholder:text-gray-400"
               />
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
-              <div className="flex bg-slate-100 dark:bg-white/[0.05] p-0.5 rounded-lg text-[10px] font-semibold">
+            <button
+              type="submit"
+              disabled={!quickTitle.trim()}
+              className="col-start-2 row-start-1 min-h-11 px-3 py-1.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-40 text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+            >
+              {lang === 'vi' ? 'Thêm' : 'Add'}
+            </button>
+            <div className="col-span-2 row-start-2 grid grid-cols-1 sm:grid-cols-2 min-w-0 gap-2">
+              <div className="grid grid-cols-3 min-w-0 bg-slate-100 dark:bg-white/[0.05] p-0.5 rounded-lg text-xs font-semibold">
                 <button
                   type="button"
                   onClick={() => setQuickPriority('high')}
-                  className={`px-2 py-1 rounded-md transition-all cursor-pointer ${
+                  className={`px-1 min-h-10 rounded-md transition-all cursor-pointer min-w-0 ${
                     quickPriority === 'high'
                       ? 'bg-rose-500 text-white shadow-xs'
                       : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'
                   }`}
                 >
-                  <span className="w-1.5 h-1.5 rounded-full bg-rose-500 inline-block mr-1.5" />{lang === 'vi' ? 'Gấp' : 'High'}
+                  <span className="w-1.5 h-1.5 rounded-full bg-rose-500 inline-block mr-1" />{lang === 'vi' ? 'Gấp' : 'High'}
                 </button>
                 <button
                   type="button"
                   onClick={() => setQuickPriority('medium')}
-                  className={`px-2 py-1 rounded-md transition-all cursor-pointer ${
+                  className={`px-1 min-h-10 rounded-md transition-all cursor-pointer min-w-0 ${
                     quickPriority === 'medium'
                       ? 'bg-amber-500 text-white shadow-xs'
                       : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'
                   }`}
                 >
-                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400 inline-block mr-1.5" />{lang === 'vi' ? 'Vừa' : 'Medium'}
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400 inline-block mr-1" />{lang === 'vi' ? 'Vừa' : 'Medium'}
                 </button>
                 <button
                   type="button"
                   onClick={() => setQuickPriority('low')}
-                  className={`px-2 py-1 rounded-md transition-all cursor-pointer ${
+                  className={`px-1 min-h-10 rounded-md transition-all cursor-pointer min-w-0 ${
                     quickPriority === 'low'
                       ? 'bg-slate-400 text-white shadow-xs'
                       : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'
                   }`}
                 >
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block mr-1.5" />{lang === 'vi' ? 'Nhẹ' : 'Low'}
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block mr-1" />{lang === 'vi' ? 'Nhẹ' : 'Low'}
                 </button>
               </div>
 
-              <div className="flex bg-slate-100 dark:bg-white/[0.05] p-0.5 rounded-lg text-[10px] font-semibold">
+              <div className="grid grid-cols-3 min-w-0 bg-slate-100 dark:bg-white/[0.05] p-0.5 rounded-lg text-xs font-semibold">
                 <button
                   type="button"
                   onClick={() => setQuickDueOption('today')}
-                  className={`px-2 py-1 rounded-md transition-all cursor-pointer ${
+                  className={`px-1 min-h-10 rounded-md transition-all cursor-pointer min-w-0 ${
                     quickDueOption === 'today'
                       ? 'bg-rose-600 text-white shadow-xs'
                       : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'
@@ -568,7 +575,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setQuickDueOption('tomorrow')}
-                  className={`px-2 py-1 rounded-md transition-all cursor-pointer ${
+                  className={`px-1 min-h-10 rounded-md transition-all cursor-pointer min-w-0 ${
                     quickDueOption === 'tomorrow'
                       ? 'bg-rose-600 text-white shadow-xs'
                       : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'
@@ -579,7 +586,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setQuickDueOption('none')}
-                  className={`px-2 py-1 rounded-md transition-all cursor-pointer ${
+                  className={`px-1 min-h-10 rounded-md transition-all cursor-pointer min-w-0 ${
                     quickDueOption === 'none'
                       ? 'bg-rose-600 text-white shadow-xs'
                       : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'
@@ -588,23 +595,15 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                   {lang === 'vi' ? 'Không hạn' : 'No date'}
                 </button>
               </div>
-
-              <button
-                type="submit"
-                disabled={!quickTitle.trim()}
-                className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-40 text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer"
-              >
-                {lang === 'vi' ? 'Thêm' : 'Add'}
-              </button>
             </div>
           </form>
 
           {/* View Mode Toggle & Filters */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="p-1 rounded-full bg-white/[0.04] dark:bg-white/[0.04] backdrop-blur-2xl border border-white/[0.12] shadow-[0_4px_20px_rgba(0,0,0,0.3)] flex items-center gap-1 text-xs font-semibold">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-2">
+            <div className="p-1 rounded-full bg-white/[0.04] dark:bg-white/[0.04] backdrop-blur-2xl border border-white/[0.12] shadow-[0_4px_20px_rgba(0,0,0,0.3)] grid grid-cols-2 min-w-0 sm:flex items-center gap-1 text-xs font-semibold">
               <button
                 onClick={() => setViewMode('list')}
-                className={`px-3.5 py-1.5 rounded-full flex items-center gap-1.5 transition-all cursor-pointer ${
+                className={`px-2 sm:px-3.5 min-h-10 py-1.5 rounded-full flex min-w-0 items-center justify-center gap-1.5 transition-all cursor-pointer ${
                   viewMode === 'list'
                     ? 'bg-white text-slate-950 font-extrabold shadow-[0_2px_12px_rgba(255,255,255,0.4)]'
                     : 'text-slate-300 hover:text-white hover:bg-white/[0.08]'
@@ -615,7 +614,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
               </button>
               <button
                 onClick={() => setViewMode('matrix')}
-                className={`px-3.5 py-1.5 rounded-full flex items-center gap-1.5 transition-all cursor-pointer ${
+                className={`px-2 sm:px-3.5 min-h-10 py-1.5 rounded-full flex min-w-0 items-center justify-center gap-1.5 transition-all cursor-pointer ${
                   viewMode === 'matrix'
                     ? 'bg-white text-slate-950 font-extrabold shadow-[0_2px_12px_rgba(255,255,255,0.4)]'
                     : 'text-slate-300 hover:text-white hover:bg-white/[0.08]'
@@ -627,13 +626,13 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
             </div>
 
             {viewMode === 'list' && (
-              <div className="flex flex-wrap items-center gap-2 flex-1 justify-end">
-                <div className="p-1 rounded-full bg-white/[0.04] dark:bg-white/[0.04] backdrop-blur-2xl border border-white/[0.12] shadow-[0_4px_20px_rgba(0,0,0,0.3)] flex items-center gap-0.5 text-xs font-semibold">
+              <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] min-w-0 gap-2 sm:flex sm:flex-wrap sm:flex-1 sm:justify-end">
+                <div className="p-1 rounded-full bg-white/[0.04] dark:bg-white/[0.04] backdrop-blur-2xl border border-white/[0.12] shadow-[0_4px_20px_rgba(0,0,0,0.3)] col-span-2 grid grid-cols-4 sm:flex items-center gap-0.5 text-xs font-semibold">
                   {STATUS_TABS.map((tab) => (
                     <button
                       key={tab.id}
                       onClick={() => setStatusFilter(tab.id)}
-                      className={`px-3 py-1 rounded-full transition-all cursor-pointer text-[11px] ${
+                      className={`px-1 sm:px-3 min-h-10 py-1 rounded-full transition-all cursor-pointer text-[11px] leading-tight whitespace-normal ${
                         statusFilter === tab.id
                           ? 'bg-white text-slate-950 font-extrabold shadow-[0_2px_10px_rgba(255,255,255,0.4)]'
                           : 'text-slate-300 hover:text-white hover:bg-white/[0.08]'
@@ -647,7 +646,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                 <select
                   value={priorityFilter}
                   onChange={(e) => setPriorityFilter(e.target.value as TaskPriority | 'all')}
-                  className="text-xs px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-white/[0.1] bg-white dark:bg-white/[0.04] text-gray-700 dark:text-gray-200"
+                  className="min-w-0 min-h-11 text-base sm:text-xs px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-white/[0.1] bg-white dark:bg-white/[0.04] text-gray-700 dark:text-gray-200"
                 >
                   <option value="all">{lang === 'vi' ? 'Mọi ưu tiên' : 'All priorities'}</option>
                   <option value="high">{lang === 'vi' ? 'Cao' : 'High'}</option>
@@ -660,7 +659,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={lang === 'vi' ? 'Tìm công việc...' : 'Search tasks...'}
-                  className="w-32 lg:w-40 text-xs px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-white/[0.1] bg-white dark:bg-white/[0.04] text-gray-800 dark:text-gray-100"
+                  className="w-full sm:w-32 lg:w-40 min-w-0 min-h-11 text-base sm:text-xs px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-white/[0.1] bg-white dark:bg-white/[0.04] text-gray-800 dark:text-gray-100"
                 />
               </div>
             )}
@@ -993,7 +992,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                       <div className="flex-1 min-w-0">
                         <div className="flex items-start justify-between gap-2">
                           <h4
-                            className={`text-sm font-semibold leading-snug ${
+                            className={`text-sm font-semibold leading-snug min-w-0 [overflow-wrap:anywhere] ${
                               task.status === 'completed'
                                 ? 'line-through text-gray-400'
                                 : 'text-gray-900 dark:text-gray-100'

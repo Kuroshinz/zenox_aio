@@ -327,7 +327,7 @@ export const Header: React.FC<HeaderProps> = ({
   const displayName = userName || (userEmail ? userEmail.split('@')[0] : 'Admin');
 
   return (
-    <header className="zenox-workspace-header h-14 sm:h-16 px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-5 shrink-0 select-none z-30">
+    <header className="zenox-workspace-header h-[calc(3.5rem+var(--zenox-safe-top))] sm:h-[calc(4rem+var(--zenox-safe-top))] pt-[var(--zenox-safe-top)] px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-5 shrink-0 select-none z-30">
       {/* Left: Hamburger (Desktop Web only — mobile uses floating Liquid Glass bar) & Greeting */}
       <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
         <button
@@ -447,7 +447,7 @@ export const Header: React.FC<HeaderProps> = ({
                 className="fixed inset-0 z-40"
                 onClick={() => setShowSyncDetailsPopup(false)}
               />
-              <div className="fixed sm:absolute right-3 sm:right-0 top-16 sm:top-auto sm:mt-2 w-[min(22rem,calc(100vw-24px))] sm:w-96 bg-white dark:bg-[#0c1424] border border-slate-200 dark:border-white/[0.08] rounded-3xl shadow-2xl p-4 sm:p-5 z-50 backdrop-blur-xl animate-fadeIn space-y-4">
+              <div className="fixed sm:absolute right-3 sm:right-0 top-[calc(4rem+var(--zenox-safe-top))] sm:top-auto sm:mt-2 w-[min(22rem,calc(100vw-24px))] sm:w-96 bg-white dark:bg-[#0c1424] border border-slate-200 dark:border-white/[0.08] rounded-3xl shadow-2xl p-4 sm:p-5 z-50 backdrop-blur-xl animate-fadeIn space-y-4">
                 {/* Header */}
                 <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-white/[0.08]">
                   <div className="flex items-center gap-2">
@@ -635,7 +635,7 @@ export const Header: React.FC<HeaderProps> = ({
                 className="fixed inset-0 z-40"
                 onClick={() => setShowNotificationPopup(false)}
               />
-              <div className="fixed sm:absolute right-3 sm:right-0 top-16 sm:top-auto sm:mt-2 w-[min(22rem,calc(100vw-24px))] sm:w-96 bg-white dark:bg-[#0c1424] border border-slate-200 dark:border-white/[0.08] rounded-3xl shadow-2xl p-4 z-50 max-h-[80dvh] flex flex-col backdrop-blur-xl animate-fadeIn">
+              <div className="fixed sm:absolute right-3 sm:right-0 top-[calc(4rem+var(--zenox-safe-top))] sm:top-auto sm:mt-2 w-[min(22rem,calc(100vw-24px))] sm:w-96 bg-white dark:bg-[#0c1424] border border-slate-200 dark:border-white/[0.08] rounded-3xl shadow-2xl p-4 z-50 max-h-[80dvh] flex flex-col backdrop-blur-xl animate-fadeIn">
                 {/* Header */}
                 <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-white/[0.08]/80 shrink-0">
                   <div className="flex items-center gap-2">
@@ -926,7 +926,7 @@ export const Header: React.FC<HeaderProps> = ({
           {showProfileMenu && (
             <>
               <div className="fixed inset-0 z-40" onClick={() => setShowProfileMenu(false)} />
-              <div className="fixed sm:absolute right-3 sm:right-0 top-16 sm:top-auto sm:mt-2 w-[min(17.5rem,calc(100vw-24px))] bg-white/95 dark:bg-[#111726]/95 backdrop-blur-2xl border border-slate-200 dark:border-white/[0.12] rounded-2xl shadow-2xl p-3 z-50">
+              <div className="fixed sm:absolute right-3 sm:right-0 top-[calc(4rem+var(--zenox-safe-top))] sm:top-auto sm:mt-2 w-[min(17.5rem,calc(100vw-24px))] bg-white/95 dark:bg-[#111726]/95 backdrop-blur-2xl border border-slate-200 dark:border-white/[0.12] rounded-2xl shadow-2xl p-3 z-50">
                 <div className="px-3 py-2 border-b border-slate-100 dark:border-white/[0.08] mb-2">
                   <p className="font-bold text-sm text-slate-900 dark:text-white capitalize truncate">
                     {displayName}

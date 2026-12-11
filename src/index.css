@@ -22,6 +22,8 @@
   html {
     height: 100%;
     overscroll-behavior-y: none;
+    --zenox-safe-top: env(safe-area-inset-top, 0px);
+    --zenox-safe-bottom: env(safe-area-inset-bottom, 0px);
   }
   body {
     font-family: var(--font-sans);
@@ -37,8 +39,8 @@
 }
 
 @media all and (display-mode: standalone) {
-  body {
-    padding-top: env(safe-area-inset-top);
+  body:not(:has(.zenox-workspace)) {
+    padding-top: var(--zenox-safe-top);
   }
 }
 
