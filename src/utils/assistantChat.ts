@@ -7,9 +7,10 @@ export const CHAT_CONTEXT_MESSAGES = 6;
 
 export interface ChatMessage {
   id: string;
-  role: 'user' | 'assistant' | 'local' | 'hybrid';
+  role: 'user' | 'assistant' | 'local' | 'hybrid' | 'local-model';
   text: string;
   createdAt: number;
+  evidence?: string;
   status?: 'pending' | 'failed' | 'sent' | 'local';
 }
 export interface ChatThread {
@@ -28,8 +29,8 @@ export function parseChatHistory(raw: string | null): ChatThread[] {
     if (!Array.isArray(parsed)) return [];
     return parsed.filter((t: any) => t && typeof t.id === 'string' && typeof t.title === 'string' &&
       Number.isFinite(t.updatedAt) && Array.isArray(t.messages) && t.messages.every((m: any) =>
-        m && typeof m.id === 'string' && ['user','assistant','local','hybrid'].includes(m.role) &&
-        typeof m.text === 'string' && Number.isFinite(m.createdAt)))
+        m && typeof m.id === 'string' && ['user','assistant','local','hybrid','local-model'].includes(m.role) &&
+        typeof m.text === 'string' && (m.evidence === undefined || typeof m.evidence === 'string') && Number.isFinite(m.createdAt)))
       .map((t: ChatThread) => ({ ...t, messages: t.messages.map(m => m.status === 'pending' ? { ...m, status: 'failed' as const } : m) }));
   } catch { return []; }
 }

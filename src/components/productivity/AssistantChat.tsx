@@ -1,20 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, MessageCircle, Plus, Send } from 'lucide-react';
-import { useAssistantProvider, providerName } from '../../hooks/useAssistantProvider';
-import { auth } from '../../services/auth';
-import { auditFindings, buildPersonalAudit, parseAuditResult, type AuditDays } from '../../utils/personalAudit';
-import { CHAT_MAX_MESSAGES, CHAT_MAX_QUESTION, CHAT_MAX_THREADS, chatContext, chatId, localDiaryReview, readChatHistory, writeChatHistory, type ChatMessage, type ChatThread } from '../../utils/assistantChat';
+import { buildPersonalAudit, type AuditDays } from '../../utils/personalAudit';
+import { CHAT_MAX_MESSAGES, CHAT_MAX_QUESTION, CHAT_MAX_THREADS, chatId, localDiaryReview, readChatHistory, writeChatHistory, type ChatMessage, type ChatThread } from '../../utils/assistantChat';
 
-import { answerDiaryQuestion, type DiaryQueryData } from '../../utils/diaryQuery';
+import { buildLocalModelInput, type LocalModelData } from '../../utils/localModelPrompt';
+import { useLocalDiaryModel } from '../../hooks/useLocalDiaryModel';
 
-type Props = DiaryQueryData & { accountUid: string; firebaseUid?: string; today: string; lang: 'vi' | 'en'; onClose: () => void };
+type Props = LocalModelData & { accountUid: string; firebaseUid?: string; today: string; lang: 'vi' | 'en'; onClose: () => void };
 
-export function AssistantChat({accountUid, firebaseUid, today, lang, onClose, ...data}: Props) {
+export function AssistantChat({accountUid, today, lang, onClose, ...data}: Props) {
   const vi = lang === 'vi';
-  const providerStatus = useAssistantProvider(true);
-  const freeMode = providerStatus?.mode === 'free' || !providerStatus?.configured;
-  const providerLabel = providerName(providerStatus?.provider) + (providerStatus?.mode === 'free' ? ' Free' : '');
+  const model=useLocalDiaryModel();
+  const [streaming,setStreaming]=useState('');
   const [threads, setThreads] = useState(() => readChatHistory(accountUid));
   const [selected, setSelected] = useState(() => threads[0]?.id ?? '');
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -25,20 +23,18 @@ export function AssistantChat({accountUid, firebaseUid, today, lang, onClose, ..
   const [storageError, setStorageError] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const end = useRef<HTMLDivElement>(null);
-  const controller = useRef<AbortController | null>(null);
   const live = useRef(true);
   const current = threads.find(t => t.id === selected);
   const messages = current?.messages ?? [];
   const snapshot = useMemo(() => buildPersonalAudit(data,today,days),
     [today,days,data.events,data.tasks,data.logs,data.workouts,data.meals,data.bodyPoints,data.checkins]);
-  const context = chatContext(messages);
 
   useEffect(() => {
     live.current = true;
     dialog.current?.showModal();
-    return () => { live.current = false; controller.current?.abort(); };
+    return () => { live.current = false; };
   }, []);
-  useEffect(() => { end.current?.scrollIntoView({block:'end'}); }, [selected,messages.length,busy]);
+  useEffect(() => { end.current?.scrollIntoView({block:'end'}); }, [selected,messages.length,busy,streaming]);
 
   const persist = (next: ChatThread[]) => {
     setThreads(next);
@@ -69,50 +65,29 @@ export function AssistantChat({accountUid, firebaseUid, today, lang, onClose, ..
     const writing = {...thread,updatedAt:Date.now(),messages:[...thread.messages,pending]};
     const base = upsert(writing);
     setSelected(thread.id); persist(base); setDraft(''); setBusy(true); setError('');
-    const abort = new AbortController(); controller.current = abort;
-    const finish = (reply?: string, role: ChatMessage['role'] = 'assistant') => {
+    const finish = (reply: string, role: ChatMessage['role'], evidence?:string) => {
       if (!live.current) return;
       const next: ChatThread = {...writing,updatedAt:Date.now(),messages:[
-        ...writing.messages.map(m=>m.id===pending.id?{...m,status:reply?(freeMode?'local' as const:'sent' as const):'failed' as const}:m),
-        ...(reply?[{id:chatId(),role,text:reply,createdAt:Date.now()}]:[])
+        ...writing.messages.map(m=>m.id===pending.id?{...m,status:'local' as const}:m),
+        ...(reply?[{id:chatId(),role,text:reply,createdAt:Date.now(),...(evidence?{evidence}:{})}]:[])
       ]};
       persist(upsert(next,base));
     };
+    const input=buildLocalModelInput(data,question,today,days,lang,messages);
     try {
-      if (freeMode) {
-        finish(answerDiaryQuestion(data,question,today,days,lang,messages.filter(m=>m.role==='user').map(m=>m.text)), 'local');
-        return;
+      if(model.state==='ready') {
+        const response=await model.generate(input,text=>{if(live.current)setStreaming(text);});
+        finish(response,'local-model',input.evidence);
+      } else {
+        finish(input.evidence,'local');
       }
-      const user = auth.currentUser;
-      if (!user || !firebaseUid || user.uid !== firebaseUid) throw Error('sign_in');
-      if (!providerStatus?.provider || !providerStatus.configured) throw Error('not_configured');
-      const token = await user.getIdToken();
-      if (abort.signal.aborted) return;
-      const timeout = setTimeout(()=>abort.abort(),35000);
-      try {
-        const response = await fetch('/api/personal-audit',{
-          method:'POST', headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
-          body:JSON.stringify({snapshot,lang,consent:true,provider:providerStatus.provider,chat:{question,history:context}}), signal:abort.signal,
-        });
-        const value = await response.json().catch(()=>null);
-        if (!response.ok) throw Error(value?.error || 'model_unavailable');
-        const parsed = parseAuditResult(value,auditFindings(snapshot));
-        if (!parsed) throw Error('model_unavailable');
-        finish(parsed.summary);
-      } finally { clearTimeout(timeout); }
-    } catch (err) {
-      finish();
-      if (live.current) { setError(err instanceof Error ? err.message : 'model_unavailable'); setDraft(question); }
-    } finally { if (live.current) setBusy(false); controller.current=null; }
+    } catch {
+      finish(input.evidence,'local');
+      if(live.current)setError('local_model_failed');
+    } finally { if(live.current){setBusy(false);setStreaming('');} }
   };
   const closeChat = () => { dialog.current?.close(); onClose(); };
-  const errorText = error === 'sign_in' ? (vi?'Cần đăng nhập Firebase được xác thực để chat AI.':'Verified Firebase sign-in is required.')
-    : error === 'not_configured' ? (vi?'AI chưa được cấu hình trên máy chủ. Câu hỏi đã lưu, bạn có thể dùng tóm tắt cục bộ.':'Server AI is not configured. Your question was saved; local review is available.')
-    : error === 'provider_changed' ? (vi?'Cấu hình dịch vụ AI đã thay đổi. Mở lại chat và kiểm tra trước khi gửi.':'AI provider changed. Reopen chat before sending.')
-    : error === 'not_allowed' ? (vi?'Tài khoản chưa được cấp quyền AI.':'This account is not enabled for AI.')
-    : error === 'rate_limited' ? (vi?'Chờ 30 giây rồi thử lại.':'Wait 30 seconds before trying again.')
-    : error === 'capacity' ? (vi?'Đã đạt giới hạn lưu trên thiết bị. Xóa một cuộc trò chuyện hoặc mở cuộc chat khác nếu còn chỗ.':'Device history limit reached. Remove a conversation or open another if space remains.')
-    : (vi?'Không nhận được phản hồi AI. Câu hỏi đã được lưu; hãy thử lại.':'AI response unavailable. Your question was saved; try again.');
+  const errorText=error==='capacity'?(vi?'Đã đạt giới hạn lịch sử. Mở chat khác hoặc xóa cuộc trò chuyện cũ.':'History limit reached. Start another chat or remove an old one.') : (vi?'AI local bị gián đoạn. Đã trả lại bản ghi Zenox; bạn có thể tải lại mô hình.':'Local AI was interrupted. Zenox records are shown; reload the model to try again.');
 
   return createPortal(<dialog ref={dialog} aria-label={vi?'Trò chuyện Zenox AI':'Zenox AI chat'}
     onCancel={e=>{e.preventDefault();closeChat();}}
@@ -120,22 +95,18 @@ export function AssistantChat({accountUid, firebaseUid, today, lang, onClose, ..
     <div className="flex h-full min-h-0 flex-col pt-[var(--zenox-safe-top,0px)] pb-[var(--zenox-safe-bottom,0px)]">
       <header className="flex items-center justify-between gap-1 border-b border-slate-200 px-2 py-1 dark:border-white/10">
         <button type="button" onClick={e=>{e.stopPropagation();closeChat();}} aria-label={vi?'Đóng trò chuyện':'Close chat'} className="grid size-11 shrink-0 place-items-center"><ArrowLeft size={20}/></button>
-        <div className="min-w-0 flex-1"><h2 className="text-sm font-bold truncate">Zenox AI</h2><p className="text-xs text-slate-500 dark:text-slate-400 truncate">{freeMode ? (vi?'Nhật ký Zenox · ':'Zenox diary · ') : `${providerLabel} · `}{providerStatus?.configured ? (vi?'Đã cấu hình':'Configured') : (vi?'Chưa xác nhận cấu hình':'Not configured')}</p></div>
+        <div className="min-w-0 flex-1"><h2 className="text-sm font-bold truncate">Zenox AI</h2><p className="text-xs text-slate-500 dark:text-slate-400 truncate">{model.state==='ready'?(vi?'Qwen · AI local sẵn sàng':'Qwen · Local AI ready'):(vi?'Nhật ký cục bộ':'Local diary')}</p></div>
         <button type="button" disabled={busy} onClick={()=>setHistoryOpen(!historyOpen)} aria-expanded={historyOpen} className="min-h-11 rounded-lg px-2 text-xs font-semibold">{vi?'Lịch sử':'History'}</button>
         <button type="button" disabled={busy} onClick={newChat} aria-label={vi?'Chat mới':'New chat'} className="grid size-11 shrink-0 place-items-center text-rose-500"><Plus size={22}/></button>
       </header>
-      {!providerStatus?.configured && <details className="shrink-0 border-b border-slate-200 px-3 text-xs dark:border-white/10">
-        <summary className="cursor-pointer py-2 font-semibold">{vi?'Cấu hình kết nối AI':'AI connection setup'}</summary>
-        <div className="max-h-[35dvh] overflow-y-auto space-y-2 pb-3">
-          <p>{vi?'Chủ dự án cần đặt các biến trên Vercel. Chỉ hiển thị thông tin Firebase của tài khoản đang đăng nhập. Không nhập khóa Gemini tại đây.':'The project owner must configure Vercel variables. Only the signed-in Firebase account is shown. Never enter a Gemini secret here.'}</p>
-          {firebaseUid && auth.currentUser?.uid === firebaseUid ? <>
-            <label className="block">ZENOX_AI_ALLOWED_UIDS<input readOnly value={firebaseUid} onFocus={e=>e.target.select()} className="mt-1 w-full rounded-md border border-slate-300 bg-transparent p-2 text-base dark:border-white/20"/></label>
-            <label className="block">ZENOX_AI_FIREBASE_API_KEY<input readOnly value={auth.app.options.apiKey ?? ''} onFocus={e=>e.target.select()} className="mt-1 w-full rounded-md border border-slate-300 bg-transparent p-2 text-base dark:border-white/20"/></label>
-            <p>{vi?'Dự án Firebase':'Firebase project'}: {auth.app.options.projectId}</p>
-          </> : <p>{vi?'Đăng nhập Google và đợi đồng bộ Firebase để hiện UID của bạn.':'Sign in with Google and wait for Firebase sync to see your own UID.'}</p>}
-          <p>{vi?'Chế độ Free cần xác nhận dự án chưa bật thanh toán. Chỉ lưu GEMINI_API_KEY dưới dạng Secret trên Vercel.':'Free mode requires an unbilled project. Store GEMINI_API_KEY only as a Vercel Secret.'}</p>
+      <div className="shrink-0 border-b border-slate-200 px-3 py-2 dark:border-white/10" aria-label={vi?'Mô hình AI local':'Local AI model'}>
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0"><p className="text-xs font-semibold">Qwen 2.5 · 0.5B</p><p className="text-[11px] text-slate-500 dark:text-slate-400">{model.state==='ready'?(vi?'Chạy trên thiết bị, không gọi API':'On-device, no API calls'):model.state==='loading'?(vi?`Đang tải mô hình · ${Math.round(model.progress*100)}%`:`Loading model · ${Math.round(model.progress*100)}%`):model.state==='unsupported'?(vi?'Thiết bị chưa hỗ trợ WebGPU':'WebGPU is unavailable'):model.state==='error'?(vi?'Không tải được AI local':'Local AI unavailable'):(vi?'Tải lần đầu cần Wi-Fi và bộ nhớ':'First load needs Wi-Fi and memory')}</p></div>
+          {model.state==='loading'||model.state==='ready'?<button type="button" onClick={model.stop} className="min-h-10 shrink-0 rounded-lg border border-slate-300 px-3 text-xs font-semibold dark:border-white/20">{model.state==='loading'?(vi?'Hủy tải':'Cancel load'):busy?(vi?'Dừng':'Stop'):(vi?'Tắt AI':'Unload AI')}</button>:<button type="button" disabled={busy} onClick={()=>{setError('');void model.load();}} className="min-h-10 shrink-0 rounded-lg bg-rose-600 px-3 text-xs font-semibold text-white">{model.state==='error'||model.state==='unsupported'?(vi?'Thử lại':'Retry'):(vi?'Bật AI local':'Enable local AI')}</button>}
         </div>
-      </details>}
+        {model.state==='loading'&&<progress aria-label={vi?'Tiến trình tải AI':'AI loading progress'} value={model.progress} max={1} className="mt-1 h-2 w-full"/>}
+        {model.state!=='ready'&&model.state!=='loading'&&<p className="mt-1 text-[10px] text-slate-500">{vi?'Mô hình cần khoảng 1 GB bộ nhớ GPU; chưa bật AI thì chat chỉ tra cứu nhật ký.':'The model needs roughly 1 GB GPU memory; until enabled, chat only retrieves diary records.'}</p>}
+      </div>
       {historyOpen ? <div className="min-h-0 flex-1 overflow-y-auto p-3 space-y-2">
         <h3 className="font-bold text-sm">{vi?'Cuộc trò chuyện đã lưu':'Saved conversations'}</h3>
         <p className="text-xs text-slate-500">{vi?'Lưu trên thiết bị này, tách theo tài khoản.':'Stored on this device, separated by account.'}</p>
@@ -161,11 +132,13 @@ export function AssistantChat({accountUid, firebaseUid, today, lang, onClose, ..
             </div>
           </div>}
           {messages.map(m=><div key={m.id} className={`max-w-[92%] rounded-2xl px-3 py-2.5 whitespace-pre-wrap [overflow-wrap:anywhere] text-sm ${m.role==='user'?'self-end bg-rose-600 text-white':'self-start bg-slate-100 dark:bg-white/10'}`}>
-            {m.role!=='user'&&<p className="mb-1 text-[11px] font-semibold opacity-75">{m.role==='local'?(vi?'Dữ liệu Zenox · cục bộ':'Zenox data · local'):m.role==='hybrid'?'Zenox · Gemini Free':'Zenox AI'}</p>}
+            {m.role!=='user'&&<p className="mb-1 text-[11px] font-semibold opacity-75">{m.role==='local'?(vi?'Dữ liệu Zenox · cục bộ':'Zenox data · local'):m.role==='hybrid'?'Zenox · Gemini Free':m.role==='local-model'?'Zenox AI · Qwen local':'Zenox AI'}</p>}
             {m.text}
+            {m.evidence&&<details className="mt-2 border-t border-slate-200 pt-1 text-xs dark:border-white/15"><summary className="cursor-pointer font-semibold">{vi?'Bản ghi được đối chiếu':'Matched records'}</summary><p className="mt-1 whitespace-pre-wrap">{m.evidence}</p></details>}
             {m.status==='failed'&&<p className="text-xs mt-1 opacity-80">{vi?'Chưa có phản hồi':'No response'}</p>}
           </div>)}
-          {busy&&<p role="status" className="text-xs text-slate-500">{vi?'Đang phân tích nhật ký…':'Reviewing diary…'}</p>}
+          {busy&&streaming&&<div className="max-w-[92%] self-start whitespace-pre-wrap rounded-2xl bg-slate-100 p-3 text-sm dark:bg-white/10"><p className="mb-1 text-xs font-semibold">Zenox AI · Qwen local</p>{streaming}</div>}
+          {busy&&!streaming&&<p role="status" className="text-xs text-slate-500">{vi?'Đang phân tích nhật ký…':'Reviewing diary…'}</p>}
           <div ref={end}/>
         </div>
         <form onSubmit={send} className="border-t border-slate-200 p-3 space-y-2 dark:border-white/10">
@@ -173,18 +146,14 @@ export function AssistantChat({accountUid, firebaseUid, today, lang, onClose, ..
             <label className="flex items-center gap-1 text-xs"><span>{vi?'Nhật ký':'Diary'}</span><select aria-label={vi?'Khoảng dữ liệu':'Data period'} value={days} disabled={busy} onChange={e=>setDays(Number(e.target.value) as AuditDays)} className="min-h-10 rounded-lg border border-slate-200 bg-white px-2 text-base dark:border-white/10 dark:bg-zinc-900">{[7,14,30].map(n=><option key={n} value={n}>{n} {vi?'ngày':'days'}</option>)}</select></label>
             <button type="button" disabled={busy} onClick={showLocal} className="min-h-11 text-xs font-semibold text-rose-600 dark:text-rose-400">{vi?'Tóm tắt cục bộ':'Local review'}</button>
           </div>
-          {freeMode && <p className="text-xs text-slate-600 dark:text-slate-300">{vi?'Trả lời từ bản ghi Zenox trên thiết bị, có ngày và số liệu. Chế độ Free không gửi câu hỏi hay nhật ký đến Gemini.':'Answers use dated Zenox records on device. Free mode does not send questions or diary to Gemini.'}</p>}
           {storageError&&<p role="alert" className="text-xs text-amber-600">{vi?'Không lưu được lịch sử trên thiết bị.':'Could not save history on this device.'}</p>}
           {error&&<p role="status" className="text-xs text-amber-700 dark:text-amber-300">{errorText}</p>}
-          <details className="text-xs text-slate-500 dark:text-slate-400"><summary className="cursor-pointer py-1">{vi?'Dữ liệu gửi & quyền riêng tư':'Data and privacy'}</summary>
-            <p className="py-1">{freeMode ? (vi?'Chat đọc bản ghi trên thiết bị. Không gửi câu hỏi, lịch sử hay nhật ký đến Google.':'Chat reads records on the device. No questions, history or diary data are sent to Google.') : vi?`Mỗi lần gửi, ${providerLabel} nhận câu hỏi, tối đa 6 tin chat gần đây và số lượng bản ghi Zenox. Không gửi tự động nhật ký gốc. Không nhập thông tin bí mật hay dữ liệu sức khỏe cá nhân. Lịch sử lưu trên thiết bị.`:`Each send shares your question, up to 6 recent chat messages and numeric diary counts with ${providerLabel}. No raw diary is automatically sent. Do not enter secrets or personal health data. History stays on this device.`}</p>
-            <pre className="max-h-24 overflow-auto whitespace-pre-wrap break-all">{JSON.stringify(freeMode ? {source:'Zenox',localOnly:true} : {snapshot,provider:providerStatus?.provider,chat:{question:draft.trim(),history:context}},null,2)}</pre>
-          </details>
+          <details className="text-xs text-slate-500 dark:text-slate-400"><summary className="cursor-pointer py-1">{vi?'Quyền riêng tư':'Privacy'}</summary><p>{vi?'Câu hỏi, lịch sử và bản ghi chỉ vào mô hình trên thiết bị. Lần tải đầu chỉ tải tệp mô hình công khai; không gửi nhật ký đến dịch vụ AI. AI có thể sai, hãy kiểm tra bản ghi đối chiếu.':'Questions, history and records go only to the on-device model. First load downloads public model files; no diary is sent to an AI service. AI can be wrong; check matched records.'}</p></details>
           <div className="flex items-end gap-2">
-            <textarea rows={2} maxLength={CHAT_MAX_QUESTION} disabled={busy} value={draft} onChange={e=>setDraft(e.target.value)} aria-label={vi?'Nhập câu hỏi':'Write a question'} placeholder={vi?'Hỏi về nhật ký của bạn…':'Ask about your diary…'} className="min-w-0 flex-1 resize-none rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-base dark:border-white/10 dark:bg-white/5"/>
-            <button type="submit" disabled={busy||!draft.trim()} aria-label={freeMode?(vi?'Gửi câu hỏi':'Send question'):(vi?'Đồng ý gửi đến AI':'Consent and send to AI')} className="grid size-12 shrink-0 place-items-center rounded-xl bg-rose-600 text-white disabled:opacity-40"><Send size={20}/></button>
+            <textarea rows={2} maxLength={CHAT_MAX_QUESTION} disabled={busy||model.state==='loading'} value={draft} onChange={e=>setDraft(e.target.value)} aria-label={vi?'Nhập câu hỏi':'Write a question'} placeholder={vi?'Hỏi về nhật ký của bạn…':'Ask about your diary…'} className="min-w-0 flex-1 resize-none rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-base dark:border-white/10 dark:bg-white/5"/>
+            <button type="submit" disabled={busy||model.state==='loading'||!draft.trim()} aria-label={vi?'Gửi câu hỏi':'Send question'} className="grid size-12 shrink-0 place-items-center rounded-xl bg-rose-600 text-white disabled:opacity-40"><Send size={20}/></button>
           </div>
-          <p className="text-[10px] text-slate-500">{freeMode ? (vi?'Câu trả lời cục bộ theo bản ghi, không phải văn bản Gemini tạo ra.':'Local record-based answers, not Gemini-generated text.') : vi?`Bấm gửi là đồng ý gửi dữ liệu nêu trên đến ${providerLabel}. AI có thể sai.`:`Sending consents to sharing the above data with ${providerLabel}. AI can be wrong.`}</p>
+          <p className="text-[10px] text-slate-500">{model.state==='ready'?(vi?'AI tạo câu trả lời từ nhật ký trên thiết bị.':'AI generates replies from local diary records.'):(vi?'Chế độ tra cứu dữ liệu · bật AI local để trò chuyện tự nhiên.':'Record lookup · enable local AI for natural chat.')}</p>
         </form>
       </>}
     </div>
