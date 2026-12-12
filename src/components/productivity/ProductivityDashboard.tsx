@@ -61,6 +61,8 @@ import {
 import { formatDateString, doesEventOccurOnDate } from '../../utils/calendarUtils';
 import { calculateDailyHealthScore } from '../../utils/fitnessMetrics';
 import { notifySuccess } from '../../utils/notify';
+import { PersonalAuditPanel } from './PersonalAuditPanel';
+import type { AuditData } from '../../utils/personalAudit';
 import { orderedGoalTasks } from '../../utils/personalRoadmaps';
 
 export interface ProductivityDashboardProps {
@@ -87,9 +89,11 @@ export interface ProductivityDashboardProps {
   onAddTask?: (title: string) => void;
   onToggleHabit?: (id: string, dateStr: string) => void;
   onScheduleTask?: (taskId: string, dateStr: string, startTime: string, endTime: string) => void;
-  currentUser?: { displayName?: string | null; email?: string | null; photoURL?: string | null } | null;
+  currentUser?: { uid?: string; displayName?: string | null; email?: string | null; photoURL?: string | null } | null;
   onQuickAddWater?: (ml: number) => void;
   onOpenMacroModal?: () => void;
+  auditData: Pick<AuditData, 'workouts' | 'meals' | 'bodyPoints' | 'checkins'>;
+  firebaseUid?: string;
 }
 
 export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
@@ -114,6 +118,7 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
   currentUser,
   onQuickAddWater,
   onOpenMacroModal,
+  auditData, firebaseUid,
 }) => {
   const today = formatDateString(new Date());
   const activeGoals = useMemo(() => goals.map(goal => ({
@@ -275,6 +280,8 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
           </div>
         </div>
       </div>
+
+      <PersonalAuditPanel key={currentUser?.uid ?? firebaseUid ?? "local"} {...auditData} events={events} tasks={tasks} logs={healthLogs} today={today} lang={lang} firebaseUid={firebaseUid} onNavigate={onNavigate} />
 
       <section className="rounded-2xl border border-slate-200 bg-white p-3 dark:border-white/10 dark:bg-white/[0.03]" aria-label={lang === 'vi' ? 'Lộ trình của bạn' : 'Your roadmaps'}>
         <div className="flex flex-wrap items-center justify-between gap-2">

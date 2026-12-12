@@ -1,0 +1,16 @@
+# Zenox diary review (optional AI)
+
+The dashboard's review panel works locally without an AI configuration. Its selected period covers 7, 14 or 30 completed calendar days; today's overdue tasks and explicitly dated same-day overlapping calendar intervals are separate. Missing records are not missing activities. Legacy attendance-only workouts are not used to infer lifting performance.
+
+The optional language-model request is initiated by the user's explicit **Consent & run AI review** button. Previewing the numeric snapshot makes no network request. Only daily counts and coverage flags, plus current overdue and overlap counts, may reach OpenAI. The server reconstructs that allowlisted schema, does not forward notes, identifiers, names, photographs, specific weight or food values, login credentials, or arbitrary prompts, and supplies no browsing tools. It asks the model for a concise review and ranking of known finding codes. Model output is advisory and never writes or edits records. The server requests `store: false`; this is not a guarantee of zero provider retention. Review current provider data controls before enabling.
+
+## Enable on Vercel (owner only)
+Set these **server-side environment variables** in the Zenox project's Vercel dashboard, not in the public repository or Vite client:
+- `OPENAI_API_KEY`: project-scoped API secret.
+- `ZENOX_AI_MODEL`: model accessible to that project that supports Responses API structured output.
+- `ZENOX_AI_FIREBASE_API_KEY`: web API key for the same Firebase project used by Zenox authentication.
+- `ZENOX_AI_ALLOWED_UIDS`: comma-separated verified Firebase user IDs permitted to call the paid API.
+
+The endpoint fails closed if any value is missing. Local vault-only sessions cannot authenticate to the paid endpoint. The Firebase ID token is verified by Firebase, not forwarded to OpenAI. Account allowlisting, bounded input/output and a best-effort per-instance cooldown reduce misuse; configure provider spending controls and production rate limiting before expanding access. Redeploy after setting variables. Test with synthetic logs first; never add real keys to source or paste keys into chat. To disable, remove the model or API key and redeploy.
+
+References: https://developers.openai.com/api/docs/quickstart and https://developers.openai.com/api/docs/guides/structured-outputs; https://firebase.google.com/docs/reference/rest/auth.
