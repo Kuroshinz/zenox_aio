@@ -90,7 +90,7 @@ export interface ProductivityDashboardProps {
   currentUser?: { uid?: string; displayName?: string | null; email?: string | null; photoURL?: string | null } | null;
   onQuickAddWater?: (ml: number) => void;
   onOpenMacroModal?: () => void;
-  auditData: Pick<AuditData, 'workouts' | 'meals' | 'bodyPoints' | 'checkins'>;
+  auditData: Pick<AuditData, 'workouts' | 'meals' | 'bodyPoints' | 'checkins'> & Pick<import('../../utils/diaryQuery').DiaryQueryData, 'customExercises'>;
   firebaseUid?: string;
 }
 
