@@ -46,6 +46,7 @@ import {
 } from '../../utils/productivityUtils';
 import { formatDateString } from '../../utils/calendarUtils';
 import { notifySuccess, notifyInfo, notifyWarning, notifyError } from '../../utils/notify';
+import { missingRoadmapHabits, orderedGoalTasks, personalRoadmaps, roadmapAlreadyCreated } from '../../utils/personalRoadmaps';
 
 interface TasksGoalsViewProps {
   tasks: TaskItem[];
@@ -408,6 +409,26 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
 
   const categoryOf = (id: string) => categories.find((c) => c.id === id);
 
+  const createPersonalRoadmap = (template: typeof personalRoadmaps[number]) => {
+    if (roadmapAlreadyCreated(goals, template)) return;
+    const categoryId = categories.some(category => category.id === template.categoryId)
+      ? template.categoryId : categories[0]?.id ?? 'personal';
+    const goal = onAddGoal({
+      title: template.title[lang], description: template.description[lang],
+      categoryId, color: template.color, templateId: template.id,
+    });
+    for (const [index, step] of template.steps.entries()) {
+      onAddTask({ title: step[lang], categoryId, goalId: goal.id, roadmapStep: index + 1, status: 'todo', priority: 'medium' });
+    }
+    for (const habit of missingRoadmapHabits(habits, template)) {
+      onAddHabit?.({
+        title: habit.title[lang], category: categoryId, color: template.color,
+        timeOfDay: habit.timeOfDay, targetDaysPerWeek: habit.targetDaysPerWeek,
+      });
+    }
+    notifySuccess(lang === 'vi' ? 'Đã tạo lộ trình cá nhân' : 'Personal roadmap created', goal.title);
+  };
+
   return (
     <div className="flex-1 flex flex-col w-full min-w-0 lg:h-full lg:overflow-y-auto bg-gray-50/50 dark:bg-transparent p-0 sm:p-5 lg:p-8 select-none">
       {/* Header */}
@@ -446,6 +467,38 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
           </button>
         </div>
       </div>
+
+      <details className="mb-4 rounded-xl border border-slate-200 bg-white px-3 dark:border-white/10 dark:bg-white/[0.03]">
+        <summary className="min-h-11 py-3 cursor-pointer font-bold text-sm">
+          {lang === 'vi' ? 'Lộ trình cá nhân' : 'Personal roadmaps'}
+        </summary>
+        <p className="mb-3 text-xs text-slate-600 dark:text-slate-300">
+          {lang === 'vi' ? 'Chọn một mẫu để tạo mục tiêu và các bước thực hiện. Bạn có thể chỉnh tên, ngày hạn và lịch sau khi tạo.' : 'Choose a template to create a goal and its action steps. Edit names, deadlines and schedules after creating it.'}
+        </p>
+        <div className="grid gap-2 pb-3 sm:grid-cols-2 xl:grid-cols-3">
+          {personalRoadmaps.map(template => {
+            const created = roadmapAlreadyCreated(goals, template);
+            return <article className="min-w-0 rounded-xl border border-slate-200 p-3 dark:border-white/10" key={template.id}>
+              <h3 className="text-sm font-bold">{template.title[lang]}</h3>
+              <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">{template.description[lang]}</p>
+              <details className="my-2 text-xs">
+                <summary className="cursor-pointer py-1">{lang === 'vi' ? 'Xem các bước' : 'View steps'} ({template.steps.length})</summary>
+                <ol className="list-decimal space-y-1 py-1 pl-5">
+                  {template.steps.map(step => <li key={step.en}>{step[lang]}</li>)}
+                </ol>
+                {template.habits.length > 0 && onAddHabit && <p className="mt-2 text-slate-600 dark:text-slate-300">
+                  {lang === 'vi' ? 'Thói quen' : 'Habits'} · {template.habits.map(habit => habit.title[lang]).join(' · ')}
+                </p>}
+              </details>
+              <button type="button" disabled={created} onClick={() => createPersonalRoadmap(template)}
+                aria-label={lang === 'vi' ? `Tạo lộ trình ${template.title.vi}` : `Create roadmap ${template.title.en}`}
+                className="min-h-11 w-full rounded-lg bg-rose-600 px-3 text-xs font-bold text-white disabled:bg-slate-200 disabled:text-slate-600 dark:disabled:bg-white/10 dark:disabled:text-slate-300">
+                {created ? (lang === 'vi' ? 'Đã tạo' : 'Created') : (lang === 'vi' ? 'Tạo lộ trình' : 'Create roadmap')}
+              </button>
+            </article>;
+          })}
+        </div>
+      </details>
 
       {/* Summary strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3 mb-4 sm:mb-6">
@@ -1257,7 +1310,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
             goals.map((goal) => {
               const prog = goalProgress.find((p) => p.goalId === goal.id);
               const percent = prog?.percent || 0;
-              const linked = tasks.filter((t) => t.goalId === goal.id);
+              const linked = orderedGoalTasks(tasks, goal.id);
               return (
                 <div
                   key={goal.id}
@@ -1302,6 +1355,21 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                   </div>
 
                   <ProgressBar percent={percent} color={goal.color} height={7} />
+
+                  {linked.length > 0 && <details className="mt-2 text-xs">
+                    <summary className="min-h-10 cursor-pointer py-2 font-semibold">
+                      {lang === 'vi' ? 'Các bước thực hiện' : 'Action steps'}
+                    </summary>
+                    <ol className="space-y-1">
+                      {linked.map(task => <li key={task.id}>
+                        <label className="flex min-h-11 items-center gap-2 rounded-lg bg-slate-50 p-2 dark:bg-white/5">
+                          <input type="checkbox" className="size-5 shrink-0 accent-rose-600"
+                            checked={task.status === 'completed'} onChange={event => onSetTaskStatus(task.id, event.target.checked ? 'completed' : 'todo')} />
+                          <span className="min-w-0 break-words">{task.title}</span>
+                        </label>
+                      </li>)}
+                    </ol>
+                  </details>}
 
                   <div className="flex items-center justify-between mt-2 text-[10px] text-gray-400">
                     <span>

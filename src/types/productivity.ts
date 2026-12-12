@@ -33,6 +33,7 @@ export interface TaskItem {
   /** Links to a CalendarCategory id so the chip uses the same colour. */
   categoryId: string;
   goalId?: string;
+  roadmapStep?: number;
   subtasks: SubTask[];
   createdAt: number;
   updatedAt?: number;
@@ -46,6 +47,7 @@ export interface GoalItem {
   categoryId: string;
   color: string;
   targetDate?: string;
+  templateId?: string;
   createdAt: number;
   updatedAt?: number;
 }
