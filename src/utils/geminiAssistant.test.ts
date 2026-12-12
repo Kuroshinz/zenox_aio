@@ -4,7 +4,7 @@ import { createAuditHandler } from '../../api/personal-audit';
 import { buildPersonalAudit } from './personalAudit';
 
 const snapshot = buildPersonalAudit({events:[],tasks:[],logs:[],workouts:[],meals:[],bodyPoints:[],checkins:[]}, '2026-12-12', 7);
-const env = { GEMINI_API_KEY:'synthetic-secret', ZENOX_AI_PROVIDER:'gemini', ZENOX_AI_MODEL:'gemini-test', ZENOX_AI_FIREBASE_API_KEY:'fake', ZENOX_AI_ALLOWED_UIDS:'adult-fixture', ZENOX_AI_GEMINI_PAID_CONFIRMED:'true', ZENOX_AI_GEMINI_ADULT_ONLY:'true' };
+const env = { GEMINI_API_KEY:'synthetic-secret', ZENOX_AI_PROVIDER:'gemini', ZENOX_AI_GEMINI_MODE:'paid', ZENOX_AI_MODEL:'gemini-test', ZENOX_AI_FIREBASE_API_KEY:'fake', ZENOX_AI_ALLOWED_UIDS:'adult-fixture', ZENOX_AI_GEMINI_PAID_CONFIRMED:'true', ZENOX_AI_GEMINI_ADULT_ONLY:'true' };
 const req = (body:unknown) => new Request('https://zenox.example/api/personal-audit', { method:'POST', headers:{authorization:'Bearer fixture-token','Content-Type':'application/json'}, body:JSON.stringify(body) });
 const payload = { snapshot, lang:'vi', consent:true, provider:'gemini', chat:{question:'Nhật ký có thiếu gì?', history:[]} };
 test('Gemini status is non-sensitive, fails closed without paid adult-only attestation, and rejects stale provider consent',async()=>{
@@ -48,4 +48,32 @@ test('Gemini blocked output and unknown finding IDs do not become valid replies'
     const handler=createAuditHandler(env,(async(url:any)=>String(url).includes('identitytoolkit')?Response.json({users:[{localId:'adult-fixture'}]}):Response.json({candidates:[candidate]})) as typeof fetch);
     assert.equal((await handler(req(payload))).status,502);
   }
+});
+
+test('Gemini Free mode only forwards a static public prompt, refuses any diary or chat fields', async()=>{
+  const freeEnv={...env,ZENOX_AI_MODEL:'gemini-3.6-flash',ZENOX_AI_GEMINI_MODE:'free',ZENOX_AI_GEMINI_FREE_CONFIRMED:'true',ZENOX_AI_GEMINI_PAID_CONFIRMED:'false'};
+  const body={provider:'gemini',mode:'free',lang:'vi',consent:true};
+  let calls=0;let upstream:any;
+  const mock=(async(url:any,opts?:RequestInit)=>{
+    calls++;
+    if(String(url).includes('identitytoolkit'))return Response.json({users:[{localId:'adult-fixture'}]});
+    assert.equal(String(url),'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent');
+    upstream=JSON.parse(String(opts?.body));
+    return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify({summary:'Bản ghi trống chưa phải bỏ tập.',priorities:[]})}]}}]});
+  }) as typeof fetch;
+  const handler=createAuditHandler(freeEnv,mock);
+  assert.deepEqual(await (await handler(new Request('https://zenox.example/api/personal-audit'))).json(),{provider:'gemini',configured:true,mode:'free'});
+  assert.equal((await handler(req({...body,chat:{question:'sensitive',history:[]}}))).status,400);
+  assert.equal((await handler(req({...body,snapshot}))).status,400);
+  assert.equal((await handler(req({...body,extra:'sensitive'}))).status,400);
+  assert.equal((await handler(req({...body,mode:undefined}))).status,409);
+  assert.equal((await handler(req({...body,consent:false}))).status,400);
+  assert.equal(calls,0);
+  assert.equal((await handler(req(body))).status,200);
+  assert.equal(calls,2);
+  assert.deepEqual(JSON.parse(upstream.contents[0].parts[0].text),{language:'vi',request:'Explain how to read diary record completeness in general.'});
+  assert.equal(upstream.tools,undefined);
+  assert.ok(!JSON.stringify(upstream).includes('adult-fixture'));
+  assert.equal((await createAuditHandler({...freeEnv,ZENOX_AI_GEMINI_FREE_CONFIRMED:'false'},mock)(req(body))).status,503);
+  assert.equal((await createAuditHandler({...freeEnv,ZENOX_AI_MODEL:'gemini-3.8-flash'},mock)(req(body))).status,503);
 });

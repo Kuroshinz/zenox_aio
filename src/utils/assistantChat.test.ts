@@ -46,3 +46,16 @@ test('chat endpoint forwards consented question and six bounded messages only, r
   assert.equal(requestBody.store,false);
   assert.ok(!JSON.stringify(requestBody).includes('secret'));
 });
+
+test('free-mode local answers select factual evidence without inferring missed activities',async()=>{
+  const {localDiaryAnswer}=await import('./assistantChat');
+  assert.match(localDiaryAnswer(snapshot,'Nhật ký tập có thiếu gì?','vi'),/hiệp thiếu RIR\/RPE/);
+  assert.match(localDiaryAnswer(snapshot,'Lịch hôm nay có trùng không?','vi'),/việc quá hạn/);
+  assert.match(localDiaryAnswer(snapshot,'Giấc ngủ','vi'),/Giấc ngủ có bản ghi/);
+  assert.match(localDiaryAnswer(snapshot,'Bữa ăn','vi'),/dinh dưỡng có bản ghi/);
+});
+
+test('free conversation messages never become paid-model context after a provider switch',()=>{
+  const rows: ChatMessage[]=[{id:'local-q',role:'user',text:'private local question',createdAt:1,status:'local'},{id:'hybrid',role:'hybrid',text:'private local summary plus generic response',createdAt:2},{id:'paid',role:'user',text:'consented paid question',createdAt:3,status:'sent'}];
+  assert.deepEqual(chatContext(rows),[{role:'user',text:'consented paid question'}]);
+});
