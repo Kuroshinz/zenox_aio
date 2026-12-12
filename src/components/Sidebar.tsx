@@ -7,9 +7,7 @@ import {
   Compass,
   Calendar as CalendarIcon,
   CheckSquare,
-  Timer,
   HeartPulse,
-  Wallet,
   BarChart3,
   Settings,
   LogOut,
@@ -106,22 +104,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
       labelEn: 'Tasks & Goals',
     },
     {
-      id: 'focus',
-      icon: Timer,
-      labelVi: 'Đồng hồ tập trung',
-      labelEn: 'Focus & Timer',
-    },
-    {
       id: 'health',
       icon: HeartPulse,
       labelVi: 'Sức khỏe & Macro',
       labelEn: 'Health & Macro',
-    },
-    {
-      id: 'finance',
-      icon: Wallet,
-      labelVi: 'Quản lý Tài chính',
-      labelEn: 'Finance',
     },
     {
       id: 'analytics',

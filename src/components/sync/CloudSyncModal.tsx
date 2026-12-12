@@ -626,8 +626,8 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                     </p>
                     <p className="text-[11px] text-emerald-700 dark:text-emerald-300/80 truncate">
                       {lang === 'vi'
-                        ? 'Lịch, Nhiệm vụ, Tài chính & Thể hình tự động đồng bộ.'
-                        : 'Calendar, Tasks, Finance & Fitness sync automatically.'}
+                        ? 'Lịch, Nhiệm vụ & Thể hình tự động đồng bộ.'
+                        : 'Calendar, Tasks & Fitness sync automatically.'}
                     </p>
                   </div>
                   <button

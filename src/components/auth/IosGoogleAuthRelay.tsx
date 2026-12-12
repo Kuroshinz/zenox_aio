@@ -120,7 +120,7 @@ export const IosGoogleAuthRelay: React.FC = () => {
             Đăng nhập Google vào ứng dụng ZENOX
           </h1>
           <p className="text-xs text-zinc-400 leading-relaxed">
-            Xác thực qua Google bằng Safari bảo mật của iPhone để đồng bộ toàn bộ Lịch, Việc làm, Tài chính và Thể hình với tài khoản Web.
+            Xác thực qua Google bằng Safari bảo mật của iPhone để đồng bộ toàn bộ Lịch, Việc làm và Thể hình với tài khoản Web.
           </p>
         </div>
 

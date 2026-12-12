@@ -1,18 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   X,
-  Clock,
-  DollarSign,
   GraduationCap,
   HeartPulse,
   RefreshCw,
-  Play,
-  Pause,
-  RotateCcw,
   CheckCircle2,
   Plus,
   AlertCircle,
-  TrendingUp,
   Sparkles,
   LogOut,
   User as UserIcon,
@@ -21,12 +15,7 @@ import {
 import { User } from 'firebase/auth';
 import { AppUser } from '../services/auth';
 import { CalendarCategory, CalendarEvent, CalendarViewType } from '../types/calendar';
-import { PomodoroState } from '../types/multiHub';
-import { playNotificationSound } from '../utils/sound';
 import { ProductivityStore, todayString } from '../hooks/useProductivityStore';
-import { formatMoney } from '../utils/productivityUtils';
-import { formatDateString } from '../utils/calendarUtils';
-import { timeStringToMinutes } from '../utils/dndUtils';
 
 interface MultiHubDrawerProps {
   isOpen: boolean;
@@ -41,7 +30,7 @@ interface MultiHubDrawerProps {
   lang: 'vi' | 'en';
   /** Jumps to the full-page module for the current tab. */
   onNavigate?: (view: CalendarViewType) => void;
-  /** Real data owner, so a transaction or task added here is the same record the full views show. */
+  /** Real data owner, so a task added here is the same record the full views show. */
   store: ProductivityStore;
   /** Category metadata used to label the weekly time breakdown. */
   categories: CalendarCategory[];
@@ -62,77 +51,7 @@ export const MultiHubDrawer: React.FC<MultiHubDrawerProps> = ({
   store,
   categories,
 }) => {
-  const [activeTab, setActiveTab] = useState<'sync' | 'time' | 'finance' | 'study' | 'stress'>('sync');
-
-  // --- 1. Pomodoro Focus State ---
-  const [pomo, setPomo] = useState<PomodoroState>({
-    timeLeftSeconds: 25 * 60,
-    isRunning: false,
-    mode: 'work',
-    sessionsCompleted: 3,
-  });
-
-  useEffect(() => {
-    let interval: NodeJS.Timeout | null = null;
-    if (pomo.isRunning && pomo.timeLeftSeconds > 0) {
-      interval = setInterval(() => {
-        setPomo((prev) => ({ ...prev, timeLeftSeconds: prev.timeLeftSeconds - 1 }));
-      }, 1000);
-    } else if (pomo.isRunning && pomo.timeLeftSeconds === 0) {
-      playNotificationSound();
-      if (pomo.mode === 'work') {
-        // A finished focus block is a real session, so the Focus view history
-        // and the daily totals stay in sync with this drawer.
-        store.addSession({
-          id: `focus-${Date.now()}`,
-          mode: 'pomodoro',
-          phase: 'focus',
-          label: lang === 'vi' ? 'Phiên tập trung (Multi-Hub)' : 'Focus session (Multi-Hub)',
-          startedAt: Date.now() - 25 * 60 * 1000,
-          endedAt: Date.now(),
-          durationSeconds: 25 * 60,
-          completed: true,
-        });
-      }
-      setPomo((prev) => ({
-        ...prev,
-        isRunning: false,
-        sessionsCompleted: prev.sessionsCompleted + (prev.mode === 'work' ? 1 : 0),
-        mode: prev.mode === 'work' ? 'shortBreak' : 'work',
-        timeLeftSeconds: prev.mode === 'work' ? 5 * 60 : 25 * 60,
-      }));
-    }
-    return () => {
-      if (interval) clearInterval(interval);
-    };
-  }, [pomo.isRunning, pomo.timeLeftSeconds, pomo.mode]);
-
-  // --- 2. Finance: the same transactions as the Money Manager view ---
-  const [currency, setCurrency] = useState<'VND' | 'USD'>('VND');
-  const [newExpTitle, setNewExpTitle] = useState('');
-  const [newExpAmount, setNewExpAmount] = useState('');
-  const [newExpType, setNewExpType] = useState<'expense' | 'income'>('expense');
-
-  const monthSummary = store.monthSummary();
-  const recentTransactions = useMemo(
-    () => [...store.transactions].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6),
-    [store.transactions]
-  );
-
-  const handleAddExpense = (e: React.FormEvent) => {
-    e.preventDefault();
-    const amt = parseFloat(newExpAmount);
-    if (!newExpTitle.trim() || isNaN(amt) || amt <= 0) return;
-    store.addTransaction({
-      title: newExpTitle.trim(),
-      amount: amt,
-      type: newExpType,
-      category: newExpType === 'income' ? 'salary' : 'other',
-      date: todayString(),
-    });
-    setNewExpTitle('');
-    setNewExpAmount('');
-  };
+  const [activeTab, setActiveTab] = useState<'sync' | 'study' | 'stress'>('sync');
 
   // --- 3. Study: tasks with a deadline from the shared store ---
   const [newCourseName, setNewCourseName] = useState('');
@@ -195,59 +114,6 @@ export const MultiHubDrawer: React.FC<MultiHubDrawerProps> = ({
     });
   };
 
-  // Real weekly load instead of the previous hard-coded percentages.
-  const weeklyAllocation = useMemo(() => {
-    const now = new Date();
-    const monday = new Date(now);
-    monday.setDate(now.getDate() - ((now.getDay() + 6) % 7));
-    const sunday = new Date(monday);
-    sunday.setDate(monday.getDate() + 6);
-    const start = formatDateString(monday);
-    const end = formatDateString(sunday);
-
-    const minutesByCategory = new Map<string, { minutes: number; color: string }>();
-    let totalMinutes = 0;
-
-    for (const ev of events) {
-      if (ev.startDate < start || ev.startDate > end) continue;
-      const mins = ev.allDay
-        ? 8 * 60
-        : Math.max(15, timeStringToMinutes(ev.endTime) - timeStringToMinutes(ev.startTime));
-      totalMinutes += mins;
-      const current = minutesByCategory.get(ev.calendarId) || { minutes: 0, color: ev.color };
-      minutesByCategory.set(ev.calendarId, {
-        minutes: current.minutes + mins,
-        color: current.color,
-      });
-    }
-
-    const categoryNameById = new Map(
-      categories.map((c) => [c.id, lang === 'vi' ? c.nameVi : c.name])
-    );
-
-    const items = [...minutesByCategory.entries()]
-      .map(([id, value]) => ({
-        id,
-        label: categoryNameById.get(id) || id,
-        color: value.color,
-        minutes: value.minutes,
-        percent: totalMinutes > 0 ? Math.round((value.minutes / totalMinutes) * 100) : 0,
-      }))
-      .sort((a, b) => b.minutes - a.minutes)
-      .slice(0, 4);
-
-    return { totalMinutes, items };
-  }, [events, categories, lang]);
-
-  // Focus sessions recorded today, so the counter reflects real history.
-  const sessionsToday = useMemo(
-    () =>
-      store.sessions.filter(
-        (s) => s.completed && formatDateString(new Date(s.endedAt)) === todayString()
-      ).length,
-    [store.sessions]
-  );
-
   const [isBreathing, setIsBreathing] = useState(false);
   const [breathPhase, setBreathPhase] = useState<'Hít vào...' | 'Giữ hơi...' | 'Thở ra...'>('Hít vào...');
 
@@ -268,11 +134,6 @@ export const MultiHubDrawer: React.FC<MultiHubDrawerProps> = ({
 
   if (!isOpen) return null;
 
-  const formatPomoTime = (sec: number) => {
-    const m = Math.floor(sec / 60);
-    const s = sec % 60;
-    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-  };
 
   /**
    * Each tab here is a compact summary. The full module lives in a dedicated
@@ -306,8 +167,6 @@ export const MultiHubDrawer: React.FC<MultiHubDrawerProps> = ({
           <div className="flex items-center gap-1.5 overflow-x-auto py-0.5 scrollbar-none">
             {[
               { id: 'sync', icon: RefreshCw, labelVi: 'Đồng bộ Google', labelEn: 'Google Sync' },
-              { id: 'time', icon: Clock, labelVi: 'Quản lý thời gian', labelEn: 'Time & Focus' },
-              { id: 'finance', icon: DollarSign, labelVi: 'Tiền tệ & Chi tiêu', labelEn: 'Finance' },
               { id: 'study', icon: GraduationCap, labelVi: 'Việc học tập', labelEn: 'Study' },
               { id: 'stress', icon: HeartPulse, labelVi: 'Chỉ số Stress', labelEn: 'Stress & Zen' },
             ].map((tab) => {
@@ -411,186 +270,6 @@ export const MultiHubDrawer: React.FC<MultiHubDrawerProps> = ({
                     <span>{lang === 'vi' ? `Lần đồng bộ gần nhất: ${lastSyncedTime}` : `Last synced: ${lastSyncedTime}`}</span>
                   </div>
                 )}
-              </div>
-            </div>
-          )}
-
-          {/* TAB 2: TIME & FOCUS MANAGEMENT */}
-          {activeTab === 'time' && (
-            <div className="space-y-4">
-              {renderFullModuleLink(
-                'focus',
-                'Mở đồng hồ học tập đầy đủ (Pomodoro · Stopwatch · Countdown)',
-                'Open the full study clock (Pomodoro · Stopwatch · Countdown)'
-              )}
-              {/* Pomodoro Timer Widget */}
-              <div className="p-5 bg-linear-to-br from-indigo-50 to-blue-50 dark:from-indigo-950/40 dark:to-blue-950/40 rounded-2xl border border-indigo-100 dark:border-indigo-900 text-center space-y-3">
-                <span className="text-xs font-semibold text-indigo-700 dark:text-indigo-300 uppercase tracking-wider">
-                  {pomo.mode === 'work'
-                    ? (lang === 'vi' ? 'Phiên tập trung sâu (Pomodoro)' : 'Deep Work Session')
-                    : (lang === 'vi' ? 'Nghỉ ngơi nạp năng lượng' : 'Short Break')}
-                </span>
-
-                <div className="text-5xl font-mono font-bold text-gray-800 dark:text-gray-100">
-                  {formatPomoTime(pomo.timeLeftSeconds)}
-                </div>
-
-                <div className="flex items-center justify-center gap-3 pt-1">
-                  <button
-                    onClick={() => setPomo((prev) => ({ ...prev, isRunning: !prev.isRunning }))}
-                    className="flex items-center gap-2 px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-xs rounded-xl shadow-md cursor-pointer transition-transform hover:scale-105"
-                  >
-                    {pomo.isRunning ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-                    <span>{pomo.isRunning ? (lang === 'vi' ? 'Tạm dừng' : 'Pause') : (lang === 'vi' ? 'Bắt đầu' : 'Start Focus')}</span>
-                  </button>
-                  <button
-                    onClick={() => setPomo((prev) => ({ ...prev, isRunning: false, timeLeftSeconds: 25 * 60 }))}
-                    className="p-2.5 border border-gray-300 dark:border-gray-700 rounded-xl hover:bg-white dark:hover:bg-gray-800 text-gray-600 dark:text-gray-300 cursor-pointer"
-                  >
-                    <RotateCcw className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <p className="text-[11px] text-gray-500 dark:text-gray-400">
-                  {lang === 'vi' ? `Đã hoàn thành ${pomo.sessionsCompleted} phiên hôm nay` : `Completed ${pomo.sessionsCompleted} sessions today`}
-                </p>
-              </div>
-
-              {/* Time Allocation Breakdown */}
-              <div className="p-4 bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 space-y-3">
-                <h4 className="text-xs font-bold text-gray-800 dark:text-gray-100 uppercase tracking-wider">
-                  {lang === 'vi' ? 'Phân bổ quỹ thời gian theo danh mục (Tuần này)' : 'Weekly Time Allocation'}
-                </h4>
-                <div className="space-y-2 text-xs">
-                  <div>
-                    <div className="flex justify-between text-gray-600 dark:text-gray-300 mb-1">
-                      <span>{lang === 'vi' ? 'Công việc & Dự án' : 'Work & Projects'}</span>
-                      <span className="font-mono font-semibold">18.5 giờ (52%)</span>
-                    </div>
-                    <div className="w-full h-2 rounded-full bg-gray-100 dark:bg-gray-700 overflow-hidden">
-                      <div className="h-full bg-blue-600 rounded-full" style={{ width: '52%' }} />
-                    </div>
-                  </div>
-                  <div>
-                    <div className="flex justify-between text-gray-600 dark:text-gray-300 mb-1">
-                      <span>{lang === 'vi' ? 'Học tập & Nghiên cứu' : 'Study & Research'}</span>
-                      <span className="font-mono font-semibold">8.0 giờ (23%)</span>
-                    </div>
-                    <div className="w-full h-2 rounded-full bg-gray-100 dark:bg-gray-700 overflow-hidden">
-                      <div className="h-full bg-purple-600 rounded-full" style={{ width: '23%' }} />
-                    </div>
-                  </div>
-                  <div>
-                    <div className="flex justify-between text-gray-600 dark:text-gray-300 mb-1">
-                      <span>{lang === 'vi' ? 'Sức khỏe & Thể thao' : 'Fitness & Health'}</span>
-                      <span className="font-mono font-semibold">5.0 giờ (14%)</span>
-                    </div>
-                    <div className="w-full h-2 rounded-full bg-gray-100 dark:bg-gray-700 overflow-hidden">
-                      <div className="h-full bg-emerald-600 rounded-full" style={{ width: '14%' }} />
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 3: FINANCE & MULTI-CURRENCY */}
-          {activeTab === 'finance' && (
-            <div className="space-y-4">
-              {renderFullModuleLink(
-                'finance',
-                'Mở sổ tài chính đầy đủ (thu chi, biểu đồ, hạn mức)',
-                'Open the full money manager (transactions, charts, budgets)'
-              )}
-              {/* Currency Toggle & Balance Card */}
-              <div className="p-4 bg-linear-to-r from-emerald-50 to-teal-50 dark:from-emerald-950/40 dark:to-teal-950/40 rounded-2xl border border-emerald-200 dark:border-emerald-800">
-                <div className="flex items-center justify-between mb-3">
-                  <span className="text-xs font-bold uppercase text-emerald-800 dark:text-emerald-300">
-                    {lang === 'vi' ? 'Ngân sách tháng' : 'Monthly Balance'}
-                  </span>
-                  <div className="flex items-center gap-1 bg-white dark:bg-gray-800 p-0.5 rounded-lg border border-gray-200 dark:border-gray-700 text-xs">
-                    <button
-                      onClick={() => setCurrency('VND')}
-                      className={`px-2 py-0.5 rounded font-medium ${currency === 'VND' ? 'bg-emerald-600 text-white' : 'text-gray-600'}`}
-                    >
-                      VND (₫)
-                    </button>
-                    <button
-                      onClick={() => setCurrency('USD')}
-                      className={`px-2 py-0.5 rounded font-medium ${currency === 'USD' ? 'bg-emerald-600 text-white' : 'text-gray-600'}`}
-                    >
-                      USD ($)
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2 text-center">
-                  <div className="p-2 bg-white/70 dark:bg-gray-800/70 rounded-xl">
-                    <span className="text-[10px] text-gray-500 uppercase">{lang === 'vi' ? 'Thu nhập' : 'Income'}</span>
-                    <p className="text-sm font-bold text-emerald-600 font-mono">
-                      {formatMoney(monthSummary.income, currency)}
-                    </p>
-                  </div>
-                  <div className="p-2 bg-white/70 dark:bg-gray-800/70 rounded-xl">
-                    <span className="text-[10px] text-gray-500 uppercase">{lang === 'vi' ? 'Chi tiêu' : 'Expense'}</span>
-                    <p className="text-sm font-bold text-rose-600 font-mono">
-                      {formatMoney(monthSummary.expense, currency)}
-                    </p>
-                  </div>
-                  <div className="p-2 bg-white/70 dark:bg-gray-800/70 rounded-xl">
-                    <span className="text-[10px] text-gray-500 uppercase">{lang === 'vi' ? 'Còn lại' : 'Remaining'}</span>
-                    <p className="text-sm font-bold text-blue-600 font-mono">
-                      {formatMoney(monthSummary.balance, currency)}
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Add Quick Expense Form */}
-              <form onSubmit={handleAddExpense} className="p-3 bg-gray-50 dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-wrap gap-2 items-center">
-                <input
-                  type="text"
-                  value={newExpTitle}
-                  onChange={(e) => setNewExpTitle(e.target.value)}
-                  placeholder={lang === 'vi' ? 'Tên chi tiêu (VD: Vé tàu, Ăn tối)' : 'Item name...'}
-                  className="flex-1 min-w-[120px] text-xs px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900"
-                />
-                <input
-                  type="number"
-                  value={newExpAmount}
-                  onChange={(e) => setNewExpAmount(e.target.value)}
-                  placeholder={currency === 'VND' ? 'Số tiền (VNĐ)' : 'Amount (USD)'}
-                  className="w-28 text-xs px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 font-mono"
-                />
-                <select
-                  value={newExpType}
-                  onChange={(e) => setNewExpType(e.target.value as 'expense' | 'income')}
-                  className="text-xs px-2 py-1.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900"
-                >
-                  <option value="expense">{lang === 'vi' ? 'Chi tiền (-)' : 'Expense'}</option>
-                  <option value="income">{lang === 'vi' ? 'Thu tiền (+)' : 'Income'}</option>
-                </select>
-                <button
-                  type="submit"
-                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold cursor-pointer"
-                >
-                  {lang === 'vi' ? 'Ghi nhận' : 'Add'}
-                </button>
-              </form>
-
-              {/* Recent Transaction items */}
-              <div className="space-y-2">
-                {recentTransactions.map((ex) => (
-                  <div key={ex.id} className="p-2.5 rounded-xl border border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-800 flex items-center justify-between">
-                    <div>
-                      <p className="text-xs font-semibold text-gray-800 dark:text-gray-100">{ex.title}</p>
-                      <p className="text-[10px] text-gray-400">{ex.date}</p>
-                    </div>
-                    <span className={`text-xs font-mono font-bold ${ex.type === 'income' ? 'text-emerald-600' : 'text-rose-600'}`}>
-                      {ex.type === 'income' ? '+' : '-'}{formatMoney(ex.amount, currency)}
-                    </span>
-                  </div>
-                ))}
               </div>
             </div>
           )}

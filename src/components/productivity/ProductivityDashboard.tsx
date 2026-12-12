@@ -2,8 +2,6 @@ import React, { useMemo, useState } from 'react';
 import {
   Calendar,
   ListChecks,
-  Timer,
-  Wallet,
   HeartPulse,
   TrendingUp,
   TrendingDown,
@@ -56,7 +54,6 @@ import {
   sortTasks,
   summarizeFinance,
   tasksDueOn,
-  totalFocusMinutes,
 } from '../../utils/productivityUtils';
 import { formatDateString, doesEventOccurOnDate } from '../../utils/calendarUtils';
 import { calculateDailyHealthScore } from '../../utils/fitnessMetrics';
@@ -201,7 +198,6 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
   );
 
   // 5. REAL FOCUS SESSIONS
-  const todayFocusMinutes = useMemo(() => totalFocusMinutes(sessions, today), [sessions, today]);
 
   // Greeting
   const hour = new Date().getHours();
@@ -270,14 +266,6 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
               <span>{lang === 'vi' ? 'Nhập Bữa Ăn' : 'Log Meal'}</span>
             </button>
 
-            <button
-              onClick={() => onNavigate('focus')}
-              className="glass-pill text-xs py-2 px-3 text-rose-300 hover:text-white border-rose-500/30 cursor-pointer transition-transform hover:bg-white/[0.06] active:scale-98"
-              title={lang === 'vi' ? 'Mở đồng hồ Pomodoro' : 'Open Pomodoro Timer'}
-            >
-              <Timer className="w-3.5 h-3.5 text-rose-400" />
-              <span>Pomodoro</span>
-            </button>
 
           </div>
         </div>
