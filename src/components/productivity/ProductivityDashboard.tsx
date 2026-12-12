@@ -61,6 +61,7 @@ import {
 import { formatDateString, doesEventOccurOnDate } from '../../utils/calendarUtils';
 import { calculateDailyHealthScore } from '../../utils/fitnessMetrics';
 import { notifySuccess } from '../../utils/notify';
+import { orderedGoalTasks } from '../../utils/personalRoadmaps';
 
 export interface ProductivityDashboardProps {
   events: CalendarEvent[];
@@ -108,6 +109,13 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
   onOpenMacroModal,
 }) => {
   const today = formatDateString(new Date());
+  const activeGoals = useMemo(() => goals.map(goal => ({
+    goal,
+    progress: goalProgress.find(item => item.goalId === goal.id),
+    next: orderedGoalTasks(tasks, goal.id).find(task => task.status !== 'completed'),
+  })).filter(({ progress }) => (progress?.percent ?? 0) < 100).sort((a, b) =>
+    (a.goal.targetDate ?? '9999-12-31').localeCompare(b.goal.targetDate ?? '9999-12-31') ||
+    b.goal.createdAt - a.goal.createdAt), [goals, goalProgress, tasks]);
 
   // Active Category Filter with animation key
   const [activeTab, setActiveTab] = useState<'all' | 'activity' | 'nutrition' | 'sleep' | 'habits'>('all');
@@ -260,6 +268,30 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
           </div>
         </div>
       </div>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-3 dark:border-white/10 dark:bg-white/[0.03]" aria-label={lang === 'vi' ? 'Lộ trình của bạn' : 'Your roadmaps'}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-bold">{lang === 'vi' ? 'Lộ trình của bạn' : 'Your roadmaps'}</h2>
+          <button type="button" onClick={() => onNavigate('tasks')} className="min-h-11 rounded-lg px-2 text-xs font-semibold text-rose-600 dark:text-rose-400">
+            {lang === 'vi' ? 'Quản lý lộ trình' : 'Manage roadmaps'}
+          </button>
+        </div>
+        {activeGoals.length === 0 ? <p className="text-xs text-slate-600 dark:text-slate-300">
+          {lang === 'vi' ? 'Tạo lộ trình học tập, thể thao, phục hồi hoặc dự án trong Nhiệm vụ.' : 'Create a study, sport, recovery or project roadmap in Tasks.'}
+        </p> : <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {activeGoals.slice(0, 6).map(({ goal, progress, next }) => <div key={goal.id} className="min-w-0 rounded-xl border border-slate-200 p-3 dark:border-white/10">
+            <h3 className="text-xs font-bold break-words">{goal.title}</h3>
+            <p className="my-1 text-xs text-slate-600 dark:text-slate-300">
+              {progress?.completedTasks ?? 0}/{progress?.totalTasks ?? 0} {lang === 'vi' ? 'bước' : 'steps'}
+              {goal.targetDate ? ' · ' + goal.targetDate : ''}
+            </p>
+            <progress aria-label={goal.title} value={progress?.percent ?? 0} max={100} className="h-1.5 w-full accent-rose-500" />
+            {next && <p className="mt-1 text-xs text-slate-600 dark:text-slate-300 break-words">
+              {lang === 'vi' ? 'Tiếp theo' : 'Next'} · {next.title}
+            </p>}
+          </div>)}
+        </div>}
+      </section>
 
       {/* =========================================================================
           2. LUMINOUS TRANSPARENT GLASS CAPSULE TOOLBAR (Smooth Downward Reveal)
