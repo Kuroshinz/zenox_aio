@@ -7,22 +7,15 @@ import {
   Target,
   CheckCircle2,
   Circle,
-  Clock,
   Trash2,
   ChevronDown,
   ChevronRight,
-  Flag,
   Calendar as CalIcon,
   ListChecks,
   X,
   Pencil,
   Timer,
   Flame,
-  Sunrise,
-  Sun,
-  Sunset,
-  LayoutGrid,
-  Sparkles,
   AlertCircle,
 } from 'lucide-react';
 import {
@@ -45,7 +38,7 @@ import {
   sortTasks,
 } from '../../utils/productivityUtils';
 import { formatDateString } from '../../utils/calendarUtils';
-import { notifySuccess, notifyInfo, notifyWarning, notifyError } from '../../utils/notify';
+import { notifySuccess, notifyInfo } from '../../utils/notify';
 import { missingRoadmapHabits, orderedGoalTasks, personalRoadmaps, roadmapAlreadyCreated } from '../../utils/personalRoadmaps';
 
 interface TasksGoalsViewProps {
@@ -229,7 +222,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
     const q3: TaskItem[] = []; // Delegate (Urgent but Not Important)
     const q4: TaskItem[] = []; // Eliminate (Not Urgent & Not Important)
 
-    tasks.forEach((t) => {
+    if (viewMode === 'matrix') tasks.forEach((t) => {
       const isUrgent = Boolean(t.dueDate && t.dueDate <= today);
       const isImportant = t.priority === 'high' || Boolean(t.goalId);
 
@@ -245,7 +238,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
     });
 
     return { q1, q2, q3, q4 };
-  }, [tasks, today]);
+  }, [tasks, today, viewMode]);
 
   // --- New task form state
   const [formTitle, setFormTitle] = useState('');
@@ -432,7 +425,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
   return (
     <div className="flex-1 flex flex-col w-full min-w-0 lg:h-full lg:overflow-y-auto bg-gray-50/50 dark:bg-transparent p-0 sm:p-5 lg:p-8 select-none">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 sm:mb-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3 sm:mb-5">
         <div>
           <div className="flex items-center gap-2">
             <ListChecks className="w-6 h-6 text-rose-600 dark:text-rose-400" />
@@ -440,11 +433,6 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
               {lang === 'vi' ? 'Công Việc & Mục Tiêu' : 'Tasks & Goals'}
             </h1>
           </div>
-          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-            {lang === 'vi'
-              ? 'Quản lý công việc theo ưu tiên và hạn chót. Task có giờ sẽ tự hiện trên Lịch.'
-              : 'Manage tasks by priority and deadline. Timed tasks appear on the Calendar automatically.'}
-          </p>
         </div>
 
         <div className="grid grid-cols-2 sm:flex items-center gap-2">
@@ -500,52 +488,9 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
         </div>
       </details>
 
-      {/* Summary strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3 mb-4 sm:mb-6">
-        {[
-          {
-            label: lang === 'vi' ? 'Tổng công việc' : 'Total tasks',
-            value: counts.all,
-            cls: 'text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40',
-            icon: ListChecks,
-          },
-          {
-            label: lang === 'vi' ? 'Đang làm' : 'In progress',
-            value: counts.in_progress,
-            cls: 'text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40',
-            icon: Clock,
-          },
-          {
-            label: lang === 'vi' ? 'Hoàn thành' : 'Completed',
-            value: counts.completed,
-            cls: 'text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40',
-            icon: CheckCircle2,
-          },
-          {
-            label: lang === 'vi' ? 'Quá hạn' : 'Overdue',
-            value: counts.overdue,
-            cls: 'text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40',
-            icon: Flag,
-          },
-        ].map((card) => {
-          const Icon = card.icon;
-          return (
-            <div
-              key={card.label}
-              className="bg-white dark:bg-white/[0.03] backdrop-blur-xl min-w-0 p-2.5 sm:p-3.5 rounded-xl border border-slate-200 dark:border-white/[0.08] shadow-xs flex items-center gap-2 sm:gap-3"
-            >
-              <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${card.cls}`}>
-                <Icon className="w-4.5 h-4.5" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-xs font-medium text-slate-400 [overflow-wrap:anywhere]">
-                  {card.label}
-                </div>
-                <div className="text-xl font-semibold text-slate-900 dark:text-white tabular-nums tracking-tight mt-0.5">{card.value}</div>
-              </div>
-            </div>
-          );
-        })}
+      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600 dark:text-gray-300" aria-label={vi ? 'Tóm tắt công việc' : 'Task summary'}>
+        <span><strong className="text-gray-900 dark:text-white tabular-nums">{counts.todo + counts.in_progress}</strong> {vi ? 'chưa xong' : 'open'}</span>
+        <span><strong className="text-emerald-600 dark:text-emerald-400 tabular-nums">{counts.completed}/{counts.all}</strong> {vi ? 'hoàn thành' : 'completed'}</span>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-12 min-w-0 gap-5 sm:gap-6">
@@ -554,7 +499,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
           {/* Quick Task Input Bar */}
           <form
             onSubmit={handleQuickAddTask}
-            className="bg-white dark:bg-white/[0.03] backdrop-blur-xl rounded-xl border border-slate-200 dark:border-white/[0.08] p-2.5 shadow-xs grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2"
+            className="bg-white dark:bg-white/[0.03] rounded-xl border border-slate-200 dark:border-white/[0.08] p-2.5 shadow-xs grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2"
           >
             <div className="flex items-center gap-2 min-w-0">
               <Plus className="w-4 h-4 text-rose-500 shrink-0 ml-1.5" />
@@ -576,146 +521,59 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
             >
               {lang === 'vi' ? 'Thêm' : 'Add'}
             </button>
-            <div className="col-span-2 row-start-2 grid grid-cols-1 sm:grid-cols-2 min-w-0 gap-2">
-              <div className="grid grid-cols-3 min-w-0 bg-slate-100 dark:bg-white/[0.05] p-0.5 rounded-lg text-xs font-semibold">
-                <button
-                  type="button"
-                  onClick={() => setQuickPriority('high')}
-                  className={`px-1 min-h-10 rounded-md transition-all cursor-pointer min-w-0 ${
-                    quickPriority === 'high'
-                      ? 'bg-rose-500 text-white shadow-xs'
-                      : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'
-                  }`}
-                >
-                  <span className="w-1.5 h-1.5 rounded-full bg-rose-500 inline-block mr-1" />{lang === 'vi' ? 'Gấp' : 'High'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setQuickPriority('medium')}
-                  className={`px-1 min-h-10 rounded-md transition-all cursor-pointer min-w-0 ${
-                    quickPriority === 'medium'
-                      ? 'bg-amber-500 text-white shadow-xs'
-                      : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'
-                  }`}
-                >
-                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400 inline-block mr-1" />{lang === 'vi' ? 'Vừa' : 'Medium'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setQuickPriority('low')}
-                  className={`px-1 min-h-10 rounded-md transition-all cursor-pointer min-w-0 ${
-                    quickPriority === 'low'
-                      ? 'bg-slate-400 text-white shadow-xs'
-                      : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'
-                  }`}
-                >
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block mr-1" />{lang === 'vi' ? 'Nhẹ' : 'Low'}
-                </button>
-              </div>
-
-              <div className="grid grid-cols-3 min-w-0 bg-slate-100 dark:bg-white/[0.05] p-0.5 rounded-lg text-xs font-semibold">
-                <button
-                  type="button"
-                  onClick={() => setQuickDueOption('today')}
-                  className={`px-1 min-h-10 rounded-md transition-all cursor-pointer min-w-0 ${
-                    quickDueOption === 'today'
-                      ? 'bg-rose-600 text-white shadow-xs'
-                      : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'
-                  }`}
-                >
-                  {lang === 'vi' ? 'Hôm nay' : 'Today'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setQuickDueOption('tomorrow')}
-                  className={`px-1 min-h-10 rounded-md transition-all cursor-pointer min-w-0 ${
-                    quickDueOption === 'tomorrow'
-                      ? 'bg-rose-600 text-white shadow-xs'
-                      : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'
-                  }`}
-                >
-                  {lang === 'vi' ? 'Ngày mai' : 'Tmrw'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setQuickDueOption('none')}
-                  className={`px-1 min-h-10 rounded-md transition-all cursor-pointer min-w-0 ${
-                    quickDueOption === 'none'
-                      ? 'bg-rose-600 text-white shadow-xs'
-                      : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'
-                  }`}
-                >
-                  {lang === 'vi' ? 'Không hạn' : 'No date'}
-                </button>
-              </div>
+            <div className="col-span-2 grid grid-cols-2 min-w-0 gap-2">
+              <select aria-label={vi ? 'Ưu tiên công việc mới' : 'New task priority'} value={quickPriority}
+                onChange={e => setQuickPriority(e.target.value as TaskPriority)}
+                className="min-w-0 w-full min-h-11 rounded-lg border border-slate-200 bg-slate-50 px-2 text-base sm:text-sm dark:border-white/10 dark:bg-white/5">
+                <option value="high">{vi ? 'Gấp' : 'High'}</option>
+                <option value="medium">{vi ? 'Vừa' : 'Medium'}</option>
+                <option value="low">{vi ? 'Nhẹ' : 'Low'}</option>
+              </select>
+              <select aria-label={vi ? 'Hạn công việc mới' : 'New task deadline'} value={quickDueOption}
+                onChange={e => setQuickDueOption(e.target.value as typeof quickDueOption)}
+                className="min-w-0 w-full min-h-11 rounded-lg border border-slate-200 bg-slate-50 px-2 text-base sm:text-sm dark:border-white/10 dark:bg-white/5">
+                <option value="today">{vi ? 'Hôm nay' : 'Today'}</option>
+                <option value="tomorrow">{vi ? 'Ngày mai' : 'Tomorrow'}</option>
+                <option value="none">{vi ? 'Không hạn' : 'No deadline'}</option>
+              </select>
             </div>
           </form>
 
-          {/* View Mode Toggle & Filters */}
-          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-2">
-            <div className="p-1 rounded-full bg-white/[0.04] dark:bg-white/[0.04] backdrop-blur-2xl border border-white/[0.12] shadow-[0_4px_20px_rgba(0,0,0,0.3)] grid grid-cols-2 min-w-0 sm:flex items-center gap-1 text-xs font-semibold">
-              <button
-                onClick={() => setViewMode('list')}
-                className={`px-2 sm:px-3.5 min-h-10 py-1.5 rounded-full flex min-w-0 items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                  viewMode === 'list'
-                    ? 'bg-white text-slate-950 font-extrabold shadow-[0_2px_12px_rgba(255,255,255,0.4)]'
-                    : 'text-slate-300 hover:text-white hover:bg-white/[0.08]'
-                }`}
-              >
-                <ListChecks className="w-3.5 h-3.5" />
-                <span>{lang === 'vi' ? 'Danh sách' : 'List'}</span>
-              </button>
-              <button
-                onClick={() => setViewMode('matrix')}
-                className={`px-2 sm:px-3.5 min-h-10 py-1.5 rounded-full flex min-w-0 items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                  viewMode === 'matrix'
-                    ? 'bg-white text-slate-950 font-extrabold shadow-[0_2px_12px_rgba(255,255,255,0.4)]'
-                    : 'text-slate-300 hover:text-white hover:bg-white/[0.08]'
-                }`}
-              >
-                <LayoutGrid className="w-3.5 h-3.5" />
-                <span>{lang === 'vi' ? 'Ma trận Eisenhower' : 'Eisenhower Matrix'}</span>
-              </button>
-            </div>
-
-            {viewMode === 'list' && (
-              <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] min-w-0 gap-2 sm:flex sm:flex-wrap sm:flex-1 sm:justify-end">
-                <div className="p-1 rounded-full bg-white/[0.04] dark:bg-white/[0.04] backdrop-blur-2xl border border-white/[0.12] shadow-[0_4px_20px_rgba(0,0,0,0.3)] col-span-2 grid grid-cols-4 sm:flex items-center gap-0.5 text-xs font-semibold">
-                  {STATUS_TABS.map((tab) => (
-                    <button
-                      key={tab.id}
-                      onClick={() => setStatusFilter(tab.id)}
-                      className={`px-1 sm:px-3 min-h-10 py-1 rounded-full transition-all cursor-pointer text-[11px] leading-tight whitespace-normal ${
-                        statusFilter === tab.id
-                          ? 'bg-white text-slate-950 font-extrabold shadow-[0_2px_10px_rgba(255,255,255,0.4)]'
-                          : 'text-slate-300 hover:text-white hover:bg-white/[0.08]'
-                      }`}
-                    >
-                      {lang === 'vi' ? tab.labelVi : tab.labelEn}
-                    </button>
-                  ))}
+          <div className="space-y-2">
+            {viewMode === 'list' && <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] gap-2">
+              <select aria-label={vi ? 'Trạng thái công việc' : 'Task status'} value={statusFilter}
+                onChange={e => setStatusFilter(e.target.value as TaskStatus | 'all')}
+                className="min-w-0 w-full min-h-11 rounded-lg border border-slate-200 bg-white px-2 text-base sm:text-sm dark:border-white/10 dark:bg-white/5">
+                {STATUS_TABS.map(tab => <option key={tab.id} value={tab.id}>{vi ? tab.labelVi : tab.labelEn}</option>)}
+              </select>
+              <input type="search" aria-label={vi ? 'Tìm công việc' : 'Search tasks'} value={query}
+                onChange={e => setQuery(e.target.value)}
+                placeholder={vi ? 'Tìm công việc...' : 'Search tasks...'}
+                className="min-w-0 w-full min-h-11 rounded-lg border border-slate-200 bg-white px-2 text-base sm:text-sm dark:border-white/10 dark:bg-white/5" />
+            </div>}
+            <details className="rounded-lg border border-slate-200 px-3 dark:border-white/10">
+              <summary className="min-h-11 py-3 cursor-pointer text-xs font-semibold text-gray-600 dark:text-gray-300">
+                {vi ? 'Bộ lọc & chế độ xem' : 'Filters & view'}
+                {viewMode === 'matrix' ? (vi ? ' · Ma trận' : ' · Matrix') : priorityFilter !== 'all' ? (vi ? ' · Đang lọc ưu tiên' : ' · Priority filter active') : ''}
+              </summary>
+              <div className="grid gap-2 pb-3 sm:grid-cols-2">
+                <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1 dark:bg-white/5">
+                  {(['list', 'matrix'] as const).map(mode => <button type="button" key={mode} aria-pressed={viewMode === mode}
+                    onClick={() => setViewMode(mode)}
+                    className={`min-w-0 min-h-11 rounded-md px-1 text-xs font-semibold ${viewMode === mode ? 'bg-rose-600 text-white' : 'text-gray-600 dark:text-gray-300'}`}>
+                    {mode === 'list' ? (vi ? 'Danh sách' : 'List') : (vi ? 'Ma trận Eisenhower' : 'Eisenhower Matrix')}
+                  </button>)}
                 </div>
-
-                <select
-                  value={priorityFilter}
-                  onChange={(e) => setPriorityFilter(e.target.value as TaskPriority | 'all')}
-                  className="min-w-0 min-h-11 text-base sm:text-xs px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-white/[0.1] bg-white dark:bg-white/[0.04] text-gray-700 dark:text-gray-200"
-                >
-                  <option value="all">{lang === 'vi' ? 'Mọi ưu tiên' : 'All priorities'}</option>
-                  <option value="high">{lang === 'vi' ? 'Cao' : 'High'}</option>
-                  <option value="medium">{lang === 'vi' ? 'Trung bình' : 'Medium'}</option>
-                  <option value="low">{lang === 'vi' ? 'Thấp' : 'Low'}</option>
-                </select>
-
-                <input
-                  type="text"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder={lang === 'vi' ? 'Tìm công việc...' : 'Search tasks...'}
-                  className="w-full sm:w-32 lg:w-40 min-w-0 min-h-11 text-base sm:text-xs px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-white/[0.1] bg-white dark:bg-white/[0.04] text-gray-800 dark:text-gray-100"
-                />
+                {viewMode === 'list' && <select aria-label={vi ? 'Lọc theo ưu tiên' : 'Filter priority'} value={priorityFilter}
+                  onChange={e => setPriorityFilter(e.target.value as TaskPriority | 'all')}
+                  className="min-w-0 w-full min-h-11 rounded-lg border border-slate-200 bg-white px-2 text-base sm:text-sm dark:border-white/10 dark:bg-white/5">
+                  <option value="all">{vi ? 'Mọi ưu tiên' : 'All priorities'}</option>
+                  <option value="high">{vi ? 'Cao' : 'High'}</option>
+                  <option value="medium">{vi ? 'Trung bình' : 'Medium'}</option>
+                  <option value="low">{vi ? 'Thấp' : 'Low'}</option>
+                </select>}
               </div>
-            )}
+            </details>
           </div>
 
           {/* Eisenhower Matrix View */}
@@ -725,7 +583,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
               <div className="bg-rose-50/40 dark:bg-rose-950/20 border border-rose-300/80 dark:border-rose-900/60 rounded-2xl p-4 flex flex-col min-h-[220px]">
                 <div className="flex items-center justify-between mb-2">
                   <div className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse" />
+                    <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
                     <h4 className="text-xs font-bold text-rose-700 dark:text-rose-300 uppercase tracking-wider">
                       {lang === 'vi' ? 'Q1: Làm Ngay (Khẩn cấp & Quan trọng)' : 'Q1: Do First (Urgent & Important)'}
                     </h4>
@@ -746,7 +604,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                     matrixQuadrants.q1.map((t) => (
                       <div
                         key={t.id}
-                        className="bg-white dark:bg-white/[0.03] backdrop-blur-xl p-2.5 rounded-xl border border-rose-200/50 dark:border-rose-900/40 flex items-center justify-between gap-2 text-xs shadow-2xs"
+                        className="bg-white dark:bg-white/[0.03] p-2.5 rounded-xl border border-rose-200/50 dark:border-rose-900/40 flex items-center justify-between gap-2 text-xs shadow-2xs"
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           <button
@@ -812,7 +670,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                     matrixQuadrants.q2.map((t) => (
                       <div
                         key={t.id}
-                        className="bg-white dark:bg-white/[0.03] backdrop-blur-xl p-2.5 rounded-xl border border-rose-200/50 dark:border-rose-900/40 flex items-center justify-between gap-2 text-xs shadow-2xs"
+                        className="bg-white dark:bg-white/[0.03] p-2.5 rounded-xl border border-rose-200/50 dark:border-rose-900/40 flex items-center justify-between gap-2 text-xs shadow-2xs"
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           <button
@@ -878,7 +736,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                     matrixQuadrants.q3.map((t) => (
                       <div
                         key={t.id}
-                        className="bg-white dark:bg-white/[0.03] backdrop-blur-xl p-2.5 rounded-xl border border-amber-200/50 dark:border-amber-900/40 flex items-center justify-between gap-2 text-xs shadow-2xs"
+                        className="bg-white dark:bg-white/[0.03] p-2.5 rounded-xl border border-amber-200/50 dark:border-amber-900/40 flex items-center justify-between gap-2 text-xs shadow-2xs"
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           <button
@@ -935,7 +793,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                     matrixQuadrants.q4.map((t) => (
                       <div
                         key={t.id}
-                        className="bg-white dark:bg-white/[0.03] backdrop-blur-xl p-2.5 rounded-xl border border-slate-200 dark:border-white/[0.08] flex items-center justify-between gap-2 text-xs shadow-2xs"
+                        className="bg-white dark:bg-white/[0.03] p-2.5 rounded-xl border border-slate-200 dark:border-white/[0.08] flex items-center justify-between gap-2 text-xs shadow-2xs"
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           <button
@@ -971,7 +829,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
 
           {/* Overdue Triage Strip */}
           {counts.overdue > 0 && (
-            <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 flex flex-wrap items-center justify-between gap-2">
+            <div className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs text-amber-800 dark:text-amber-200 font-semibold">
                 <AlertCircle className="w-4 h-4 text-amber-500 shrink-0" />
                 <span>
@@ -992,7 +850,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                       : `Moved ${overdueItems.length} overdue tasks to today.`
                   );
                 }}
-                className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold cursor-pointer transition-colors"
+                className="min-h-11 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold cursor-pointer transition-colors"
               >
                 {lang === 'vi' ? 'Dời tất cả về hôm nay' : 'Move all to today'}
               </button>
@@ -1003,7 +861,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
           {viewMode === 'list' && (
             <>
               {filteredTasks.length === 0 ? (
-                <div className="bg-white dark:bg-white/[0.03] backdrop-blur-xl rounded-xl border border-dashed border-gray-300 dark:border-white/[0.1] p-10 text-center">
+                <div className="bg-white dark:bg-white/[0.03] rounded-xl border border-dashed border-gray-300 dark:border-white/[0.1] p-10 text-center">
                   <ListChecks className="w-8 h-8 text-gray-300 dark:text-gray-600 mx-auto mb-2" />
                   <p className="text-xs text-gray-400">
                     {lang === 'vi' ? 'Không có công việc nào phù hợp bộ lọc.' : 'No tasks match this filter.'}
@@ -1023,17 +881,18 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                 return (
                   <div
                     key={task.id}
-                    className={`bg-white dark:bg-white/[0.03] backdrop-blur-xl rounded-xl border shadow-xs transition-colors ${
+                    className={`bg-white dark:bg-white/[0.03] rounded-xl border shadow-xs transition-colors ${
                       overdue
                         ? 'border-rose-200 dark:border-rose-900/70'
                         : 'border-slate-200 dark:border-white/[0.08]'
                     }`}
                   >
-                    <div className="p-3.5 flex items-start gap-3">
+                    <div className="p-2.5 sm:p-3.5 flex items-start gap-1.5 sm:gap-3">
                       <button
                         onClick={() => handleToggleTaskStatus(task)}
-                        className="mt-0.5 shrink-0 cursor-pointer"
-                        title={lang === 'vi' ? 'Đánh dấu hoàn thành' : 'Toggle complete'}
+                        className="grid size-11 place-items-center shrink-0 cursor-pointer"
+                        aria-pressed={task.status === 'completed'}
+                        aria-label={vi ? `Đổi trạng thái hoàn thành: ${task.title}` : `Toggle completion: ${task.title}`}
                       >
                         {task.status === 'completed' ? (
                           <CheckCircle2 className="w-5 h-5 text-emerald-500" />
@@ -1053,34 +912,6 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                           >
                             {task.title}
                           </h4>
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              onClick={() => {
-                                setEditingTask(task);
-                                setScheduleError(undefined);
-                                setFormTitle(task.title);
-                                setFormPriority(task.priority);
-                                setFormCategory(task.categoryId);
-                                setFormGoal(task.goalId || '');
-                                setFormDueDate(task.dueDate || '');
-                                setFormStartTime(task.startTime || '');
-                                setFormEndTime(task.endTime || '');
-                                setFormNotes(task.notes || '');
-                                setShowTaskForm(true);
-                              }}
-                              className="p-1 text-gray-400 hover:text-rose-600 rounded cursor-pointer"
-                              title={lang === 'vi' ? 'Sửa' : 'Edit'}
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              onClick={() => handleDeleteTaskWithNotify(task)}
-                              className="p-1 text-gray-400 hover:text-rose-600 rounded cursor-pointer"
-                              title={lang === 'vi' ? 'Xóa' : 'Delete'}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
                         </div>
 
                         <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
@@ -1090,7 +921,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                             {lang === 'vi' ? priority.labelVi : priority.label}
                           </span>
                           <span
-                            className="text-[10px] px-1.5 py-0.5 rounded border font-medium text-gray-600 dark:text-gray-300 border-slate-200 dark:border-white/[0.08] flex items-center gap-1"
+                            className="min-w-0 max-w-full [overflow-wrap:anywhere] text-[10px] px-1.5 py-0.5 rounded border font-medium text-gray-600 dark:text-gray-300 border-slate-200 dark:border-white/[0.08] flex items-center gap-1"
                             style={{ borderLeftColor: cat?.color, borderLeftWidth: 3 }}
                           >
                             {lang === 'vi' ? cat?.nameVi || task.categoryId : cat?.name || task.categoryId}
@@ -1109,7 +940,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                             </span>
                           )}
                           {goal && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-indigo-300 font-medium flex items-center gap-1">
+                            <span className="min-w-0 max-w-full [overflow-wrap:anywhere] text-[10px] px-1.5 py-0.5 rounded bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-indigo-300 font-medium flex items-center gap-1">
                               <Target className="w-2.5 h-2.5" />
                               {goal.title}
                             </span>
@@ -1117,7 +948,9 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                           {task.subtasks.length > 0 && (
                             <button
                               onClick={() => toggleExpanded(task.id)}
-                              className="text-[10px] px-1.5 py-0.5 rounded bg-gray-100 dark:bg-white/[0.04] text-gray-500 dark:text-gray-400 font-medium flex items-center gap-1 cursor-pointer hover:bg-gray-200 dark:hover:bg-white/[0.1]"
+                              aria-expanded={isOpen}
+                              aria-label={vi ? "Việc con" : "Subtasks"}
+                              className="text-xs min-h-10 px-1.5 py-0.5 rounded bg-gray-100 dark:bg-white/[0.04] text-gray-500 dark:text-gray-400 font-medium flex items-center gap-1 cursor-pointer hover:bg-gray-200 dark:hover:bg-white/[0.1]"
                             >
                               {isOpen ? (
                                 <ChevronDown className="w-2.5 h-2.5" />
@@ -1127,67 +960,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                               {doneSubtasks}/{task.subtasks.length}
                             </button>
                           )}
-                          {task.dueDate && task.startTime && (
-                            <button
-                              onClick={() => onOpenTaskOnCalendar(task.dueDate!)}
-                              className="text-[10px] px-1.5 py-0.5 rounded text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-medium cursor-pointer"
-                            >
-                              {lang === 'vi' ? 'Xem trên Lịch' : 'View on Calendar'}
-                            </button>
-                          )}
-                          {task.status !== 'completed' && onStartFocus && (
-                            <button
-                              onClick={() => onStartFocus(task.id)}
-                              className="text-[10px] px-2 py-0.5 rounded text-violet-600 dark:text-violet-400 bg-violet-50 dark:bg-violet-950/40 hover:bg-violet-100 dark:hover:bg-violet-900/50 font-medium cursor-pointer flex items-center gap-1 transition-colors"
-                              title={
-                                lang === 'vi'
-                                  ? 'Bắt đầu phiên tập trung Pomodoro cho công việc này'
-                                  : 'Start Pomodoro focus session for this task'
-                              }
-                            >
-                              <Timer className="w-2.5 h-2.5" />
-                              <span>{lang === 'vi' ? 'Tập trung' : 'Focus'}</span>
-                            </button>
-                          )}
-                          {task.status !== 'completed' && (!task.startTime || !task.dueDate) && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onUpdateTask(task.id, {
-                                  dueDate: task.dueDate || today,
-                                  startTime: task.startTime || '09:00',
-                                  endTime: task.endTime || '10:00',
-                                });
-                                notifySuccess(
-                                  lang === 'vi' ? 'Đã đưa lên Lịch!' : 'Scheduled on Calendar!',
-                                  `${task.title} (${task.dueDate || today} · ${task.startTime || '09:00'})`
-                                );
-                              }}
-                              className="text-[10px] px-2 py-0.5 rounded text-sky-600 dark:text-sky-400 bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-900/50 font-medium cursor-pointer flex items-center gap-1 transition-colors"
-                            >
-                              <CalIcon className="w-2.5 h-2.5" />
-                              <span>{lang === 'vi' ? 'Lên lịch' : 'Schedule'}</span>
-                            </button>
-                          )}
-                          {task.status !== 'completed' && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const baseDate = task.dueDate && task.dueDate >= today ? new Date(task.dueDate) : new Date();
-                                baseDate.setDate(baseDate.getDate() + 1);
-                                const nextDate = formatDateString(baseDate);
-                                onUpdateTask(task.id, { dueDate: nextDate });
-                                notifyInfo(
-                                  lang === 'vi' ? 'Đã dời sang ngày hôm sau' : 'Snoozed +1 day',
-                                  `${task.title} → ${nextDate}`
-                                );
-                              }}
-                              className="text-[10px] px-1.5 py-0.5 rounded text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-white/[0.06] hover:bg-slate-200 dark:hover:bg-white/[0.12] font-medium cursor-pointer transition-colors"
-                              title={lang === 'vi' ? 'Dời hạn +1 ngày' : 'Snooze +1 day'}
-                            >
-                              +1d
-                            </button>
-                          )}
+
                         </div>
 
                         {task.subtasks.length > 0 && (
@@ -1216,7 +989,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                                   )}
                                 </button>
                                 <span
-                                  className={`text-[11px] flex-1 ${
+                                  className={`text-xs flex-1 min-w-0 [overflow-wrap:anywhere] ${
                                     sub.done ? 'line-through text-gray-400' : 'text-gray-700 dark:text-gray-300'
                                   }`}
                                 >
@@ -1224,7 +997,8 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                                 </span>
                                 <button
                                   onClick={() => onRemoveSubtask(task.id, sub.id)}
-                                  className="opacity-0 group-hover/sub:opacity-100 text-gray-300 hover:text-rose-500 cursor-pointer"
+                                  className="grid size-10 shrink-0 place-items-center text-gray-400 hover:text-rose-500 cursor-pointer"
+                                  aria-label={vi ? `Xóa việc con ${sub.title}` : `Delete subtask ${sub.title}`}
                                 >
                                   <X className="w-3 h-3" />
                                 </button>
@@ -1251,7 +1025,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                                 placeholder={
                                   lang === 'vi' ? 'Thêm việc con...' : 'Add sub-task...'
                                 }
-                                className="flex-1 text-[11px] bg-transparent border-b border-transparent focus:border-rose-400 outline-hidden py-0.5 text-gray-700 dark:text-gray-300"
+                                className="flex-1 min-w-0 min-h-11 text-base sm:text-xs bg-transparent border-b border-transparent focus:border-rose-400 outline-hidden py-0.5 text-gray-700 dark:text-gray-300"
                               />
                             </form>
                           </div>
@@ -1259,27 +1033,130 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                       </div>
                     </div>
 
-                    {/* Status selector */}
-                    <div className="px-3.5 pb-2.5 flex items-center gap-1">
-                      {(['todo', 'in_progress', 'completed'] as TaskStatus[]).map((st) => {
-                        const meta = TASK_STATUS_META[st];
-                        const active = task.status === st;
-                        return (
+                    <details className="border-t border-slate-200 px-3 dark:border-white/10">
+                      <summary className="min-h-11 py-3 cursor-pointer text-xs font-semibold text-gray-600 dark:text-gray-300">
+                        {vi ? TASK_STATUS_META[task.status].labelVi : TASK_STATUS_META[task.status].label} · {vi ? 'Tùy chọn' : 'Options'}
+                      </summary>
+                      <div className="space-y-2 pb-2">
+                        {/* Status selector */}
+                        <div className="flex flex-wrap items-center gap-1">
+                          {(['todo', 'in_progress', 'completed'] as TaskStatus[]).map((st) => {
+                            const meta = TASK_STATUS_META[st];
+                            const active = task.status === st;
+                            return (
+                              <button
+                                key={st}
+                                aria-pressed={active}
+                                onClick={() => handleSetTaskStatusDirect(task, st)}
+                                className={`text-xs min-h-11 px-2 py-1 rounded-full font-semibold transition-all cursor-pointer border ${
+                                  active
+                                    ? 'text-white border-transparent'
+                                    : 'text-gray-500 dark:text-gray-400 border-slate-200 dark:border-white/[0.08] hover:bg-gray-50 dark:hover:bg-white/[0.08]'
+                                }`}
+                                style={active ? { backgroundColor: meta.color } : undefined}
+                              >
+                                {lang === 'vi' ? meta.labelVi : meta.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1">
+                          {task.dueDate && task.startTime && (
+                            <button
+                              onClick={() => onOpenTaskOnCalendar(task.dueDate!)}
+                              className="text-xs min-h-11 px-1.5 py-1 rounded text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-medium cursor-pointer"
+                            >
+                              {lang === 'vi' ? 'Xem trên Lịch' : 'View on Calendar'}
+                            </button>
+                          )}
+                          {task.status !== 'completed' && onStartFocus && (
+                            <button
+                              onClick={() => onStartFocus(task.id)}
+                              className="text-xs min-h-11 px-2 py-1 rounded text-violet-600 dark:text-violet-400 bg-violet-50 dark:bg-violet-950/40 hover:bg-violet-100 dark:hover:bg-violet-900/50 font-medium cursor-pointer flex items-center gap-1 transition-colors"
+                              title={
+                                lang === 'vi'
+                                  ? 'Bắt đầu phiên tập trung Pomodoro cho công việc này'
+                                  : 'Start Pomodoro focus session for this task'
+                              }
+                            >
+                              <Timer className="w-2.5 h-2.5" />
+                              <span>{lang === 'vi' ? 'Tập trung' : 'Focus'}</span>
+                            </button>
+                          )}
+                          {task.status !== 'completed' && (!task.startTime || !task.dueDate) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onUpdateTask(task.id, {
+                                  dueDate: task.dueDate || today,
+                                  startTime: task.startTime || '09:00',
+                                  endTime: task.endTime || '10:00',
+                                });
+                                notifySuccess(
+                                  lang === 'vi' ? 'Đã đưa lên Lịch!' : 'Scheduled on Calendar!',
+                                  `${task.title} (${task.dueDate || today} · ${task.startTime || '09:00'})`
+                                );
+                              }}
+                              className="text-xs min-h-11 px-2 py-1 rounded text-sky-600 dark:text-sky-400 bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-900/50 font-medium cursor-pointer flex items-center gap-1 transition-colors"
+                            >
+                              <CalIcon className="w-2.5 h-2.5" />
+                              <span>{lang === 'vi' ? 'Lên lịch' : 'Schedule'}</span>
+                            </button>
+                          )}
+                          {task.status !== 'completed' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const baseDate = task.dueDate && task.dueDate >= today ? new Date(task.dueDate) : new Date();
+                                baseDate.setDate(baseDate.getDate() + 1);
+                                const nextDate = formatDateString(baseDate);
+                                onUpdateTask(task.id, { dueDate: nextDate });
+                                notifyInfo(
+                                  lang === 'vi' ? 'Đã dời sang ngày hôm sau' : 'Snoozed +1 day',
+                                  `${task.title} → ${nextDate}`
+                                );
+                              }}
+                              className="text-xs min-h-11 px-1.5 py-1 rounded text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-white/[0.06] hover:bg-slate-200 dark:hover:bg-white/[0.12] font-medium cursor-pointer transition-colors"
+                              title={lang === 'vi' ? 'Dời hạn +1 ngày' : 'Snooze +1 day'}
+                            >
+                              {vi ? 'Dời +1 ngày' : 'Snooze +1 day'}
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {task.subtasks.length === 0 && <button type="button" aria-expanded={isOpen} onClick={() => toggleExpanded(task.id)}
+                            className="min-h-11 px-2 text-xs font-medium text-gray-600 dark:text-gray-300">
+                            {vi ? "Việc con" : "Subtasks"}
+                          </button>}
                           <button
-                            key={st}
-                            onClick={() => handleSetTaskStatusDirect(task, st)}
-                            className={`text-[10px] px-2 py-0.5 rounded-full font-semibold transition-all cursor-pointer border ${
-                              active
-                                ? 'text-white border-transparent'
-                                : 'text-gray-500 dark:text-gray-400 border-slate-200 dark:border-white/[0.08] hover:bg-gray-50 dark:hover:bg-white/[0.08]'
-                            }`}
-                            style={active ? { backgroundColor: meta.color } : undefined}
+                            onClick={() => {
+                              setEditingTask(task);
+                              setScheduleError(undefined);
+                              setFormTitle(task.title);
+                              setFormPriority(task.priority);
+                              setFormCategory(task.categoryId);
+                              setFormGoal(task.goalId || '');
+                              setFormDueDate(task.dueDate || '');
+                              setFormStartTime(task.startTime || '');
+                              setFormEndTime(task.endTime || '');
+                              setFormNotes(task.notes || '');
+                              setShowTaskForm(true);
+                            }}
+                            className="flex min-h-11 items-center gap-1.5 px-2 text-xs text-gray-600 dark:text-gray-300 hover:text-rose-600 rounded cursor-pointer"
+                            title={lang === 'vi' ? 'Sửa' : 'Edit'}
                           >
-                            {lang === 'vi' ? meta.labelVi : meta.label}
+                            <Pencil className="w-3.5 h-3.5" />{vi ? 'Sửa' : 'Edit'}
                           </button>
-                        );
-                      })}
-                    </div>
+                          <button
+                            onClick={() => handleDeleteTaskWithNotify(task)}
+                            className="flex min-h-11 items-center gap-1.5 px-2 text-xs text-gray-600 dark:text-gray-300 hover:text-rose-600 rounded cursor-pointer"
+                            title={lang === 'vi' ? 'Xóa' : 'Delete'}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />{vi ? 'Xóa' : 'Delete'}
+                          </button>
+                        </div>
+                      </div>
+                    </details>
                   </div>
                 );
               })}
@@ -1290,7 +1167,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
         </div>
 
         {/* Goals column */}
-        <div className="xl:col-span-5 space-y-3">
+        <div className="xl:col-span-5 min-w-0 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold text-gray-900 dark:text-gray-100 flex items-center gap-1.5">
               <Target className="w-4 h-4 text-rose-500" />
@@ -1300,7 +1177,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
           </div>
 
           {goals.length === 0 ? (
-            <div className="bg-white dark:bg-white/[0.03] backdrop-blur-xl rounded-xl border border-dashed border-gray-300 dark:border-white/[0.1] p-8 text-center">
+            <div className="bg-white dark:bg-white/[0.03] rounded-xl border border-dashed border-gray-300 dark:border-white/[0.1] p-8 text-center">
               <Target className="w-8 h-8 text-gray-300 dark:text-gray-600 mx-auto mb-2" />
               <p className="text-xs text-gray-400">
                 {lang === 'vi' ? 'Chưa có mục tiêu nào.' : 'No goals yet.'}
@@ -1314,11 +1191,11 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
               return (
                 <div
                   key={goal.id}
-                  className="bg-white dark:bg-white/[0.03] backdrop-blur-xl p-4 rounded-xl border border-slate-200 dark:border-white/[0.08] shadow-xs"
+                  className="bg-white dark:bg-white/[0.03] p-4 rounded-xl border border-slate-200 dark:border-white/[0.08] shadow-xs"
                 >
                   <div className="flex items-start justify-between gap-2 mb-2">
                     <div className="min-w-0">
-                      <h4 className="text-xs font-bold text-gray-900 dark:text-gray-100 leading-snug">
+                      <h4 className="text-sm font-bold text-gray-900 dark:text-gray-100 leading-snug [overflow-wrap:anywhere]">
                         {goal.title}
                       </h4>
                       {goal.description && (
@@ -1419,7 +1296,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                 return (
                   <div
                     key={habit.id}
-                    className="bg-white dark:bg-white/[0.03] backdrop-blur-xl p-3 rounded-xl border border-slate-200 dark:border-white/[0.08] shadow-xs flex flex-col gap-2"
+                    className="bg-white dark:bg-white/[0.03] p-3 rounded-xl border border-slate-200 dark:border-white/[0.08] shadow-xs flex flex-col gap-2"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2.5 min-w-0">
@@ -1566,11 +1443,11 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                   onChange={(e) => setFormTitle(e.target.value)}
                   autoFocus
                   required
-                  className="w-full text-xs px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-black/60 text-gray-900 dark:text-gray-100"
+                  className="w-full min-w-0 min-h-11 text-base sm:text-xs px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-black/60 text-gray-900 dark:text-gray-100"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3">
                 <div>
                   <label className="block text-[11px] font-semibold text-gray-600 dark:text-gray-300 mb-1">
                     {lang === 'vi' ? 'Ưu tiên' : 'Priority'}
@@ -1578,7 +1455,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                   <select
                     value={formPriority}
                     onChange={(e) => setFormPriority(e.target.value as TaskPriority)}
-                    className="w-full text-xs px-2.5 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-black/60 text-gray-900 dark:text-gray-100"
+                    className="w-full min-w-0 min-h-11 text-base sm:text-xs px-2.5 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-black/60 text-gray-900 dark:text-gray-100"
                   >
                     <option value="high">{lang === 'vi' ? 'Cao' : 'High'}</option>
                     <option value="medium">{lang === 'vi' ? 'Trung bình' : 'Medium'}</option>
@@ -1592,7 +1469,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                   <select
                     value={formCategory}
                     onChange={(e) => setFormCategory(e.target.value)}
-                    className="w-full text-xs px-2.5 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-black/60 text-gray-900 dark:text-gray-100"
+                    className="w-full min-w-0 min-h-11 text-base sm:text-xs px-2.5 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-black/60 text-gray-900 dark:text-gray-100"
                   >
                     {categories.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -1610,7 +1487,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                 <select
                   value={formGoal}
                   onChange={(e) => setFormGoal(e.target.value)}
-                  className="w-full text-xs px-2.5 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-black/60 text-gray-900 dark:text-gray-100"
+                  className="w-full min-w-0 min-h-11 text-base sm:text-xs px-2.5 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-black/60 text-gray-900 dark:text-gray-100"
                 >
                   <option value="">{lang === 'vi' ? '— Không gắn —' : '— None —'}</option>
                   {goals.map((g) => (
@@ -1648,7 +1525,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                     {vi ? 'Bỏ giờ' : 'Clear times'}
                   </button>}
                 </div>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3">
                   <label className="min-w-0 text-xs font-semibold">
                     {vi ? 'Bắt đầu' : 'Start'}
                     <input type="text" inputMode="numeric" placeholder="09:00" autoComplete="off" value={formStartTime}
@@ -1679,7 +1556,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                   value={formNotes}
                   onChange={(e) => setFormNotes(e.target.value)}
                   rows={2}
-                  className="w-full text-xs px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-black/60 text-gray-900 dark:text-gray-100 resize-none"
+                  className="w-full min-w-0 min-h-11 text-base sm:text-xs px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-black/60 text-gray-900 dark:text-gray-100 resize-none"
                 />
               </div>
             </div>
@@ -1743,10 +1620,10 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                   onChange={(e) => setGoalTitle(e.target.value)}
                   autoFocus
                   required
-                  className="w-full text-xs px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-black/60 text-gray-900 dark:text-gray-100"
+                  className="w-full min-w-0 min-h-11 text-base sm:text-xs px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-black/60 text-gray-900 dark:text-gray-100"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3">
                 <div>
                   <label className="block text-[11px] font-semibold text-gray-600 dark:text-gray-300 mb-1">
                     {lang === 'vi' ? 'Danh mục' : 'Category'}
@@ -1754,7 +1631,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                   <select
                     value={goalCategory}
                     onChange={(e) => setGoalCategory(e.target.value)}
-                    className="w-full text-xs px-2.5 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-black/60 text-gray-900 dark:text-gray-100"
+                    className="w-full min-w-0 min-h-11 text-base sm:text-xs px-2.5 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-black/60 text-gray-900 dark:text-gray-100"
                   >
                     {categories.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -1804,7 +1681,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
           <form
             onSubmit={handleSubmitHabit}
-            className="bg-white dark:bg-white/[0.03] backdrop-blur-xl w-full max-w-md rounded-2xl shadow-2xl border border-slate-200 dark:border-white/[0.08] overflow-hidden"
+            className="bg-white dark:bg-white/[0.03] w-full max-w-md rounded-2xl shadow-2xl border border-slate-200 dark:border-white/[0.08] overflow-hidden"
           >
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-gray-100 dark:border-white/[0.08]">
               <h3 className="text-sm font-bold text-gray-900 dark:text-gray-100 flex items-center gap-2">
@@ -1836,7 +1713,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                       ? 'Ví dụ: Đọc sách 20 phút mỗi ngày...'
                       : 'e.g. Read 20 minutes daily...'
                   }
-                  className="w-full text-xs px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-black/60 text-gray-900 dark:text-gray-100"
+                  className="w-full min-w-0 min-h-11 text-base sm:text-xs px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-black/60 text-gray-900 dark:text-gray-100"
                 />
               </div>
 
@@ -1847,7 +1724,7 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                 <select
                   value={habitTimeOfDay}
                   onChange={(e) => setHabitTimeOfDay(e.target.value as RoutineTimeOfDay)}
-                  className="w-full text-xs px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-black/60 text-gray-900 dark:text-gray-100"
+                  className="w-full min-w-0 min-h-11 text-base sm:text-xs px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-black/60 text-gray-900 dark:text-gray-100"
                 >
                   <option value="morning">{lang === 'vi' ? 'Buổi sáng' : 'Morning'}</option>
                   <option value="afternoon">{lang === 'vi' ? 'Buổi chiều' : 'Afternoon'}</option>
