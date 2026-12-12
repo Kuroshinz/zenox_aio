@@ -22,7 +22,7 @@ import { isDemoEventId } from '../utils/calendarUtils';
 import type { CompetitionMilestone } from '../types/productivity';
 import type { ProductivitySnapshotData } from '../utils/productivityBackup';
 import { mergeWorkoutPlanDeletions, mergeWorkoutPlans, WORKOUT_PLAN_DELETIONS_KEY } from '../utils/workoutPlanSync';
-import { mergeDailyTargetSnapshots } from '../utils/dailyMacroTargets';
+import { mergeDailyTargetSnapshots, mergeDayTypeTargets } from '../utils/dailyMacroTargets';
 import { buildSnapshotDocuments, readSnapshotDocument } from './productivitySnapshotStorage';
 import { FITNESS_HISTORY_DELETIONS_KEY, mergeFitnessHistory } from '../utils/fitnessHistorySync';
 import { mergeActiveRoadmapRevision } from '../utils/roadmapVersion';
@@ -702,6 +702,7 @@ export function hasMeaningfulProductivityData(
   if (Object.keys(snap.fitnessHistoryDeletions ?? {}).length > 0) return true;
   if (Object.keys(snap.plannedSessionDeletions ?? {}).length > 0) return true;
   if (Object.keys(snap.nutritionSettings?.targetSnapshots ?? {}).length > 0) return true;
+  if (Object.keys(snap.nutritionSettings?.dayTypeTargets ?? {}).length > 0) return true;
   const listFields: (keyof ProductivitySnapshotData)[] = [
     'tasks',
     'goals',
@@ -796,6 +797,7 @@ function mergeNutritionHistory(
   return {
     ...remote,
     targetSnapshots: mergeDailyTargetSnapshots(local.targetSnapshots, remote.targetSnapshots),
+    dayTypeTargets: mergeDayTypeTargets(local.dayTypeTargets, remote.dayTypeTargets),
   };
 }
 

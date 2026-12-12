@@ -700,6 +700,12 @@ export interface CustomRecipe {
 }
 
 export type DailyMacroTemplate = 'standard' | 'training' | 'rest' | 'refeed';
+export type DayTypeMacroTemplate = 'training' | 'rest';
+export type DailyMacroValues = Pick<DailyTargetSnapshot, 'kcal' | 'protein' | 'carbs' | 'fat'>;
+export type DayTypeTargets = Partial<Record<Goal, Partial<Record<DayTypeMacroTemplate, {
+  values: DailyMacroValues | null;
+  updatedAt: number;
+}>>>>;
 
 export interface DailyTargetSnapshot {
   date: string;
@@ -722,6 +728,7 @@ export interface NutritionSettings {
   appliedTdeeStartWeightKg?: number;
   customRecipes?: CustomRecipe[];
   targetSnapshots?: Record<string, DailyTargetSnapshot>;
+  dayTypeTargets?: DayTypeTargets;
   hideCaloriesMode?: boolean;
 }
 

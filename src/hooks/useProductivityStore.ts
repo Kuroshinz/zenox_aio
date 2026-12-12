@@ -64,7 +64,7 @@ import type { ProductivitySnapshotData } from '../utils/productivityBackup';
 import { generateSplitSessions } from '../utils/fitnessMetrics';
 import { applyWorkoutWeekPlacements } from '../utils/workoutTracking';
 import { mergeWorkoutPlanDeletions, mergeWorkoutPlans, WORKOUT_PLAN_DELETIONS_KEY } from '../utils/workoutPlanSync';
-import { mergeDailyTargetSnapshots } from '../utils/dailyMacroTargets';
+import { mergeDailyTargetSnapshots, mergeDayTypeTargets } from '../utils/dailyMacroTargets';
 import { FITNESS_HISTORY_DELETIONS_KEY, mergeFitnessHistory } from '../utils/fitnessHistorySync';
 
 const KEYS = {
@@ -1081,6 +1081,7 @@ export function useProductivityStore(): ProductivityStore {
         ...prev,
         ...patch,
         targetSnapshots: mergeDailyTargetSnapshots(prev.targetSnapshots, patch.targetSnapshots),
+        dayTypeTargets: mergeDayTypeTargets(prev.dayTypeTargets, patch.dayTypeTargets),
       }));
     },
     [setNutritionSettings]
@@ -1175,6 +1176,7 @@ export function useProductivityStore(): ProductivityStore {
         setNutritionSettings((previous) => ({
           ...incomingNutrition,
           targetSnapshots: mergeDailyTargetSnapshots(previous.targetSnapshots, incomingNutrition.targetSnapshots),
+          dayTypeTargets: mergeDayTypeTargets(previous.dayTypeTargets, incomingNutrition.dayTypeTargets),
         }));
       }
       if (data.weeklyCheckins) setWeeklyCheckins(data.weeklyCheckins);
