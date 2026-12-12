@@ -51,10 +51,10 @@ test('endpoint disabled, validates consent and authenticated allowlist; model re
     return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({summary:'Kiểm tra dữ liệu còn thiếu.',priorities:['sleepCoverage']})}]}]});
   };
   const run = async (handler: ReturnType<typeof createAuditHandler>, body: unknown, token = 'Bearer test') => {
-    let status = 0; let value: any;
-    const res = { setHeader() {}, status(code:number){status=code;return res;}, json(v:unknown){value=v;} };
-    await handler({method:'POST',headers:{authorization:token},body},res);
-    return {status,value};
+    const response = await handler(new Request('https://zenox.example/api/personal-audit', {
+      method:'POST', headers:{authorization:token, 'Content-Type':'application/json'}, body:JSON.stringify(body),
+    }));
+    return {status:response.status,value:await response.json()};
   };
   assert.equal((await run(createAuditHandler({},stub as typeof fetch),{})).status,503);
   const handler = createAuditHandler(env,stub as typeof fetch);
