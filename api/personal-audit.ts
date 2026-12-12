@@ -1,36 +1,99 @@
-import { auditFindings, parseAuditResult, parseAuditSnapshot } from '../src/utils/personalAudit';
+const auditCodes = ['overdueTasks', 'calendarOverlap', 'missingEffort', 'invalidSets', 'sleepCoverage', 'mealCoverage', 'attendanceOnly'] as const;
+type AuditCode = typeof auditCodes[number];
+type AuditDays = 7 | 14 | 30;
+interface AuditDay {
+  workouts: number; detailed: number; sets: number; missingEffort: number; invalidSets: number;
+  sleep: 0 | 1; meals: 0 | 1; weight: 0 | 1; checkins: number;
+}
+interface AuditSnapshot {
+  days: AuditDays;
+  daily: AuditDay[];
+  overdueTasks: number;
+  calendarOverlap: number;
+}
 
-type Request = { method?: string; headers: Record<string, string | string[] | undefined>; body?: unknown };
-type Response = { setHeader: (name: string, value: string) => void; status: (code: number) => Response; json: (value: unknown) => void };
+function auditTotals(snapshot: AuditSnapshot) {
+  const total = (key: keyof AuditDay) => snapshot.daily.reduce((sum, day) => sum + day[key], 0);
+  return { workouts: total('workouts'), detailed: total('detailed'), sets: total('sets'),
+    missingEffort: total('missingEffort'), invalidSets: total('invalidSets'), sleep: total('sleep'),
+    meals: total('meals'), weight: total('weight'), checkins: total('checkins') };
+}
+
+function auditFindings(snapshot: AuditSnapshot): AuditCode[] {
+  const t = auditTotals(snapshot);
+  return [
+    ...(snapshot.calendarOverlap ? ['calendarOverlap'] as const : []),
+    ...(snapshot.overdueTasks ? ['overdueTasks'] as const : []),
+    ...(t.invalidSets ? ['invalidSets'] as const : []),
+    ...(t.missingEffort ? ['missingEffort'] as const : []),
+    ...(t.workouts > t.detailed ? ['attendanceOnly'] as const : []),
+    ...(t.sleep < snapshot.days ? ['sleepCoverage'] as const : []),
+    ...(t.meals < snapshot.days ? ['mealCoverage'] as const : []),
+  ];
+}
+
+// An explicit allowlist of numeric fields is the entire model input. Never forward notes, titles,
+// identifiers, account data, measurement values, prompts, or extra client-supplied properties.
+function parseAuditSnapshot(raw: unknown): AuditSnapshot | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  if (obj.days !== 7 && obj.days !== 14 && obj.days !== 30) return null;
+  if (!Array.isArray(obj.daily) || obj.daily.length !== obj.days) return null;
+  const integer = (v: unknown, max = 10000): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= max;
+  if (!integer(obj.overdueTasks) || !integer(obj.calendarOverlap)) return null;
+  const daily: AuditDay[] = [];
+  for (const row of obj.daily) {
+    if (!row || typeof row !== 'object') return null;
+    const { workouts, detailed, sets, missingEffort, invalidSets, sleep, meals, weight, checkins } = row;
+    if (![workouts, detailed, sets, missingEffort, invalidSets, checkins].every(v => integer(v)) ||
+      ![sleep, meals, weight].every(v => integer(v, 1)) || detailed > workouts || missingEffort > sets) return null;
+    daily.push({ workouts, detailed, sets, missingEffort, invalidSets, sleep, meals, weight, checkins });
+  }
+  return { days: obj.days, daily, overdueTasks: obj.overdueTasks, calendarOverlap: obj.calendarOverlap };
+}
+
+function parseAuditResult(raw: unknown, codes: AuditCode[]) {
+  if (!raw || typeof raw !== 'object') return null;
+  const { summary, priorities } = raw as { summary?: unknown; priorities?: unknown };
+  if (typeof summary !== 'string' || !summary.trim() || summary.length > 600 ||
+    !Array.isArray(priorities) || priorities.length > 4 ||
+    priorities.some(code => !codes.includes(code)) || new Set(priorities).size !== priorities.length) return null;
+  return { summary: summary.trim(), priorities: priorities as AuditCode[] };
+}
 
 // Server-only, fail closed. The browser's offline vault token is not server-verifiable.
 export function createAuditHandler(env: NodeJS.ProcessEnv, requestFetch: typeof fetch = fetch) {
   const lastRequests = new Map<string, number>();
-  return async (req: Request, res: Response) => {
-    res.setHeader('Cache-Control', 'no-store');
-    if (req.method !== 'POST') return res.status(405).json({ error: 'method' });
+  return async (req: Request): Promise<Response> => {
+    const reply = (status: number, value: unknown) => Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
+    if (req.method !== 'POST') return reply(405, { error: 'method' });
     const { OPENAI_API_KEY, ZENOX_AI_MODEL, ZENOX_AI_FIREBASE_API_KEY, ZENOX_AI_ALLOWED_UIDS } = env;
     const allowed = ZENOX_AI_ALLOWED_UIDS?.split(',').map(uid => uid.trim()).filter(Boolean);
     if (!OPENAI_API_KEY || !ZENOX_AI_MODEL || !ZENOX_AI_FIREBASE_API_KEY || !allowed?.length) {
-      return res.status(503).json({ error: 'not_configured' });
+      return reply(503, { error: 'not_configured' });
     }
-    const auth = req.headers.authorization;
-    if (typeof auth !== 'string' || !auth.startsWith('Bearer ') || auth.length > 8192) return res.status(401).json({ error: 'sign_in' });
-    const body = req.body as { snapshot?: unknown; lang?: unknown; consent?: unknown } | undefined;
+    const auth = req.headers.get("authorization");
+    if (typeof auth !== 'string' || !auth.startsWith('Bearer ') || auth.length > 8192) return reply(401, { error: 'sign_in' });
+    let body: { snapshot?: unknown; lang?: unknown; consent?: unknown } | undefined;
+    try {
+      const raw = await req.text();
+      if (raw.length > 16000) return reply(413, { error: 'invalid_request' });
+      body = JSON.parse(raw);
+    } catch { return reply(400, { error: 'invalid_request' }); }
     const snapshot = parseAuditSnapshot(body?.snapshot);
     if (!snapshot || body?.consent !== true || (body?.lang !== 'vi' && body?.lang !== 'en')) {
-      return res.status(400).json({ error: 'invalid_request' });
+      return reply(400, { error: 'invalid_request' });
     }
     try {
       const verified = await requestFetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + encodeURIComponent(ZENOX_AI_FIREBASE_API_KEY), {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken: auth.slice(7) }),
         signal: AbortSignal.timeout(8000),
       });
-      if (!verified.ok) return res.status(401).json({ error: 'sign_in' });
+      if (!verified.ok) return reply(401, { error: 'sign_in' });
       const account = (await verified.json()).users?.[0];
-      if (!account?.localId || account.disabled || !allowed.includes(account.localId)) return res.status(403).json({ error: 'not_allowed' });
+      if (!account?.localId || account.disabled || !allowed.includes(account.localId)) return reply(403, { error: 'not_allowed' });
       const now = Date.now();
-      if (now - (lastRequests.get(account.localId) ?? 0) < 30_000) return res.status(429).json({ error: "rate_limited" });
+      if (now - (lastRequests.get(account.localId) ?? 0) < 30_000) return reply(429, { error: "rate_limited" });
       lastRequests.set(account.localId, now);
       const codes = auditFindings(snapshot);
       const result = await requestFetch('https://api.openai.com/v1/responses', {
@@ -46,18 +109,18 @@ export function createAuditHandler(env: NodeJS.ProcessEnv, requestFetch: typeof 
           } } },
         }),
       });
-      if (!result.ok) return res.status(502).json({ error: 'model_unavailable' });
+      if (!result.ok) return reply(502, { error: 'model_unavailable' });
       const response = await result.json();
-      if (response.status !== 'completed') return res.status(502).json({ error: 'model_unavailable' });
+      if (response.status !== 'completed') return reply(502, { error: 'model_unavailable' });
       const output = response.output?.flatMap((item: any) => item.type === 'message' ? item.content || [] : []).find((item: any) => item.type === 'output_text')?.text;
-      if (typeof output !== 'string') return res.status(502).json({ error: 'model_unavailable' });
+      if (typeof output !== 'string') return reply(502, { error: 'model_unavailable' });
       const parsed = parseAuditResult(JSON.parse(output), codes);
-      if (!parsed) return res.status(502).json({ error: 'invalid_model_response' });
-      return res.status(200).json(parsed);
+      if (!parsed) return reply(502, { error: 'invalid_model_response' });
+      return reply(200, parsed);
     } catch {
       // Do not log diary content, credentials or provider errors.
-      return res.status(502).json({ error: 'model_unavailable' });
+      return reply(502, { error: 'model_unavailable' });
     }
   };
 }
-export default createAuditHandler(process.env);
+export default { fetch: createAuditHandler(process.env) };
