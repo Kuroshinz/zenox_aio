@@ -1,6 +1,6 @@
 import { ZenoxMark } from './ZenoxMark';
 import './zenoxWorkspace.css';
-import React, { Suspense, lazy, useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { CalendarViewType, SyncState } from '../types/calendar';
 import { issueRecoveryCodeForActiveAccount } from '../services/zenoxAuth';
 import {
@@ -42,12 +42,6 @@ import {
   notifySuccess,
   SystemNotification,
 } from '../utils/notify';
-
-const LazySkeuomorphicToggle = lazy(async () => {
-  await import('@designcodeio/threeui/style.css');
-  const mod = await import('@designcodeio/threeui');
-  return { default: mod.SkeuomorphicToggleCollection };
-});
 
 export interface HeaderNutritionSummary {
   consumedKcal: number;
@@ -178,9 +172,7 @@ export const Header: React.FC<HeaderProps> = ({
         badgeClass: 'bg-slate-100/70 dark:bg-white/[0.03] border-slate-200 dark:border-white/[0.08] hover:border-slate-300 dark:hover:border-white/20',
         dotClass: 'bg-zinc-400',
         textClass: 'text-slate-500 dark:text-zinc-400',
-        hue: 0,
-        saturation: 0.1,
-        brightness: 0.7,
+
         description: lang === 'vi'
           ? 'Chế độ tự động đồng bộ Live Sync đang tạm dừng. Dữ liệu vẫn được lưu an toàn 100% trong bộ nhớ máy.'
           : 'Live Sync is paused. All data is safely stored in your local storage.',
@@ -195,9 +187,7 @@ export const Header: React.FC<HeaderProps> = ({
         badgeClass: 'bg-amber-500/[0.06] dark:bg-amber-500/[0.08] border-amber-500/25 dark:border-amber-500/35 hover:border-amber-500/50 shadow-[0_0_16px_rgba(245,158,11,0.12)] animate-pulse',
         dotClass: 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)] animate-pulse',
         textClass: 'text-amber-500 dark:text-amber-400',
-        hue: 45,
-        saturation: 1.2,
-        brightness: 1.1,
+
         description: lang === 'vi'
           ? 'Đang kiểm tra và đồng bộ hai chiều dữ liệu lên đám mây...'
           : 'Syncing your schedule and health logs to cloud...',
@@ -218,9 +208,7 @@ export const Header: React.FC<HeaderProps> = ({
           badgeClass: 'bg-amber-500/[0.08] dark:bg-amber-500/[0.1] border-amber-500/30 dark:border-amber-500/40 hover:border-amber-500/60 shadow-[0_0_12px_rgba(245,158,11,0.15)]',
           dotClass: 'bg-amber-500 shadow-[0_0_8px_rgba(245,158,11,0.8)] animate-pulse',
           textClass: 'text-amber-600 dark:text-amber-400',
-          hue: 45,
-          saturation: 1.2,
-          brightness: 1.0,
+
           description: lang === 'vi'
             ? 'Phiên đăng nhập Google Calendar đã hết hạn. Dữ liệu vẫn được lưu an toàn 100% trong bộ nhớ máy. Bấm vào đây để kết nối lại.'
             : 'Google Calendar session expired. Local data is safely preserved. Click to reconnect.',
@@ -231,11 +219,9 @@ export const Header: React.FC<HeaderProps> = ({
         type: 'error' as const,
         label: lang === 'vi' ? 'LỖI KẾT NỐI' : 'SYNC ERROR',
         badgeClass: 'bg-rose-500/[0.06] dark:bg-rose-500/[0.08] border-rose-500/25 dark:border-rose-500/35 hover:border-rose-500/50 shadow-[0_0_12px_rgba(244,63,94,0.15)]',
-        dotClass: 'bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.8)] animate-pulse',
+        dotClass: 'bg-rose-500',
         textClass: 'text-rose-500 dark:text-rose-400',
-        hue: 140,
-        saturation: 1.3,
-        brightness: 1.0,
+
         description: lastSyncError || (lang === 'vi'
           ? 'Không thể liên lạc với máy chủ Google Calendar. Mọi dữ liệu đã được bảo lưu an toàn ở bộ nhớ máy tính này.'
           : 'Cannot reach cloud server. Local data is 100% safe. Click to retry.'),
@@ -248,11 +234,9 @@ export const Header: React.FC<HeaderProps> = ({
         type: 'synced' as const,
         label: lang === 'vi' ? 'ĐÃ ĐỒNG BỘ' : 'CLOUD SYNCED',
         badgeClass: 'bg-emerald-500/[0.06] dark:bg-emerald-500/[0.08] border-emerald-500/25 dark:border-emerald-500/35 hover:border-emerald-500/50 shadow-[0_0_16px_rgba(16,185,129,0.12)]',
-        dotClass: 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)] animate-pulse',
+        dotClass: 'bg-emerald-400',
         textClass: 'text-emerald-500 dark:text-emerald-400',
-        hue: -85,
-        saturation: 1.3,
-        brightness: 1.1,
+
         description: lang === 'vi'
           ? 'Đã đồng bộ thời gian thực với tài khoản Google Calendar của bạn.'
           : 'Real-time synchronized with your Google Calendar account.',
@@ -266,36 +250,12 @@ export const Header: React.FC<HeaderProps> = ({
       badgeClass: 'bg-cyan-500/[0.05] dark:bg-white/[0.03] border-cyan-500/20 dark:border-white/[0.1] hover:border-cyan-500/40 shadow-xs',
       dotClass: 'bg-cyan-400 dark:bg-cyan-300 shadow-[0_0_6px_rgba(34,211,238,0.5)]',
       textClass: 'text-cyan-600 dark:text-cyan-300',
-      hue: -120, // Cyan/Blue hue for peaceful local safety
-      saturation: 0.8,
-      brightness: 0.9,
+
       description: lang === 'vi'
         ? 'Dữ liệu được lưu trữ an toàn 100% trên thiết bị này (Local Storage / IndexedDB). Không lo mất dữ liệu.'
         : 'All data is 100% safely persisted locally. Zero data loss.',
     };
   }, [isLiveSyncEnabled, isSyncing, syncState, isLoggedInGoogle, lastSyncError, lang]);
-
-
-  const [isDesktopShaderEligible, setIsDesktopShaderEligible] = useState<boolean>(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
-    return (
-      window.matchMedia('(min-width: 768px)').matches &&
-      !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    );
-  });
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const mqWidth = window.matchMedia('(min-width: 768px)');
-    const mqMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const update = () => setIsDesktopShaderEligible(mqWidth.matches && !mqMotion.matches);
-    mqWidth.addEventListener('change', update);
-    mqMotion.addEventListener('change', update);
-    return () => {
-      mqWidth.removeEventListener('change', update);
-      mqMotion.removeEventListener('change', update);
-    };
-  }, []);
 
   useEffect(() => {
     const handler = () => {
@@ -386,59 +346,21 @@ export const Header: React.FC<HeaderProps> = ({
 
         
 
-        {/* Unified ThreeUI Live Sync Control Capsule with Diagnostic Popover */}
+        {/* Lightweight sync status, same controls on every screen. */}
         <div className="relative">
-          <div
-            onClick={() => setShowSyncDetailsPopup(!showSyncDetailsPopup)}
-            title={lang === 'vi' ? 'Bấm để xem chi tiết tình trạng đồng bộ & lưu trữ' : 'Click to view sync & storage status'}
-            className={`group flex items-center gap-1.5 sm:gap-2 p-1 sm:pl-1 sm:pr-3 sm:py-1 rounded-full border backdrop-blur-xl transition-all duration-300 cursor-pointer select-none header-threeui-sync-control ${syncStatus.badgeClass}`}
+          <button
+            type="button"
+            onClick={() => setShowSyncDetailsPopup((open) => !open)}
+            aria-label={lang === 'vi' ? `Trạng thái đồng bộ: ${syncStatus.label}` : `Sync status: ${syncStatus.label}`}
+            aria-expanded={showSyncDetailsPopup}
+            aria-controls={showSyncDetailsPopup ? 'zenox-sync-details' : undefined}
+            className={`relative ${showSyncDetailsPopup ? 'z-50' : ''} flex items-center justify-center gap-1.5 min-w-10 min-h-10 sm:px-3 rounded-full border cursor-pointer ${syncStatus.badgeClass}`}
           >
-            {/* Desktop WebGL Shader Toggle Switch (unmounted on mobile/reduced-motion to save battery & GPU) */}
-            {isDesktopShaderEligible && (
-              <div
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onToggleLiveSync?.(!isLiveSyncEnabled);
-                }}
-                className="hidden md:flex w-[58px] h-[28px] rounded-full overflow-hidden bg-transparent shrink-0 relative items-center justify-center transition-transform group-hover:scale-[1.02]"
-                title={lang === 'vi' ? 'Bật/tắt chế độ Live Sync' : 'Toggle Live Sync'}
-              >
-                <Suspense fallback={null}>
-                  <LazySkeuomorphicToggle
-                    variant="shader"
-                    mode="auto"
-                    speed={1.00}
-                    size={2.5}
-                    opacity={1.00}
-                    hue={syncStatus.hue}
-                    saturation={syncStatus.saturation}
-                    brightness={syncStatus.brightness}
-                    defaultOn={isLiveSyncEnabled}
-                    label={syncStatus.label}
-                    onChange={onToggleLiveSync}
-                  />
-                </Suspense>
-              </div>
-            )}
-
-            {/* Lightweight sync indicator on mobile/reduced-motion */}
-            <div className={`flex ${isDesktopShaderEligible ? 'md:hidden' : ''} items-center gap-1.5 px-1.5 py-0.5 whitespace-nowrap`}>
-              <span className={`w-2 h-2 rounded-full transition-all shrink-0 ${syncStatus.dotClass}`} />
-              <span className={`hidden sm:inline text-[11px] font-mono font-bold tracking-tight ${syncStatus.textClass}`}>
-                {syncStatus.label}
-              </span>
-            </div>
-
-            {/* Desktop Connected Dynamic Status Indicator & Label */}
-            {isDesktopShaderEligible && (
-              <div className="hidden md:flex items-center gap-1.5 whitespace-nowrap">
-                <span className={`w-1.5 h-1.5 rounded-full transition-all shrink-0 ${syncStatus.dotClass}`} />
-                <span className={`text-[11px] font-mono font-bold tracking-tight transition-colors ${syncStatus.textClass}`}>
-                  {syncStatus.label}
-                </span>
-              </div>
-            )}
-          </div>
+            <span aria-hidden="true" className={`w-2.5 h-2.5 rounded-full shrink-0 ${syncStatus.dotClass}`} />
+            <span className={`hidden sm:inline text-[11px] font-semibold ${syncStatus.textClass}`}>
+              {syncStatus.label}
+            </span>
+          </button>
 
           {/* Sync Diagnostics & Status Popover */}
           {showSyncDetailsPopup && (
@@ -447,7 +369,7 @@ export const Header: React.FC<HeaderProps> = ({
                 className="fixed inset-0 z-40"
                 onClick={() => setShowSyncDetailsPopup(false)}
               />
-              <div className="fixed sm:absolute right-3 sm:right-0 top-[calc(4rem+var(--zenox-safe-top))] sm:top-auto sm:mt-2 w-[min(22rem,calc(100vw-24px))] sm:w-96 bg-white dark:bg-[#0c1424] border border-slate-200 dark:border-white/[0.08] rounded-3xl shadow-2xl p-4 sm:p-5 z-50 backdrop-blur-xl animate-fadeIn space-y-4">
+              <div id="zenox-sync-details" className="max-h-[calc(100dvh-5rem-var(--zenox-safe-top)-var(--zenox-safe-bottom))] overflow-y-auto fixed sm:absolute right-3 sm:right-0 top-[calc(4rem+var(--zenox-safe-top))] sm:top-auto sm:mt-2 w-[min(22rem,calc(100vw-24px))] sm:w-96 bg-white dark:bg-[#0c1424] border border-slate-200 dark:border-white/[0.08] rounded-3xl shadow-2xl p-4 sm:p-5 z-50 backdrop-blur-xl animate-fadeIn space-y-4">
                 {/* Header */}
                 <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-white/[0.08]">
                   <div className="flex items-center gap-2">
@@ -466,6 +388,7 @@ export const Header: React.FC<HeaderProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowSyncDetailsPopup(false)}
+                    aria-label={lang === 'vi' ? 'Đóng trạng thái đồng bộ' : 'Close sync status'}
                     className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5 transition-colors cursor-pointer"
                   >
                     <X className="w-4 h-4" />
@@ -565,6 +488,18 @@ export const Header: React.FC<HeaderProps> = ({
 
                 {/* Action Buttons */}
                 <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-white/[0.08]">
+                  {onToggleLiveSync && (
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={isLiveSyncEnabled}
+                      onClick={() => onToggleLiveSync(!isLiveSyncEnabled)}
+                      className="w-full min-h-11 px-3 rounded-xl border border-slate-200 dark:border-white/10 flex items-center justify-between gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                    >
+                      <span>{lang === 'vi' ? 'Tự động đồng bộ' : 'Automatic sync'}</span>
+                      <span aria-hidden="true" className={`w-10 h-6 p-1 rounded-full flex ${isLiveSyncEnabled ? 'bg-emerald-600 justify-end' : 'bg-slate-400 justify-start'}`}><span className="w-4 h-4 rounded-full bg-white" /></span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -871,7 +806,6 @@ export const Header: React.FC<HeaderProps> = ({
             </>
           )}
         </div>
-
 
         {/* Consolidated Utility Capsule: Lang + Theme (desktop; mobile in profile menu) */}
         <div className="hidden sm:flex items-center p-0.5 rounded-full bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 backdrop-blur-md">
