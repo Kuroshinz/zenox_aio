@@ -14,3 +14,8 @@ Set these **server-side environment variables** in the Zenox project's Vercel da
 The endpoint fails closed if any value is missing. Local vault-only sessions cannot authenticate to the paid endpoint. The Firebase ID token is verified by Firebase, not forwarded to OpenAI. Account allowlisting, bounded input/output and a best-effort per-instance cooldown reduce misuse; configure provider spending controls and production rate limiting before expanding access. Redeploy after setting variables. Test with synthetic logs first; never add real keys to source or paste keys into chat. To disable, remove the model or API key and redeploy.
 
 References: https://developers.openai.com/api/docs/quickstart and https://developers.openai.com/api/docs/guides/structured-outputs; https://firebase.google.com/docs/reference/rest/auth.
+
+## Chat and history
+Open **Zenox AI → Mở chat** on the dashboard. Conversations are stored separately by account on the current browser/device (not synced to the cloud), including unanswered questions if a request fails. A new chat preserves the previous one; delete individual conversations using the in-app confirmation. Limits: 20 threads, 100 messages per thread; no automatic history eviction. A local review is explicitly marked as non-AI.
+
+When the user presses Send, the request contains the same numeric diary snapshot, the typed question, and up to six preceding successful model-chat messages (each bounded to 1,000 characters). The exact payload can be previewed. Local review messages and failed questions are excluded from context. Do not type secrets or personal identifiers into chat. The same server configuration, verified account allowlist and consent controls apply. No external search tools are enabled.
