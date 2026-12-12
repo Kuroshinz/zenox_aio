@@ -2885,6 +2885,8 @@ export default function App() {
                   healthLogs={productivity.healthLogs}
                   healthProfile={productivity.healthProfile}
                   nutritionSummary={nutritionSummary}
+                  auditData={{ workouts: productivity.workoutSessions, meals: productivity.meals, bodyPoints: productivity.bodyPoints, checkins: productivity.weeklyCheckins }}
+                  firebaseUid={user && 'firebaseUid' in user ? user.firebaseUid : user?.uid}
                   lang={lang}
                   onNavigate={handleViewChange}
                   onSetTaskStatus={productivity.setTaskStatus}
