@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { addDays } from '../../utils/fitnessMetrics';
+import { useAssistantProvider, providerName } from '../../hooks/useAssistantProvider';
 import { auth } from '../../services/auth';
 import { auditFindings, auditTotals, buildPersonalAudit, parseAuditResult, type AuditCode, type AuditData, type AuditDays } from '../../utils/personalAudit';
 import type { CalendarViewType } from '../../types/calendar';
@@ -9,6 +10,8 @@ type Props = AuditData & { today: string; lang: 'vi' | 'en'; firebaseUid?: strin
 export function PersonalAuditPanel({ today, lang, firebaseUid, onNavigate, ...data }: Props) {
   const vi = lang === 'vi';
   const [open, setOpen] = useState(false);
+  const providerStatus = useAssistantProvider(open);
+  const providerLabel = providerName(providerStatus?.provider);
   const [days, setDays] = useState<AuditDays>(14);
   const [responseState, setResult] = useState<{ key: string; result: NonNullable<ReturnType<typeof parseAuditResult>> } | null>(null);
   const [error, setError] = useState('');
@@ -34,10 +37,11 @@ export function PersonalAuditPanel({ today, lang, firebaseUid, onNavigate, ...da
     try {
       const user = auth.currentUser;
       if (!user || !firebaseUid || user.uid !== firebaseUid) throw Error('sign_in');
+      if (!providerStatus?.provider || !providerStatus.configured) throw Error('not_configured');
       const token = await user.getIdToken();
       const response = await fetch('/api/personal-audit', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-        body: JSON.stringify({ snapshot, lang, consent: true }), signal: AbortSignal.timeout(35000),
+        body: JSON.stringify({ snapshot, lang, consent: true, provider: providerStatus.provider }), signal: AbortSignal.timeout(35000),
       });
       const body = await response.json().catch(() => null);
       if (!response.ok) throw Error(body?.error || 'model_unavailable');
@@ -94,7 +98,7 @@ export function PersonalAuditPanel({ today, lang, firebaseUid, onNavigate, ...da
         </li>)}
       </ul>
       <div className="rounded-lg border border-slate-200 p-3 dark:border-white/10 space-y-2">
-        <p className="text-xs">{vi ? 'AI OpenAI chỉ nhận số lượng bản ghi theo ngày, số hiệp thiếu dữ liệu, số việc quá hạn và trùng lịch. Không gửi tên, ghi chú, ảnh, số tạ, số đo cân nặng, kcal hay thông tin đăng nhập cho OpenAI. OpenAI vẫn xử lý dữ liệu gửi trên máy chủ của họ. Bấm nút là đồng ý gửi bản tóm tắt một lần; không tự gửi.' : 'OpenAI receives daily record counts, missing set data, overdue and overlap counts only. No names, notes, photos, load or body weight values, calories or login data are sent to OpenAI. OpenAI processes the submitted data on its servers. Pressing the button consents to one request; nothing is sent automatically.'}</p>
+        <p className="text-xs">{vi ? `${providerLabel} chỉ nhận số lượng bản ghi theo ngày, số hiệp thiếu dữ liệu, số việc quá hạn và trùng lịch, không nhận tên, ghi chú, ảnh, số đo hoặc thông tin đăng nhập. Bấm nút là đồng ý gửi bản tóm tắt một lần; không tự gửi.` : `${providerLabel} receives daily record counts, missing set data, overdue and overlap counts only, without names, notes, photos, measurements, or login data. Pressing the button consents to one request; nothing is sent automatically.`}</p>
         <details className="text-xs"><summary className="cursor-pointer py-2">{vi ? 'Xem chính xác dữ liệu sẽ gửi' : 'Preview exact data to send'}</summary>
           <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all text-[11px]">{JSON.stringify(snapshot, null, 2)}</pre>
         </details>
@@ -104,6 +108,7 @@ export function PersonalAuditPanel({ today, lang, firebaseUid, onNavigate, ...da
         </button>
         {error && <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
           {error === 'not_configured' ? (vi ? 'AI chưa được cấu hình trên máy chủ. Kiểm tra cục bộ vẫn hoạt động.' : 'Server AI is not configured. Local review still works.') :
+          error === 'provider_changed' ? (vi ? 'Dịch vụ AI đã thay đổi. Mở lại để kiểm tra trước khi gửi.' : 'AI provider changed. Reopen before sending.') :
           error === 'sign_in' ? (vi ? 'Cần đăng nhập tài khoản Firebase được xác thực để sử dụng AI.' : 'Sign in with a verified Firebase account to use AI.') :
           error === 'rate_limited' ? (vi ? 'Chờ 30 giây trước khi phân tích lại.' : 'Wait 30 seconds before reviewing again.') :
           error === 'not_allowed' ? (vi ? 'Tài khoản chưa được cấp quyền AI.' : 'This account is not enabled for AI.') :

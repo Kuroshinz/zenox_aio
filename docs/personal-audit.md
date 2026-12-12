@@ -2,16 +2,21 @@
 
 The dashboard's review panel works locally without an AI configuration. Its selected period covers 7, 14 or 30 completed calendar days; today's overdue tasks and explicitly dated same-day overlapping calendar intervals are separate. Missing records are not missing activities. Legacy attendance-only workouts are not used to infer lifting performance.
 
-The optional language-model request is initiated by the user's explicit **Consent & run AI review** button. Previewing the numeric snapshot makes no network request. Only daily counts and coverage flags, plus current overdue and overlap counts, may reach OpenAI. The server reconstructs that allowlisted schema, does not forward notes, identifiers, names, photographs, specific weight or food values, login credentials, or arbitrary prompts, and supplies no browsing tools. It asks the model for a concise review and ranking of known finding codes. Model output is advisory and never writes or edits records. The server requests `store: false`; this is not a guarantee of zero provider retention. Review current provider data controls before enabling.
+The optional language-model request is initiated by the user's explicit **Consent & run AI review** button. Previewing the numeric snapshot makes no network request. Only daily counts and coverage flags, plus current overdue and overlap counts, may reach the selected provider (Gemini or OpenAI). The server reconstructs that allowlisted schema, does not forward notes, identifiers, names, photographs, specific weight or food values, login credentials, or arbitrary prompts, and supplies no browsing tools. It asks the model for a concise review and ranking of known finding codes. Model output is advisory and never writes or edits records. For OpenAI the server requests `store: false`; Gemini uses its generateContent API. Neither is a guarantee of zero provider retention. Review current provider data controls before enabling.
 
 ## Enable on Vercel (owner only)
 Set these **server-side environment variables** in the Zenox project's Vercel dashboard, not in the public repository or Vite client:
-- `OPENAI_API_KEY`: project-scoped API secret.
-- `ZENOX_AI_MODEL`: model accessible to that project that supports Responses API structured output.
+- `ZENOX_AI_PROVIDER=gemini`: select Google Gemini (legacy OpenAI is supported with `openai`).
+- `GEMINI_API_KEY`: **newly generated** Gemini API secret; revoke any key exposed in chat.
+- `ZENOX_AI_MODEL`: a Gemini model available to the project supporting JSON structured output, e.g. `gemini-3.8-flash`.
+- `ZENOX_AI_GEMINI_PAID_CONFIRMED=true` and `ZENOX_AI_GEMINI_ADULT_ONLY=true`: owner attests a billing-enabled Gemini project and adult-only allowlisted accounts. Set only if true; these are safeguards, not automatic verification. Do not send personal diary data to unpaid Gemini services. Google requires 18+ use and adult-only API clients.
+- For legacy OpenAI, instead set `ZENOX_AI_PROVIDER=openai`, `OPENAI_API_KEY` and the OpenAI model name.
 - `ZENOX_AI_FIREBASE_API_KEY`: web API key for the same Firebase project used by Zenox authentication.
 - `ZENOX_AI_ALLOWED_UIDS`: comma-separated verified Firebase user IDs permitted to call the paid API.
 
-The endpoint fails closed if any value is missing. Local vault-only sessions cannot authenticate to the paid endpoint. The Firebase ID token is verified by Firebase, not forwarded to OpenAI. Account allowlisting, bounded input/output and a best-effort per-instance cooldown reduce misuse; configure provider spending controls and production rate limiting before expanding access. Redeploy after setting variables. Test with synthetic logs first; never add real keys to source or paste keys into chat. To disable, remove the model or API key and redeploy.
+The endpoint fails closed if any value is missing. Local vault-only sessions cannot authenticate to the paid endpoint. The Firebase ID token is verified by Firebase, not forwarded to the model provider. Account allowlisting, bounded input/output and a best-effort per-instance cooldown reduce misuse; configure provider spending controls and production rate limiting before expanding access. Redeploy after setting variables. Test with synthetic logs first; never add real keys to source or paste keys into chat. To disable, remove the model or API key and redeploy.
+
+Gemini references: https://ai.google.dev/gemini-api/docs/api-key, https://ai.google.dev/api/generate-content, https://ai.google.dev/gemini-api/terms.
 
 References: https://developers.openai.com/api/docs/quickstart and https://developers.openai.com/api/docs/guides/structured-outputs; https://firebase.google.com/docs/reference/rest/auth.
 
@@ -19,3 +24,5 @@ References: https://developers.openai.com/api/docs/quickstart and https://develo
 Open **Zenox AI → Mở chat** on the dashboard. Conversations are stored separately by account on the current browser/device (not synced to the cloud), including unanswered questions if a request fails. A new chat preserves the previous one; delete individual conversations using the in-app confirmation. Limits: 20 threads, 100 messages per thread; no automatic history eviction. A local review is explicitly marked as non-AI.
 
 When the user presses Send, the request contains the same numeric diary snapshot, the typed question, and up to six preceding successful model-chat messages (each bounded to 1,000 characters). The exact payload can be previewed. Local review messages and failed questions are excluded from context. Do not type secrets or personal identifiers into chat. The same server configuration, verified account allowlist and consent controls apply. No external search tools are enabled.
+
+A read-only GET to the endpoint reports only the selected provider and whether configuration is present; it sends no diary content and never exposes a key. POST rejects provider mismatches to prevent accidental transmission after a provider switch.
