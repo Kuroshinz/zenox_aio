@@ -52,12 +52,6 @@ const ProductivityDashboard = lazy(() =>
 const TasksGoalsView = lazy(() =>
   import('./components/productivity/TasksGoalsView').then((m) => ({ default: m.TasksGoalsView }))
 );
-const StudyFocusView = lazy(() =>
-  import('./components/productivity/StudyFocusView').then((m) => ({ default: m.StudyFocusView }))
-);
-const FinanceView = lazy(() =>
-  import('./components/productivity/FinanceView').then((m) => ({ default: m.FinanceView }))
-);
 const HealthView = lazy(() =>
   import('./components/productivity/HealthView').then((m) => ({ default: m.HealthView }))
 );
@@ -122,7 +116,7 @@ import {
   flushGoogleSyncOutbox,
 } from './services/googleCalendarSync';
 import { fetchCalendarFromICalUrl } from './services/googleCalendarUrlSync';
-import { Bell, FileText, LayoutDashboard, CalendarDays, Dumbbell, ListChecks, Wallet } from 'lucide-react';
+import { Bell, FileText, LayoutDashboard, CalendarDays, Dumbbell, ListChecks } from 'lucide-react';
 import { cancelRestTimerNotification, isAppShellEnvironment, publishWorkoutActivity, syncNativeSystemTheme, triggerHaptic, WORKOUT_REST_NOTIFICATION, ZenoxCalendarBridge } from './utils/nativeBridge';
 import { CalendarActionBar } from './components/CalendarActionBar';
 import { CalendarMobileActions, CalendarTodayPanel } from './components/CalendarTodayPanel';
@@ -203,7 +197,7 @@ export default function App() {
         sessionStorage.setItem('zenox_workspace_entered', 'true');
       }
       const saved = localStorage.getItem('gcal_view') as CalendarViewType | null;
-      return saved && saved !== 'landing' ? saved : 'dashboard';
+      return saved && !['landing', 'focus', 'finance'].includes(saved) ? saved : 'dashboard';
     }
 
     return appShell ? 'dashboard' : 'landing';
@@ -223,12 +217,17 @@ export default function App() {
       return;
     }
 
-    const resolvedView: CalendarViewType = newView === 'landing' ? 'dashboard' : newView;
+    const resolvedView: CalendarViewType = ['landing', 'focus', 'finance'].includes(newView) ? 'dashboard' : newView;
     setView(resolvedView);
     sessionStorage.setItem('zenox_workspace_entered', 'true');
     localStorage.setItem('gcal_view', resolvedView);
     navigateToRoute('workspace');
   };
+
+  // Retire pending native focus alerts without touching workout rest notifications.
+  useEffect(() => {
+    void cancelRestTimerNotification('focus').catch(() => undefined);
+  }, []);
 
   // Dynamic Browser Tab Space Title
   useEffect(() => {
@@ -260,7 +259,7 @@ export default function App() {
         } else {
           sessionStorage.setItem('zenox_workspace_entered', 'true');
           const saved = localStorage.getItem('gcal_view') as CalendarViewType | null;
-          setView(saved && saved !== 'landing' ? saved : 'dashboard');
+          setView(saved && !['landing', 'focus', 'finance'].includes(saved) ? saved : 'dashboard');
         }
       }
     };
@@ -1464,10 +1463,6 @@ export default function App() {
         handleViewChange('dashboard');
       } else if (e.key === '2') {
         handleViewChange('tasks');
-      } else if (e.key === '3') {
-        handleViewChange('focus');
-      } else if (e.key === '4') {
-        handleViewChange('finance');
       } else if (e.key === '5') {
         handleViewChange('health');
       } else if (e.key === 'c' || e.key === 'C') {
@@ -2946,71 +2941,10 @@ export default function App() {
                     setCurrentDate(parseDateString(dateStr));
                     handleViewChange('day');
                   }}
-                  onStartFocus={(taskId) => {
-                    try {
-                      const raw = accountStorage.getItem('gcal_focus_timer');
-                      const base = raw
-                        ? JSON.parse(raw)
-                        : {
-                            mode: 'pomodoro',
-                            phase: 'focus',
-                            intervalId: 'pomo25',
-                            countdownMinutes: 30,
-                            linkedTaskId: '',
-                            remaining: 25 * 60,
-                            elapsed: 0,
-                            running: false,
-                            runStartedAt: null,
-                            soundOn: true,
-                            completedPomodoros: 0,
-                          };
-                      base.linkedTaskId = taskId;
-                      base.mode = 'pomodoro';
-                      accountStorage.setItem('gcal_focus_timer', JSON.stringify(base));
-                    } catch {}
-                    handleViewChange('focus');
-                  }}
                   habits={productivity.habits}
                   onAddHabit={productivity.addHabit}
                   onToggleHabit={productivity.toggleHabitDate}
                   onDeleteHabit={productivity.deleteHabit}
-                />
-              )}
-
-              {view === 'focus' && (
-                <StudyFocusView
-                  tasks={productivity.tasks}
-                  goals={productivity.goals}
-                  sessions={productivity.sessions}
-                  lang={lang}
-                  onAddSession={productivity.addSession}
-                  onDeleteSession={productivity.deleteSession}
-                  onStartTask={(taskId) => productivity.setTaskStatus(taskId, 'in_progress')}
-                  onOpenTask={(taskId) => {
-                    const task = productivity.tasks.find((t) => t.id === taskId);
-                    if (task?.dueDate) {
-                      setCurrentDate(parseDateString(task.dueDate));
-                      handleViewChange('day');
-                    } else {
-                      handleViewChange('tasks');
-                    }
-                  }}
-                />
-              )}
-
-              {view === 'finance' && (
-                <FinanceView
-                  transactions={productivity.transactions}
-                  budget={productivity.budget}
-                  lang={lang}
-                  onAddTransaction={productivity.addTransaction}
-                  onUpdateTransaction={productivity.updateTransaction}
-                  onDeleteTransaction={productivity.deleteTransaction}
-                  onUpdateBudget={productivity.updateBudget}
-                  onClearAllTransactions={productivity.clearAllTransactions}
-                  onSetRealStartingBalance={productivity.setRealStartingBalance}
-                  onAdjustBalanceWithTransaction={productivity.adjustBalanceWithTransaction}
-                  onResetFinance={productivity.resetFinance}
                 />
               )}
 
@@ -3166,7 +3100,6 @@ export default function App() {
             },
             { id: 'health', label: lang === 'vi' ? 'Thể hình' : 'Fitness', icon: Dumbbell, active: view === 'health' },
             { id: 'tasks', label: lang === 'vi' ? 'Nhiệm vụ' : 'Tasks', icon: ListChecks, active: view === 'tasks' },
-            { id: 'finance', label: lang === 'vi' ? 'Tài chính' : 'Finance', icon: Wallet, active: view === 'finance' },
           ] as const;
           const activeNavIndex = Math.max(0, mobileNavItems.findIndex((item) => item.active));
           return (
@@ -3175,11 +3108,11 @@ export default function App() {
               className="relative lg:hidden shrink-0 z-40 pt-1.5 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.6rem,var(--zenox-safe-bottom))]"
             >
               <div className="max-w-md mx-auto liquid-glass-bar rounded-[24px] p-1">
-                <div className="relative grid grid-cols-5 items-center">
+                <div className="relative grid grid-cols-4 items-center">
                   <div
                     aria-hidden="true"
                     style={{ transform: `translateX(${activeNavIndex * 100}%)` }}
-                    className="absolute inset-y-0 left-0 w-1/5 p-0.5 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] pointer-events-none"
+                    className="absolute inset-y-0 left-0 w-1/4 p-0.5 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] pointer-events-none"
                   >
                     <div className="w-full h-full rounded-[22px] liquid-glass-lens" />
                   </div>
@@ -3459,7 +3392,7 @@ export default function App() {
 
       </Suspense>
 
-      {/* Multi-Hub: Đồng bộ Google & Quản lý Cuộc sống (Pomodoro, Tài chính, Học tập, Sức khỏe) */}
+      {/* Multi-Hub: Đồng bộ Google, Học tập & Sức khỏe */}
       <MultiHubDrawer
         isOpen={isMultiHubOpen}
         onClose={() => setIsMultiHubOpen(false)}

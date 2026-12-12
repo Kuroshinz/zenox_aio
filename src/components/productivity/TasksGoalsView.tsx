@@ -14,7 +14,6 @@ import {
   ListChecks,
   X,
   Pencil,
-  Timer,
   Flame,
   AlertCircle,
 } from 'lucide-react';
@@ -58,7 +57,6 @@ interface TasksGoalsViewProps {
   onUpdateGoal: (id: string, patch: Partial<GoalItem>) => void;
   onDeleteGoal: (id: string) => void;
   onOpenTaskOnCalendar: (dateStr: string) => void;
-  onStartFocus?: (taskId: string) => void;
   habits?: HabitItem[];
   onAddHabit?: (habit: Omit<HabitItem, 'id' | 'createdAt' | 'completedDates'>) => HabitItem;
   onToggleHabit?: (id: string, dateStr: string) => void;
@@ -89,7 +87,6 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
   onUpdateGoal,
   onDeleteGoal,
   onOpenTaskOnCalendar,
-  onStartFocus,
   habits = [],
   onAddHabit,
   onToggleHabit,
@@ -623,15 +620,6 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                           </span>
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
-                          {onStartFocus && t.status !== 'completed' && (
-                            <button
-                              onClick={() => onStartFocus(t.id)}
-                              className="p-1 rounded text-violet-600 hover:bg-violet-50 dark:hover:bg-violet-950/40 cursor-pointer"
-                              title={lang === 'vi' ? 'Bắt đầu Focus' : 'Start Focus'}
-                            >
-                              <Timer className="w-3.5 h-3.5" />
-                            </button>
-                          )}
                           <button
                             onClick={() => handleDeleteTaskWithNotify(t)}
                             className="p-1 text-gray-400 hover:text-rose-600 cursor-pointer"
@@ -689,15 +677,6 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                           </span>
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
-                          {onStartFocus && t.status !== 'completed' && (
-                            <button
-                              onClick={() => onStartFocus(t.id)}
-                              className="p-1 rounded text-violet-600 hover:bg-violet-50 dark:hover:bg-violet-950/40 cursor-pointer"
-                              title={lang === 'vi' ? 'Bắt đầu Focus' : 'Start Focus'}
-                            >
-                              <Timer className="w-3.5 h-3.5" />
-                            </button>
-                          )}
                           <button
                             onClick={() => handleDeleteTaskWithNotify(t)}
                             className="p-1 text-gray-400 hover:text-rose-600 cursor-pointer"
@@ -1067,20 +1046,6 @@ export const TasksGoalsView: React.FC<TasksGoalsViewProps> = ({
                               className="text-xs min-h-11 px-1.5 py-1 rounded text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-medium cursor-pointer"
                             >
                               {lang === 'vi' ? 'Xem trên Lịch' : 'View on Calendar'}
-                            </button>
-                          )}
-                          {task.status !== 'completed' && onStartFocus && (
-                            <button
-                              onClick={() => onStartFocus(task.id)}
-                              className="text-xs min-h-11 px-2 py-1 rounded text-violet-600 dark:text-violet-400 bg-violet-50 dark:bg-violet-950/40 hover:bg-violet-100 dark:hover:bg-violet-900/50 font-medium cursor-pointer flex items-center gap-1 transition-colors"
-                              title={
-                                lang === 'vi'
-                                  ? 'Bắt đầu phiên tập trung Pomodoro cho công việc này'
-                                  : 'Start Pomodoro focus session for this task'
-                              }
-                            >
-                              <Timer className="w-2.5 h-2.5" />
-                              <span>{lang === 'vi' ? 'Tập trung' : 'Focus'}</span>
                             </button>
                           )}
                           {task.status !== 'completed' && (!task.startTime || !task.dueDate) && (
