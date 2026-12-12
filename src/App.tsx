@@ -36,7 +36,6 @@ import {
   resolveNonConflictingSlot,
 } from './utils/calendarUtils';
 
-const Scene = lazy(() => import('./Scene').then((m) => ({ default: m.Scene })));
 const LandingPage = lazy(() => import('./components/LandingPage').then((m) => ({ default: m.LandingPage })));
 const TimeAnalyticsView = lazy(() =>
   import('./components/analytics/TimeAnalyticsView').then((m) => ({ default: m.TimeAnalyticsView }))
@@ -193,10 +192,6 @@ export default function App() {
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
   const [loginModalMode, setLoginModalMode] = useState<'login' | 'register'>('login');
   const [view, setView] = useState<CalendarViewType>(() => {
-    if (typeof window !== 'undefined' && window.location.hash === '#scene') {
-      return 'scene';
-    }
-
     const appShell = isAppShellEnvironment();
     const verified = verifyZenoxSession();
     const enteredWorkspace =
@@ -2541,39 +2536,6 @@ export default function App() {
   }, [productivity.bodyPoints, productivity.ctgProfile.goal, lang]);
 
   const calendarSwipeStartRef = useRef<{ x: number; y: number } | null>(null);
-
-  if (view === 'scene') {
-    return (
-      <div className="w-screen h-dvh bg-[#070205] flex flex-col items-center justify-center p-4 relative overflow-hidden select-none">
-        <button
-          onClick={() => setView('dashboard')}
-          className="absolute top-6 left-6 z-50 flex items-center gap-2 px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-semibold backdrop-blur-xl border border-white/20 transition-all cursor-pointer"
-        >
-          ← Quay lại Trang Chủ
-        </button>
-
-        <div className="text-center mb-6 max-w-md">
-          <span className="text-[11px] font-mono tracking-widest text-emerald-400 uppercase bg-emerald-500/10 border border-emerald-500/30 px-3 py-1 rounded-full">
-            ThreeUI Component
-          </span>
-          <h2 className="text-2xl sm:text-3xl font-bold text-white mt-3">SkeuomorphicToggleCollection (Shader)</h2>
-          <p className="text-xs text-zinc-400 mt-1">
-            A raw-WebGL switch drawn entirely in one fragment pass: plasma interior, streaming sparks, chromatic bloom, and a pointer-lit thumb.
-          </p>
-        </div>
-
-        <div className="w-full max-w-[540px] h-[340px] sm:h-[380px] rounded-3xl overflow-hidden border border-white/15 shadow-[0_20px_80px_rgba(0,0,0,0.9),0_0_60px_rgba(225,29,72,0.25)] bg-[#0a0a0a]">
-          <Suspense fallback={<ChunkFallback />}>
-            <Scene
-              syncState={syncState}
-              lastSyncedTime={lastSyncedTime}
-              onSync={() => runLiveSyncCheck(false)}
-            />
-          </Suspense>
-        </div>
-      </div>
-    );
-  }
 
   if (isIosGoogleAuthRelayMode) {
     return (

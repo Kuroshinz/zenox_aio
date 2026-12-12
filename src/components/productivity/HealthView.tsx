@@ -2,10 +2,6 @@ import { CalendarEvent } from '../../types/calendar';
 import React, { useMemo, useState, useEffect, lazy, Suspense } from 'react';
 import {
   HeartPulse,
-  Footprints,
-  Droplets,
-  Moon,
-  Flame,
   Scale,
   Dumbbell,
   Plus,
@@ -18,8 +14,6 @@ import {
   User,
   Compass,
   Sparkles,
-  Zap,
-  TrendingDown,
   TrendingUp,
   ChevronRight,
   ChevronLeft,
@@ -239,6 +233,7 @@ export const HealthView: React.FC<HealthViewProps> = ({
   onScheduleSessionToCalendar,
   onClearWorkoutEventsFromCalendar,
 }) => {
+  const [showOverviewDetails, setShowOverviewDetails] = useState(false);
   const [activeSubTab, setActiveSubTab] = useState<SubTab>(() => {
     const saved = localStorage.getItem('vortex_health_subtab');
     if (saved && ['overview', 'progress', 'roadmap', 'inbody', 'training', 'nutrition', 'profile'].includes(saved)) {
@@ -379,30 +374,6 @@ export const HealthView: React.FC<HealthViewProps> = ({
     );
   }, [ctgPeriodizedRoadmap, onUpdateCtgPeriodizedRoadmap, onUpdateNutritionSettings, onUpdateCtgProfile, nutritionSettings?.overrides]);
 
-  const activePhaseDaysElapsed = useMemo(() => {
-    if (!ctgActivePhase?.startDate) return 0;
-    const start = parseVnDate(ctgActivePhase.startDate);
-    const startMs = start.getTime();
-    if (!Number.isFinite(startMs)) return 0;
-    const now = new Date();
-    now.setHours(0, 0, 0, 0);
-    start.setHours(0, 0, 0, 0);
-    const diffDays = Math.round((now.getTime() - start.getTime()) / 86_400_000);
-    return Math.max(0, Number.isFinite(diffDays) ? diffDays : 0);
-  }, [ctgActivePhase]);
-
-  const activePhaseDaysRemaining = useMemo(() => {
-    if (!ctgActivePhase?.endDate) return 0;
-    const end = parseVnDate(ctgActivePhase.endDate);
-    const endMs = end.getTime();
-    if (!Number.isFinite(endMs)) return 0;
-    const now = new Date();
-    now.setHours(0, 0, 0, 0);
-    end.setHours(0, 0, 0, 0);
-    const diffDays = Math.round((end.getTime() - now.getTime()) / 86_400_000);
-    return Math.max(0, Number.isFinite(diffDays) ? diffDays : 0);
-  }, [ctgActivePhase]);
-
   // Macro Ring geometry
   const pCal = (effectiveLog.protein || 0) * 4;
   const cCal = (effectiveLog.carbs || 0) * 4;
@@ -417,10 +388,9 @@ export const HealthView: React.FC<HealthViewProps> = ({
   const currentWeight = useMemo(() => latestMeasuredWeight(bodyPoints, healthLogs), [bodyPoints, healthLogs])
     || ctgProfile.targetWeightKg || 65;
   const effectiveWeight = effectiveLog.weightKg || currentWeight;
-  const estimatedTdee = tdee(ctgProfile, effectiveWeight);
-  const totalBurned = estimatedTdee + (effectiveLog.caloriesBurned || 0);
-  const currentIn = effectiveLog.caloriesIn || 0;
-  const netEnergy = currentIn > 0 ? currentIn - totalBurned : null;
+  const selectedMeasuredWeight = useMemo(() => latestMeasuredWeight(
+    bodyPoints.filter((point) => point.date === selectedDate), [selectedLog],
+  ), [bodyPoints, selectedDate, selectedLog]);
 
   const activePhaseGoal: Goal = ctgActivePhase
     ? ctgActivePhase.phaseType === 'bulk'
@@ -434,13 +404,14 @@ export const HealthView: React.FC<HealthViewProps> = ({
     : baseDailyMacroTargets(tdee(ctgProfile, currentWeight), currentWeight, activePhaseGoal, nutritionSettings, ctgActivePhase);
   const targetCalories = targets.kcal;
   const targetProteinG = targets.protein;
-  const healthScore = useMemo(() => calculateDailyHealthScore(
+  const detailsActive = showOverviewDetails && activeSubTab === 'overview';
+  const healthScore = useMemo(() => detailsActive ? calculateDailyHealthScore(
     effectiveLog, healthProfile.dailySteps || 8000, healthProfile.dailyWaterMl || 2500, targetCalories, targetProteinG,
-  ), [effectiveLog, healthProfile, targetCalories, targetProteinG]);
+  ) : null, [detailsActive, effectiveLog, healthProfile, targetCalories, targetProteinG]);
 
   const dailyEnergyBalance = useMemo(
     () =>
-      calculateDailyEnergyBalance({
+      detailsActive ? calculateDailyEnergyBalance({
         date: selectedDate,
         weightKg: effectiveWeight,
         bodyFatPct: ctgProfile.targetBodyFatPct || 15,
@@ -449,31 +420,31 @@ export const HealthView: React.FC<HealthViewProps> = ({
         sportSessions: sportSessions || [],
         healthLogs: healthLogs || [],
         targetKcal: targetCalories,
-      }),
-    [selectedDate, effectiveWeight, ctgProfile.targetBodyFatPct, meals, workoutSessions, sportSessions, healthLogs, ctgActivePhase, targetCalories]
+      }) : null,
+    [detailsActive, selectedDate, effectiveWeight, ctgProfile.targetBodyFatPct, meals, workoutSessions, sportSessions, healthLogs, ctgActivePhase, targetCalories]
   );
 
   const weightWindowStats = useMemo(
-    () => calculateWeightWindowStats(bodyPoints || [], healthLogs || [], effectiveWeight, selectedDate),
-    [bodyPoints, healthLogs, effectiveWeight, selectedDate]
+    () => detailsActive ? calculateWeightWindowStats(bodyPoints || [], healthLogs || [], effectiveWeight, selectedDate) : null,
+    [detailsActive, bodyPoints, healthLogs, effectiveWeight, selectedDate]
   );
 
   const weeklyCorrelation = useMemo(
     () =>
-      calculateWeeklyCorrelationSeries({
+      detailsActive ? calculateWeeklyCorrelationSeries({
         todayDateStr: selectedDate,
         weeksCount: 4,
         bodyPoints: bodyPoints || [],
         meals: meals || [],
         workoutSessions: workoutSessions || [],
         sportSessions: sportSessions || [],
-      }),
-    [selectedDate, bodyPoints, meals, workoutSessions, sportSessions]
+      }) : [],
+    [detailsActive, selectedDate, bodyPoints, meals, workoutSessions, sportSessions]
   );
 
   const fixNextActions = useMemo(
     () =>
-      generateHealthFixNextActions({
+      detailsActive ? generateHealthFixNextActions({
         todayStr: selectedDate,
         dayMeals: (meals || []).filter((m) => m.date === selectedDate),
         targetProteinG: targetProteinG,
@@ -483,8 +454,8 @@ export const HealthView: React.FC<HealthViewProps> = ({
         bodyPoints: bodyPoints || [],
         calendarEvents: events || [],
         awayMode: ctgProfile.awayMode,
-      }),
-    [selectedDate, meals, targetProteinG, ctgActivePhase, targetCalories, plannedSessions, customExercises, bodyPoints, events, ctgProfile.awayMode]
+      }) : [],
+    [detailsActive, selectedDate, meals, targetProteinG, ctgActivePhase, targetCalories, plannedSessions, customExercises, bodyPoints, events, ctgProfile.awayMode]
   );
 
   const [hoveredJourneyDay, setHoveredJourneyDay] = useState<string | null>(null);
@@ -492,7 +463,7 @@ export const HealthView: React.FC<HealthViewProps> = ({
   const [journeyCursorDate, setJourneyCursorDate] = useState<string>(() => formatDateString(new Date()));
   const journeyHeatmap = useMemo(
     () =>
-      calculatePhaseJourneyHeatmap({
+      detailsActive ? calculatePhaseJourneyHeatmap({
         trainingStartDate: ctgProfile.trainingStartDate,
         activePhase: ctgActivePhase,
         workoutSessions,
@@ -503,8 +474,9 @@ export const HealthView: React.FC<HealthViewProps> = ({
         awayMode: ctgProfile.awayMode,
         todayDateStr: formatDateString(new Date()),
         weeksCount: 12,
-      }),
+      }) : null,
     [
+      detailsActive,
       ctgProfile.trainingStartDate,
       ctgProfile.awayMode,
       ctgActivePhase,
@@ -516,7 +488,7 @@ export const HealthView: React.FC<HealthViewProps> = ({
     ]
   );
   const journeyPeriodGrid = useMemo(() => {
-    if (journeyViewMode === 'journey') return null;
+    if (!journeyHeatmap || journeyViewMode === 'journey') return null;
     return buildJourneyCalendarPeriod({
       mode: journeyViewMode,
       cursorDateStr: journeyCursorDate,
@@ -532,8 +504,7 @@ export const HealthView: React.FC<HealthViewProps> = ({
   }, [
     journeyViewMode,
     journeyCursorDate,
-    journeyHeatmap.startDate,
-    journeyHeatmap.todayDate,
+    journeyHeatmap,
     workoutSessions,
     sportSessions,
     meals,
@@ -541,11 +512,12 @@ export const HealthView: React.FC<HealthViewProps> = ({
     healthLogs,
     ctgProfile.awayMode,
   ]);
-  const [startDateDraft, setStartDateDraft] = useState<string>(journeyHeatmap.startDate);
+  const [startDateDraft, setStartDateDraft] = useState<string>(ctgProfile.trainingStartDate || today);
   useEffect(() => {
-    setStartDateDraft(journeyHeatmap.startDate);
-  }, [journeyHeatmap.startDate]);
+    if (journeyHeatmap) setStartDateDraft(journeyHeatmap.startDate);
+  }, [journeyHeatmap?.startDate]);
   const hoveredJourneyCell = useMemo(() => {
+    if (!journeyHeatmap) return null;
     const targetDate = hoveredJourneyDay || journeyHeatmap.todayDate;
     if (journeyPeriodGrid) {
       const fromPeriod = journeyPeriodGrid.cells.find((c) => c.date === targetDate);
@@ -590,7 +562,7 @@ export const HealthView: React.FC<HealthViewProps> = ({
               const v = e.target.value === '' ? undefined : Number(e.target.value);
               patchLog({ [key]: v } as Partial<HealthDayLog>);
             }}
-            className="w-full text-xs px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-white/[0.1] bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 font-semibold"
+            className="w-full min-w-0 min-h-11 text-base sm:text-sm px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-white/[0.1] bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 font-semibold"
           />
           <span className="text-[10px] text-gray-400 shrink-0 w-8">{unit}</span>
         </div>
@@ -617,49 +589,6 @@ export const HealthView: React.FC<HealthViewProps> = ({
     setWoCalories('');
     setShowWorkoutForm(false);
   };
-
-  const metricCards = [
-    {
-      label: lang === 'vi' ? 'Số bước chân' : 'Steps',
-      value: (selectedLog.steps || 0).toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-US'),
-      hint: `/ ${healthProfile.dailySteps.toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-US')}`,
-      percent: healthProfile.dailySteps > 0 ? Math.round(((selectedLog.steps || 0) / healthProfile.dailySteps) * 100) : 0,
-      icon: Footprints,
-      color: '#039BE5',
-      cls: 'text-sky-600 dark:text-sky-400 bg-sky-50 dark:bg-sky-950/40',
-    },
-    {
-      label: lang === 'vi' ? 'Nước uống' : 'Water',
-      value: `${selectedLog.waterMl || 0}`,
-      hint: `ml / ${healthProfile.dailyWaterMl} ml`,
-      percent:
-        healthProfile.dailyWaterMl > 0 ? Math.round(((selectedLog.waterMl || 0) / healthProfile.dailyWaterMl) * 100) : 0,
-      icon: Droplets,
-      color: '#29B6F6',
-      cls: 'text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40',
-    },
-    {
-      label: lang === 'vi' ? 'Giấc ngủ' : 'Sleep',
-      value: `${selectedLog.sleepHours || 0}`,
-      hint: `h / ${healthProfile.dailySleepHours} h`,
-      percent:
-        healthProfile.dailySleepHours > 0
-          ? Math.round(((selectedLog.sleepHours || 0) / healthProfile.dailySleepHours) * 100)
-          : 0,
-      icon: Moon,
-      color: '#7986CB',
-      cls: 'text-rose-500 dark:text-rose-400 bg-rose-950/30 dark:bg-rose-950/40',
-    },
-    {
-      label: lang === 'vi' ? 'Calo tiêu thụ' : 'Calories burned',
-      value: `${selectedLog.caloriesBurned || 0}`,
-      hint: lang === 'vi' ? 'kcal hôm nay' : 'kcal today',
-      percent: 0,
-      icon: Flame,
-      color: '#F4511E',
-      cls: 'text-orange-600 dark:text-orange-400 bg-orange-50 dark:bg-orange-950/40',
-    },
-  ];
 
   const recentWorkouts = useMemo(
     () => [...workouts].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt).slice(0, 8),
@@ -865,25 +794,12 @@ export const HealthView: React.FC<HealthViewProps> = ({
     <div className="flex-1 flex flex-col w-full min-w-0 lg:h-full lg:overflow-y-auto lg:overflow-x-hidden bg-slate-50 dark:bg-transparent p-0 sm:p-5 lg:p-8 select-none">
       {/* ZENOX Brand Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4 mb-3 sm:mb-6">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-extrabold text-xl sm:text-2xl md:text-3xl tracking-tight text-slate-900 dark:text-white">
-              ZEN<span className="text-rose-600 dark:text-rose-400">OX</span>
-            </span>
-            <span className="inline-flex items-center whitespace-nowrap text-[10px] font-extrabold tracking-wider uppercase bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800 px-2.5 py-0.5 rounded-full shrink-0">
-              HEALTH & MACRO
-            </span>
-          </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            {lang === 'vi'
-              ? 'Ăn món Việt, vẫn xuống mỡ — Lộ trình tập luyện & dinh dưỡng cá nhân hóa.'
-              : 'Vietnamese diet fitness — Personalized training & nutrition roadmap.'}
-          </p>
-        </div>
+        <h2 className="font-bold text-xl sm:text-2xl text-slate-900 dark:text-white">{lang === 'vi' ? 'Thể hình' : 'Fitness'}</h2>
 
         <div className="flex flex-wrap items-center gap-2">
           <input
             type="date"
+            aria-label={lang === 'vi' ? 'Ngày theo dõi' : 'Tracking date'}
             value={selectedDate}
             onChange={(e) => setSelectedDate(e.target.value)}
             className="text-base sm:text-xs px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 dark:[color-scheme:dark] text-slate-700 dark:text-slate-200"
@@ -1075,176 +991,434 @@ export const HealthView: React.FC<HealthViewProps> = ({
 
       {activeSubTab === 'overview' && (
         <div className="w-full shrink-0 flex flex-col">
-          {/* CTG Active Transformation Wave Banner */}
-          {ctgActivePhase ? (
-            <div className="bg-gradient-to-r from-rose-950/40 via-indigo-950/30 to-[#0b101b] border border-rose-500/40 rounded-2xl sm:rounded-3xl p-3 sm:p-5 mb-4 sm:mb-6 shadow-xl relative overflow-hidden space-y-3 sm:space-y-4 shrink-0 min-h-fit">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-white/10 pb-3">
-                <div className="flex items-start sm:items-center gap-2 sm:gap-3 min-w-0">
-                  <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-2xl bg-rose-500/20 border border-rose-500/30 text-rose-400 flex items-center justify-center shrink-0">
-                    <Compass className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                      <span className="inline-flex items-center text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30 min-w-0">
-                        Lộ Trình ZENOX Đang Chạy
-                      </span>
-                      <span className="text-[11px] sm:text-xs text-white/50 font-mono">
-                        {ctgActivePhase.startDate} – {ctgActivePhase.endDate}
-                      </span>
-                      <span className="text-[11px] text-emerald-400 font-bold font-mono">
-                        (Đã đi: {activePhaseDaysElapsed}d)
-                      </span>
-                      <span className="text-[11px] text-amber-400 font-semibold font-mono">
-                        (Còn ~{activePhaseDaysRemaining}d)
-                      </span>
-                    </div>
-                    <h3 className="text-base sm:text-lg font-black text-white mt-1">
-                      {ctgActivePhase.name}
-                      <span className="text-xs font-normal text-white/55 block sm:inline sm:ml-2">
-                        Mục tiêu: {ctgActivePhase.startWeightKg}kg ➔ {ctgActivePhase.targetWeightKg}kg (~{ctgActivePhase.targetBodyFatPct}% mỡ)
-                      </span>
-                    </h3>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-3 gap-1.5 w-full md:w-auto md:flex md:flex-wrap items-center md:gap-2 shrink-0 md:self-center">
-                  <button
-                    type="button"
-                    onClick={() => setActiveSubTab('roadmap')}
-                    className="justify-center min-h-10 min-w-0 px-1 sm:px-3 py-1.5 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-white text-xs font-semibold cursor-pointer transition-colors flex items-center gap-1.5"
-                  >
-                    <span>Lộ Trình</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveSubTab('nutrition')}
-                    className="justify-center min-h-10 min-w-0 px-1 sm:px-3 py-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 text-xs font-semibold cursor-pointer transition-colors flex items-center gap-1.5"
-                  >
-                    <span>Dinh Dưỡng</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveSubTab('training')}
-                    className="justify-center min-h-10 min-w-0 px-1 sm:px-3 py-1.5 rounded-xl border border-orange-500/30 bg-orange-500/10 hover:bg-orange-500/20 text-orange-300 text-xs font-semibold cursor-pointer transition-colors flex items-center gap-1.5"
-                  >
-                    <span>Giáo Án</span>
-                  </button>
-                </div>
+          {/* Compact daily summary: one source of truth for today's targets. */}
+          <section className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/[0.03] p-3 sm:p-4 mb-4 space-y-3" aria-label={lang === 'vi' ? 'Kế hoạch hôm nay' : 'Today’s plan'}>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs text-slate-500 dark:text-slate-400">{lang === 'vi' ? 'Lộ trình hiện tại' : 'Current roadmap'}</p>
+                <h3 className="font-bold text-sm sm:text-base break-words text-slate-900 dark:text-white">{ctgActivePhase?.name || (lang === 'vi' ? 'Chưa có lộ trình' : 'No active roadmap')}</h3>
+                {ctgActivePhase && <p className="text-xs text-slate-500 dark:text-slate-400 font-mono mt-1">{ctgActivePhase.startDate} – {ctgActivePhase.endDate}</p>}
               </div>
-
-              {/* Quick 3 Pillar stats */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3 text-xs">
-                <div className="p-3 rounded-2xl bg-white/5 border border-white/5 space-y-1">
-                  <span className="text-[10px] text-white/40 uppercase font-bold block">Cân nặng & Mục tiêu</span>
-                  <div className="text-base font-bold font-mono text-white">
-                    {selectedLog.weightKg || ctgActivePhase.startWeightKg} <span className="text-xs text-white/40 font-normal">/ {ctgActivePhase.targetWeightKg} kg</span>
-                  </div>
-                </div>
-
-                <div className="col-span-2 order-last sm:col-span-1 sm:order-none min-w-0 p-2.5 sm:p-3 rounded-2xl bg-white/5 border border-white/5 space-y-1">
-                  <span className="text-[10px] text-white/40 uppercase font-bold block">Mục tiêu dinh dưỡng</span>
-                  <div className="text-base font-bold font-mono text-rose-300">
-                    {ctgActivePhase.targetKcal.toLocaleString('vi-VN')} kcal <span className="text-xs text-white/50 font-normal">({ctgActivePhase.macros.protein}g P / {ctgActivePhase.macros.carbs}g C / {ctgActivePhase.macros.fat}g F)</span>
-                  </div>
-                </div>
-
-                <div className="p-3 rounded-2xl bg-white/5 border border-white/5 space-y-1">
-                  <span className="text-[10px] text-white/40 uppercase font-bold block">Khối nạc LBM & FFMI</span>
-                  <div className="text-base font-bold font-mono text-emerald-400">
-                    {ctgActivePhase.targetLbmKg} kg <span className="text-xs text-white/50 font-normal">(FFMI {ctgActivePhase.targetFfmi})</span>
-                  </div>
-                </div>
+              <button type="button" onClick={() => setActiveSubTab('roadmap')} className="min-h-10 px-3 rounded-xl border border-slate-200 dark:border-white/10 text-xs font-semibold text-rose-600 dark:text-rose-300 shrink-0 cursor-pointer">{lang === 'vi' ? 'Xem lộ trình' : 'View roadmap'}</button>
+            </div>
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <div className="min-w-0 p-2.5 rounded-xl bg-slate-50 dark:bg-white/5">
+                <span className="text-slate-500 dark:text-slate-400 block">{lang === 'vi' ? 'Cân nặng' : 'Weight'}</span>
+                <strong className="text-sm text-slate-900 dark:text-white">{selectedMeasuredWeight ?? '—'}{selectedMeasuredWeight != null ? ' kg' : ''}</strong>
               </div>
-
-              {/* ZENOX Athlete Command Center Bar */}
-              <div className="pt-3 border-t border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
-                    <span className="text-white/50 text-[10px] uppercase font-mono font-bold">Hôm Nay:</span>
-                    {todayPlannedSession ? (
-                      <span className="font-bold text-white">
-                        🏋️ {todayPlannedSession.title} ({todayPlannedSession.prescriptions.length} bài)
-                      </span>
-                    ) : (
-                      <span className="font-semibold text-emerald-300">
-                        💤 Ngày Nghỉ Phục Hồi (Rest Day)
-                      </span>
-                    )}
-                  </div>
-
-                  <span className="text-white/20 hidden sm:inline">•</span>
-
-                  <div className="hidden sm:flex items-center gap-1.5 text-amber-300 font-mono text-[11px]">
-                    <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                    <span>
-                      {todayPlannedSession
-                        ? 'Carb Cycling: Nạp Refeed (+180 kcal) cho ngày tập'
-                        : 'Carb Cycling: Hạ Carb nhẹ tăng nhạy insulin'}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 self-start md:self-center shrink-0">
-                  {todayPlannedSession ? (
-                    <button
-                      type="button"
-                      onClick={() => setActiveSubTab('training')}
-                      className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-rose-600 to-orange-600 hover:from-rose-500 hover:to-orange-500 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-md shadow-rose-950/40 transition-all"
-                    >
-                      <Dumbbell className="w-3.5 h-3.5" />
-                      <span>Bắt Đầu Tập Ngay</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setActiveSubTab('nutrition')}
-                      className="px-3.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
-                    >
-                      <Utensils className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>Xem Bữa Ăn Hôm Nay</span>
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => setActiveSubTab('roadmap')}
-                    className="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-white/80 hover:text-white border border-white/10 text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors"
-                  >
-                    <span>Lộ Trình &amp; Thẻ InBody</span>
-                    <ChevronRight className="w-3 h-3" />
-                  </button>
-                </div>
+              <div className="min-w-0 p-2.5 rounded-xl bg-slate-50 dark:bg-white/5">
+                <span className="text-slate-500 dark:text-slate-400 block">{lang === 'vi' ? 'Mục tiêu ngày' : 'Daily target'}</span>
+                <strong className="text-sm text-slate-900 dark:text-white">{targets.kcal.toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-US')} kcal</strong>
               </div>
             </div>
-          ) : (
-            <div className="bg-gradient-to-r from-blue-900/20 via-indigo-950/20 to-transparent border border-rose-500/30 rounded-3xl p-4 sm:p-5 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shrink-0 min-h-fit min-w-0">
-              <div className="flex items-start sm:items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-2xl bg-rose-500/20 text-rose-400 flex items-center justify-center shrink-0">
-                  <Compass className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <h4 className="font-bold text-white text-sm leading-snug">
-                    {lang === 'vi' ? 'Chưa kích hoạt đại lộ trình chu kỳ ZENOX' : 'No active periodized ZENOX roadmap'}
-                  </h4>
-                  <p className="text-xs text-white/60 mt-0.5 leading-relaxed">
-                    {lang === 'vi'
-                      ? 'Tạo lộ trình phân kỳ nhiều giai đoạn (Bulk, Mini-cut, Cut) tối ưu hóa theo chiều cao và cân nặng cá nhân của bạn.'
-                      : 'Create a multi-phase Bulk / Mini-cut / Cut roadmap tailored to your real height and weight.'}
-                  </p>
-                </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-slate-600 dark:text-slate-300 min-w-0 break-words">{todayPlannedSession ? todayPlannedSession.title : (lang === 'vi' ? 'Chưa có buổi tập hôm nay' : 'No workout planned today')}</span>
+              <div className="grid grid-cols-2 gap-2 w-full sm:w-auto">
+                <button type="button" onClick={() => setActiveSubTab('training')} className="min-h-11 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-semibold px-3 cursor-pointer">{lang === 'vi' ? 'Mở buổi tập' : 'Open workout'}</button>
+                <button type="button" onClick={() => setActiveSubTab('nutrition')} className="min-h-11 rounded-xl border border-slate-200 dark:border-white/10 text-slate-800 dark:text-white font-semibold px-3 cursor-pointer">{lang === 'vi' ? 'Ghi bữa ăn' : 'Log meal'}</button>
               </div>
-              <button
-                type="button"
-                onClick={() => setActiveSubTab('roadmap')}
-                className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold transition-all shadow-md shrink-0 cursor-pointer flex items-center justify-center gap-1.5 w-full sm:w-auto"
+            </div>
+          </section>
+
+          <div className="bg-white dark:bg-white/[0.03] backdrop-blur-xl rounded-2xl border border-slate-200 dark:border-white/[0.08] shadow-xs p-4">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-[10px] font-semibold  text-slate-400">
+                {lang === 'vi' ? `Chỉ số ngày ${selectedDate}` : `Metrics for ${selectedDate}`}
+              </h3>
+              <span
+                className={`text-[9px] px-1.5 py-0.5 rounded-full font-semibold  ${
+                  selectedLog.source === 'google-fit'
+                    ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-300'
+                    : selectedLog.source === 'mock'
+                      ? 'bg-amber-50 text-amber-600 dark:bg-amber-950/40 dark:text-amber-300'
+                      : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                }`}
               >
-                <Zap className="w-3.5 h-3.5" />
-                <span>{lang === 'vi' ? 'Khởi Tạo Lộ Trình Ngay' : 'Create Roadmap'}</span>
+                {selectedLog.source === 'google-fit'
+                  ? 'Google Fit'
+                  : selectedLog.source === 'mock'
+                    ? lang === 'vi'
+                      ? 'Mô phỏng'
+                      : 'Mock'
+                    : lang === 'vi'
+                      ? 'Nhập tay'
+                      : 'Manual'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              {numericInput('weightKg', lang === 'vi' ? 'Cân nặng' : 'Weight', 'kg', 0.1, '67.5')}
+              {numericInput('caloriesIn', lang === 'vi' ? 'Calo nạp' : 'Calories in', 'kcal', 10, '2200')}
+              {numericInput('caloriesBurned', lang === 'vi' ? 'Calo đốt' : 'Calories out', 'kcal', 10, '2400')}
+              {numericInput('sleepHours', lang === 'vi' ? 'Giấc ngủ' : 'Sleep', 'h', 0.1, '7.5')}
+              {numericInput('steps', lang === 'vi' ? 'Số bước' : 'Steps', 'b', 100, '8000')}
+              {numericInput('waterMl', lang === 'vi' ? 'Nước' : 'Water', 'ml', 50, '2500')}
+              {numericInput('restingHrBpm', lang === 'vi' ? 'Nhịp tim nghỉ' : 'Resting HR', 'bpm', 1, '60')}
+              {numericInput('stressScore', lang === 'vi' ? 'Mức căng thẳng (1-5)' : 'Stress (1-5)', '/5', 1, '2')}
+            </div>
+
+            <div className="flex items-center gap-2 mt-3">
+              {[250, 500].map((delta) => (
+                <button
+                  key={delta}
+                  onClick={() => patchLog({ waterMl: Math.max(0, (selectedLog.waterMl || 0) + delta) })}
+                  className="flex-1 text-[11px] font-semibold px-2 py-1.5 rounded-lg border border-sky-200 dark:border-sky-900 bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-950/70 cursor-pointer"
+                >
+                  +{delta} ml
+                </button>
+              ))}
+              <button
+                onClick={() => patchLog({ steps: Math.max(0, (selectedLog.steps || 0) + 1000) })}
+                className="flex-1 text-[11px] font-semibold px-2 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-950/70 cursor-pointer"
+              >
+                +1.000 {lang === 'vi' ? 'bước' : 'steps'}
+              </button>
+              <button
+                onClick={() => patchLog({ waterMl: 0 })}
+                className="text-[11px] font-semibold px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                {lang === 'vi' ? 'Đặt lại' : 'Reset'}
               </button>
             </div>
-          )}
+          </div>
 
+      <section className="mt-4 rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/[0.03] p-3 sm:p-4">
+        <button type="button" aria-expanded={showOverviewDetails} aria-controls={showOverviewDetails ? 'health-overview-details' : undefined} onClick={() => setShowOverviewDetails((open) => !open)} className="flex w-full min-h-11 items-center justify-between gap-2 text-left text-sm font-semibold text-slate-900 dark:text-white cursor-pointer">
+          <span>{lang === 'vi' ? 'Hành trình & phân tích chi tiết' : 'Journey & detailed analysis'}<span className="block text-xs font-normal text-slate-500 dark:text-slate-400 mt-0.5">{lang === 'vi' ? 'Macro thủ công, nhật ký cũ, biểu đồ và chỉ số bổ sung' : 'Manual macros, previous logs, charts and additional metrics'}</span></span>
+          <ChevronRight aria-hidden="true" className={`w-4 h-4 shrink-0 ${showOverviewDetails ? 'rotate-90' : ''}`} />
+        </button>
+        {showOverviewDetails && journeyHeatmap && healthScore && dailyEnergyBalance && weightWindowStats && <div id="health-overview-details" className="mt-3 min-w-0 w-full">
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 mb-4 min-w-0">
+            <div className="xl:col-span-5 space-y-4 min-w-0">
+          {/* Macros & CTG Macro Ring */}
+          <div className="bg-white dark:bg-white/[0.03] backdrop-blur-xl rounded-2xl border border-slate-200 dark:border-white/[0.08] shadow-xs p-4">
+            <div className="flex items-center justify-between mb-3">
+              <div>
+                <h3 className="text-[10px] font-semibold  text-slate-400">
+                  {lang === 'vi' ? 'Dinh dưỡng & Tỉ lệ Macros' : 'Nutrition & Macro Ratio'}
+                </h3>
+                <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                  {intake.kcal === undefined ? (lang === 'vi' ? 'Chưa ghi kcal' : 'No calories logged') : `${intake.kcal} kcal`}
+                </span>
+              </div>
+            </div>
+
+            {/* ZENOX Macro Ring Visualization */}
+            <div className="flex items-center gap-4 py-2 border-y border-slate-100 dark:border-white/[0.08]/80 mb-3">
+              <div className="relative w-20 h-20 shrink-0">
+                <svg className="w-20 h-20 -rotate-90" viewBox="0 0 80 80">
+                  <circle cx="40" cy="40" r="34" stroke="currentColor" strokeWidth="7" fill="none" className="text-slate-100 dark:text-slate-800" />
+                  {/* Protein */}
+                  <circle
+                    cx="40"
+                    cy="40"
+                    r="34"
+                    stroke="#75c6ac"
+                    strokeWidth="7"
+                    fill="none"
+                    strokeDasharray={`${pLen} ${ringCircumference}`}
+                    strokeLinecap="round"
+                    className="transition-all duration-500"
+                  />
+                  {/* Carbs */}
+                  <circle
+                    cx="40"
+                    cy="40"
+                    r="34"
+                    stroke="#97f64f"
+                    strokeWidth="7"
+                    fill="none"
+                    strokeDasharray={`${cLen} ${ringCircumference}`}
+                    strokeDashoffset={-pLen}
+                    strokeLinecap="round"
+                    className="transition-all duration-500"
+                  />
+                  {/* Fat */}
+                  <circle
+                    cx="40"
+                    cy="40"
+                    r="34"
+                    stroke="#ff6025"
+                    strokeWidth="7"
+                    fill="none"
+                    strokeDasharray={`${fLen} ${ringCircumference}`}
+                    strokeDashoffset={-(pLen + cLen)}
+                    strokeLinecap="round"
+                    className="transition-all duration-500"
+                  />
+                </svg>
+                <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                  <span className="text-xs font-black font-mono leading-none text-slate-900 dark:text-slate-100">
+                    {intake.kcal ?? '—'}
+                  </span>
+                  <span className="text-[8px] uppercase font-bold text-slate-400">kcal</span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5 flex-1 text-center">
+                <div className="p-1.5 rounded-xl bg-[#75c6ac]/15 border border-[#75c6ac]/30">
+                  <div className="text-[9px] font-bold text-[#1f6b54] dark:text-[#75c6ac] uppercase">Đạm (P)</div>
+                  <div className="text-xs font-black font-mono text-slate-900 dark:text-slate-100">{effectiveLog.protein || 0}g</div>
+                  <div className="text-[8px] text-slate-400 font-mono">/{targetProteinG}g</div>
+                </div>
+
+                <div className="p-1.5 rounded-xl bg-[#97f64f]/15 border border-[#97f64f]/30">
+                  <div className="text-[9px] font-bold text-[#4c8024] dark:text-[#97f64f] uppercase">Carbs (C)</div>
+                  <div className="text-xs font-black font-mono text-slate-900 dark:text-slate-100">{effectiveLog.carbs || 0}g</div>
+                  <div className="text-[8px] text-slate-400 font-mono">/{targetCarbsG}g</div>
+                </div>
+
+                <div className="p-1.5 rounded-xl bg-[#ff6025]/15 border border-[#ff6025]/30">
+                  <div className="text-[9px] font-bold text-[#b33900] dark:text-[#ff804d] uppercase">Béo (F)</div>
+                  <div className="text-xs font-black font-mono text-slate-900 dark:text-slate-100">{effectiveLog.fat || 0}g</div>
+                  <div className="text-[8px] text-slate-400 font-mono">/{targetFatG}g</div>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 mb-3">
+              {[
+                { key: 'protein' as const, label: 'Protein', color: '#75c6ac' },
+                { key: 'carbs' as const, label: 'Carbs', color: '#97f64f' },
+                { key: 'fat' as const, label: 'Fat', color: '#ff6025' },
+              ].map((m) => (
+                <label key={m.key} className="block">
+                  <span className="text-[10px] font-semibold " style={{ color: m.color }}>
+                    {m.label}
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={selectedLog[m.key] ?? ''}
+                    placeholder={intake.sources[m.key] === 'meal' ? String(intake[m.key]) : undefined}
+                    onChange={(e) => {
+                      const v = e.target.value === '' ? undefined : Number(e.target.value);
+                      patchLog({ [m.key]: v } as Partial<HealthDayLog>);
+                    }}
+                    className="mt-1 w-full text-xs px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100"
+                  />
+                  <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                    {intake.sources[m.key] === 'meal' ? (lang === 'vi' ? 'Từ bữa ăn' : 'From meals')
+                      : intake.sources[m.key] === 'manual' ? (lang === 'vi' ? 'Nhập tay' : 'Manual') : null}
+                  </span>
+                </label>
+              ))}
+            </div>
+
+            <StackedBar
+              segments={[
+                { value: effectiveLog.protein || 0, color: '#75c6ac', label: 'Protein' },
+                { value: effectiveLog.carbs || 0, color: '#97f64f', label: 'Carbs' },
+                { value: effectiveLog.fat || 0, color: '#ff6025', label: 'Fat' },
+              ]}
+              height={8}
+            />
+
+            <div className="flex items-center justify-between mt-2 text-[10px] text-slate-400">
+              <span>
+                {macros.protein}% Đạm · {macros.carbs}% Carbs · {macros.fat}% Béo
+              </span>
+              <span className="font-mono">
+                {macroTotal > 0 ? (lang === 'vi' ? `Ước tính từ macro ${macroTotal} kcal` : `Estimated from macros ${macroTotal} kcal`)
+                  : lang === 'vi' ? 'Chưa có dữ liệu' : 'No data'}
+              </span>
+            </div>
+          </div>
+
+          {/* BMI / profile */}
+          <div className="bg-white dark:bg-white/[0.03] backdrop-blur-xl rounded-2xl border border-slate-200 dark:border-white/[0.08] shadow-xs p-4">
+            <h3 className="text-[10px] font-semibold  text-slate-400 mb-3">
+              {lang === 'vi' ? 'Chỉ số cơ thể' : 'Body metrics'}
+            </h3>
+            <div className="flex items-center gap-4">
+              <div className="w-14 h-14 rounded-2xl bg-rose-50 dark:bg-rose-950/40 flex flex-col items-center justify-center shrink-0">
+                <Scale className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+                <span className="text-sm font-bold text-rose-600 dark:text-rose-400">{currentBmi || '—'}</span>
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  BMI · {bmiLabel(currentBmi, lang)}
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5">
+                  {lang === 'vi' ? 'Chiều cao' : 'Height'} {healthProfile.heightCm} cm ·{' '}
+                  {lang === 'vi' ? 'Mục tiêu' : 'Target'} {healthProfile.targetWeightKg || '—'} kg
+                </div>
+                <div className="mt-2 flex items-center gap-2">
+                  <input
+                    type="number"
+                    min={100}
+                    step={1}
+                    value={healthProfile.heightCm}
+                    onChange={(e) => onUpdateHealthProfile({ heightCm: Number(e.target.value) || 0 })}
+                    className="w-20 text-xs px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100"
+                  />
+                  <span className="text-[10px] text-slate-400">cm</span>
+                  <input
+                    type="number"
+                    min={0}
+                    step={0.1}
+                    value={healthProfile.targetWeightKg ?? ''}
+                    onChange={(e) => onUpdateHealthProfile({ targetWeightKg: Number(e.target.value) || undefined })}
+                    className="w-20 text-xs px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100"
+                  />
+                  <span className="text-[10px] text-slate-400">kg</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Right: charts + workouts */}
+        <div className="xl:col-span-7 space-y-4">
+          <div className="bg-white dark:bg-white/[0.03] backdrop-blur-xl rounded-2xl border border-slate-200 dark:border-white/[0.08] shadow-xs p-4">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-[10px] font-semibold  text-slate-400">
+                {lang === 'vi' ? 'Xu hướng cân nặng (30 ngày)' : 'Weight trend (30 days)'}
+              </h3>
+              <span className="text-[10px] text-slate-400 font-mono">
+                {lang === 'vi' ? 'TB 7 ngày' : '7-day avg'}: {averages.steps.toLocaleString()} b ·{' '}
+                {averages.sleepHours}h
+              </span>
+            </div>
+            <LineChart
+              data={trend.map((row) => ({ label: row.date.slice(5), value: row.weightKg }))}
+              height={150}
+              color="#E11D48"
+              formatValue={(v) => `${v} kg`}
+              emptyLabel={lang === 'vi' ? 'Chưa có dữ liệu cân nặng' : 'No weight data'}
+            />
+          </div>
+
+          <div className="bg-white dark:bg-white/[0.03] backdrop-blur-xl rounded-2xl border border-slate-200 dark:border-white/[0.08] shadow-xs p-4">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-[10px] font-semibold  text-gray-400 flex items-center gap-1.5">
+                <Dumbbell className="w-3.5 h-3.5" />
+                {lang === 'vi' ? 'Lịch sử tập luyện' : 'Workout log'}
+              </h3>
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] text-gray-400">
+                  {lang === 'vi' ? 'Tuần này' : 'This week'}: {weeklyWorkoutMinutes} min
+                </span>
+                <button
+                  onClick={() => setShowWorkoutForm((v) => !v)}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  {lang === 'vi' ? 'Thêm' : 'Add'}
+                </button>
+              </div>
+            </div>
+
+            {showWorkoutForm && (
+              <form onSubmit={handleSubmitWorkout} className="mb-3 p-3 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-gray-50/60 dark:bg-gray-800/40">
+                <div className="grid grid-cols-2 md:grid-cols-6 gap-2">
+                  <input
+                    className="col-span-2 text-xs px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-white/[0.1] bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100"
+                    placeholder={lang === 'vi' ? 'Tên bài tập' : 'Workout name'}
+                    value={woName}
+                    onChange={(e) => setWoName(e.target.value)}
+                  />
+                  <select
+                    className="text-xs px-2 py-1.5 rounded-lg border border-gray-300 dark:border-white/[0.1] bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100"
+                    value={woType}
+                    onChange={(e) => setWoType(e.target.value as WorkoutType)}
+                  >
+                    {WORKOUT_TYPES.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {lang === 'vi' ? t.labelVi : t.labelEn}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="number"
+                    min={0}
+                    className="text-xs px-2 py-1.5 rounded-lg border border-gray-300 dark:border-white/[0.1] bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100"
+                    placeholder="min"
+                    value={woDuration}
+                    onChange={(e) => setWoDuration(e.target.value)}
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    className="text-xs px-2 py-1.5 rounded-lg border border-gray-300 dark:border-white/[0.1] bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100"
+                    placeholder="sets"
+                    value={woSets}
+                    onChange={(e) => setWoSets(e.target.value)}
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    className="text-xs px-2 py-1.5 rounded-lg border border-gray-300 dark:border-white/[0.1] bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100"
+                    placeholder="reps"
+                    value={woReps}
+                    onChange={(e) => setWoReps(e.target.value)}
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    className="col-span-2 md:col-span-1 text-xs px-2 py-1.5 rounded-lg border border-gray-300 dark:border-white/[0.1] bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100"
+                    placeholder="kcal"
+                    value={woCalories}
+                    onChange={(e) => setWoCalories(e.target.value)}
+                  />
+                  <button
+                    type="submit"
+                    className="col-span-2 md:col-span-1 px-2 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold cursor-pointer"
+                  >
+                    {lang === 'vi' ? 'Lưu' : 'Save'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowWorkoutForm(false)}
+                    className="px-2 py-1.5 rounded-lg border border-gray-300 dark:border-white/[0.1] text-[11px] font-semibold cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {recentWorkouts.length === 0 ? (
+              <p className="text-xs text-gray-400 py-6 text-center">
+                {lang === 'vi' ? 'Chưa có buổi tập nào.' : 'No workouts logged yet.'}
+              </p>
+            ) : (
+              <div className="divide-y divide-gray-100 dark:divide-gray-800 -mx-4">
+                {recentWorkouts.map((wo) => {
+                  const meta = WORKOUT_TYPES.find((t) => t.id === wo.type) || WORKOUT_TYPES[0];
+                  return (
+                    <div key={wo.id} className="flex items-center gap-3 px-4 py-2.5 group hover:bg-gray-50 dark:hover:bg-[#1e293b]">
+                      <span
+                        className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
+                        style={{ backgroundColor: `${meta.color}22`, color: meta.color }}
+                      >
+                        <Activity className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-semibold text-gray-900 dark:text-gray-100 truncate">{wo.name}</div>
+                        <div className="text-[10px] text-gray-400 truncate">
+                          {wo.date} · {lang === 'vi' ? meta.labelVi : meta.labelEn} · {wo.durationMin} min
+                          {wo.sets ? ` · ${wo.sets}×${wo.reps || 0}` : ''}
+                          {wo.caloriesBurned ? ` · ${wo.caloriesBurned} kcal` : ''}
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => onDeleteWorkout(wo.id)}
+                        className="p-1 rounded-lg text-gray-300 hover:text-rose-500 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                        aria-label={lang === 'vi' ? 'Xóa buổi tập' : 'Delete workout'}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+        </div>
+      </div>
           {/* Overview Training Journey & Phase Day Counter Heatmap */}
           <div className="bg-white dark:bg-[#070205] backdrop-blur-xl rounded-2xl border border-slate-200 dark:border-white/10 p-4 sm:p-5 mb-6 shadow-xs space-y-4 min-w-0">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-200 dark:border-white/[0.08] pb-3.5 min-w-0">
@@ -1948,546 +2122,8 @@ export const HealthView: React.FC<HealthViewProps> = ({
         </div>
       </div>
 
-      {/* Metric cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
-        {metricCards.map((card) => {
-          const Icon = card.icon;
-          return (
-            <div
-              key={card.label}
-              className="bg-white dark:bg-white/[0.03] backdrop-blur-xl p-3.5 rounded-2xl border border-slate-200 dark:border-white/[0.08] shadow-xs"
-            >
-              <div className="flex items-center gap-3">
-                <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${card.cls}`}>
-                  <Icon className="w-4.5 h-4.5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-[10px] font-semibold text-slate-400  truncate">
-                    {card.label}
-                  </div>
-                  <div className="text-base font-bold text-slate-900 dark:text-slate-100">
-                    {card.value}
-                    <span className="text-[10px] font-normal text-slate-400 ml-1">{card.hint}</span>
-                  </div>
-                </div>
-              </div>
-              {card.percent > 0 && (
-                <div className="mt-2.5">
-                  <ProgressBar percent={card.percent} color={card.color} height={5} />
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-        {/* Left: manual inputs */}
-        <div className="xl:col-span-5 space-y-4">
-          <div className="bg-white dark:bg-white/[0.03] backdrop-blur-xl rounded-2xl border border-slate-200 dark:border-white/[0.08] shadow-xs p-4">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-[10px] font-semibold  text-slate-400">
-                {lang === 'vi' ? `Chỉ số ngày ${selectedDate}` : `Metrics for ${selectedDate}`}
-              </h3>
-              <span
-                className={`text-[9px] px-1.5 py-0.5 rounded-full font-semibold  ${
-                  selectedLog.source === 'google-fit'
-                    ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-300'
-                    : selectedLog.source === 'mock'
-                      ? 'bg-amber-50 text-amber-600 dark:bg-amber-950/40 dark:text-amber-300'
-                      : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
-                }`}
-              >
-                {selectedLog.source === 'google-fit'
-                  ? 'Google Fit'
-                  : selectedLog.source === 'mock'
-                    ? lang === 'vi'
-                      ? 'Mô phỏng'
-                      : 'Mock'
-                    : lang === 'vi'
-                      ? 'Nhập tay'
-                      : 'Manual'}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              {numericInput('weightKg', lang === 'vi' ? 'Cân nặng' : 'Weight', 'kg', 0.1, '67.5')}
-              {numericInput('caloriesIn', lang === 'vi' ? 'Calo nạp' : 'Calories in', 'kcal', 10, '2200')}
-              {numericInput('caloriesBurned', lang === 'vi' ? 'Calo đốt' : 'Calories out', 'kcal', 10, '2400')}
-              {numericInput('sleepHours', lang === 'vi' ? 'Giấc ngủ' : 'Sleep', 'h', 0.1, '7.5')}
-              {numericInput('steps', lang === 'vi' ? 'Số bước' : 'Steps', 'b', 100, '8000')}
-              {numericInput('waterMl', lang === 'vi' ? 'Nước' : 'Water', 'ml', 50, '2500')}
-              {numericInput('restingHrBpm', lang === 'vi' ? 'Nhịp tim nghỉ' : 'Resting HR', 'bpm', 1, '60')}
-              {numericInput('stressScore', lang === 'vi' ? 'Mức căng thẳng (1-5)' : 'Stress (1-5)', '/5', 1, '2')}
-            </div>
-
-            <div className="flex items-center gap-2 mt-3">
-              {[250, 500].map((delta) => (
-                <button
-                  key={delta}
-                  onClick={() => patchLog({ waterMl: Math.max(0, (selectedLog.waterMl || 0) + delta) })}
-                  className="flex-1 text-[11px] font-semibold px-2 py-1.5 rounded-lg border border-sky-200 dark:border-sky-900 bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-950/70 cursor-pointer"
-                >
-                  +{delta} ml
-                </button>
-              ))}
-              <button
-                onClick={() => patchLog({ steps: Math.max(0, (selectedLog.steps || 0) + 1000) })}
-                className="flex-1 text-[11px] font-semibold px-2 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-950/70 cursor-pointer"
-              >
-                +1.000 {lang === 'vi' ? 'bước' : 'steps'}
-              </button>
-              <button
-                onClick={() => patchLog({ waterMl: 0 })}
-                className="text-[11px] font-semibold px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                {lang === 'vi' ? 'Đặt lại' : 'Reset'}
-              </button>
-            </div>
-          </div>
-
-          {/* Macros & CTG Macro Ring */}
-          <div className="bg-white dark:bg-white/[0.03] backdrop-blur-xl rounded-2xl border border-slate-200 dark:border-white/[0.08] shadow-xs p-4">
-            <div className="flex items-center justify-between mb-3">
-              <div>
-                <h3 className="text-[10px] font-semibold  text-slate-400">
-                  {lang === 'vi' ? 'Dinh dưỡng & Tỉ lệ Macros' : 'Nutrition & Macro Ratio'}
-                </h3>
-                <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                  {intake.kcal === undefined ? (lang === 'vi' ? 'Chưa ghi kcal' : 'No calories logged') : `${intake.kcal} kcal`}
-                </span>
-              </div>
-            </div>
-
-            {/* ZENOX Macro Ring Visualization */}
-            <div className="flex items-center gap-4 py-2 border-y border-slate-100 dark:border-white/[0.08]/80 mb-3">
-              <div className="relative w-20 h-20 shrink-0">
-                <svg className="w-20 h-20 -rotate-90" viewBox="0 0 80 80">
-                  <circle cx="40" cy="40" r="34" stroke="currentColor" strokeWidth="7" fill="none" className="text-slate-100 dark:text-slate-800" />
-                  {/* Protein */}
-                  <circle
-                    cx="40"
-                    cy="40"
-                    r="34"
-                    stroke="#75c6ac"
-                    strokeWidth="7"
-                    fill="none"
-                    strokeDasharray={`${pLen} ${ringCircumference}`}
-                    strokeLinecap="round"
-                    className="transition-all duration-500"
-                  />
-                  {/* Carbs */}
-                  <circle
-                    cx="40"
-                    cy="40"
-                    r="34"
-                    stroke="#97f64f"
-                    strokeWidth="7"
-                    fill="none"
-                    strokeDasharray={`${cLen} ${ringCircumference}`}
-                    strokeDashoffset={-pLen}
-                    strokeLinecap="round"
-                    className="transition-all duration-500"
-                  />
-                  {/* Fat */}
-                  <circle
-                    cx="40"
-                    cy="40"
-                    r="34"
-                    stroke="#ff6025"
-                    strokeWidth="7"
-                    fill="none"
-                    strokeDasharray={`${fLen} ${ringCircumference}`}
-                    strokeDashoffset={-(pLen + cLen)}
-                    strokeLinecap="round"
-                    className="transition-all duration-500"
-                  />
-                </svg>
-                <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                  <span className="text-xs font-black font-mono leading-none text-slate-900 dark:text-slate-100">
-                    {intake.kcal ?? '—'}
-                  </span>
-                  <span className="text-[8px] uppercase font-bold text-slate-400">kcal</span>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-1.5 flex-1 text-center">
-                <div className="p-1.5 rounded-xl bg-[#75c6ac]/15 border border-[#75c6ac]/30">
-                  <div className="text-[9px] font-bold text-[#1f6b54] dark:text-[#75c6ac] uppercase">Đạm (P)</div>
-                  <div className="text-xs font-black font-mono text-slate-900 dark:text-slate-100">{effectiveLog.protein || 0}g</div>
-                  <div className="text-[8px] text-slate-400 font-mono">/{targetProteinG}g</div>
-                </div>
-
-                <div className="p-1.5 rounded-xl bg-[#97f64f]/15 border border-[#97f64f]/30">
-                  <div className="text-[9px] font-bold text-[#4c8024] dark:text-[#97f64f] uppercase">Carbs (C)</div>
-                  <div className="text-xs font-black font-mono text-slate-900 dark:text-slate-100">{effectiveLog.carbs || 0}g</div>
-                  <div className="text-[8px] text-slate-400 font-mono">/{targetCarbsG}g</div>
-                </div>
-
-                <div className="p-1.5 rounded-xl bg-[#ff6025]/15 border border-[#ff6025]/30">
-                  <div className="text-[9px] font-bold text-[#b33900] dark:text-[#ff804d] uppercase">Béo (F)</div>
-                  <div className="text-xs font-black font-mono text-slate-900 dark:text-slate-100">{effectiveLog.fat || 0}g</div>
-                  <div className="text-[8px] text-slate-400 font-mono">/{targetFatG}g</div>
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2 mb-3">
-              {[
-                { key: 'protein' as const, label: 'Protein', color: '#75c6ac' },
-                { key: 'carbs' as const, label: 'Carbs', color: '#97f64f' },
-                { key: 'fat' as const, label: 'Fat', color: '#ff6025' },
-              ].map((m) => (
-                <label key={m.key} className="block">
-                  <span className="text-[10px] font-semibold " style={{ color: m.color }}>
-                    {m.label}
-                  </span>
-                  <input
-                    type="number"
-                    min={0}
-                    step={1}
-                    value={selectedLog[m.key] ?? ''}
-                    placeholder={intake.sources[m.key] === 'meal' ? String(intake[m.key]) : undefined}
-                    onChange={(e) => {
-                      const v = e.target.value === '' ? undefined : Number(e.target.value);
-                      patchLog({ [m.key]: v } as Partial<HealthDayLog>);
-                    }}
-                    className="mt-1 w-full text-xs px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100"
-                  />
-                  <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                    {intake.sources[m.key] === 'meal' ? (lang === 'vi' ? 'Từ bữa ăn' : 'From meals')
-                      : intake.sources[m.key] === 'manual' ? (lang === 'vi' ? 'Nhập tay' : 'Manual') : null}
-                  </span>
-                </label>
-              ))}
-            </div>
-
-            <StackedBar
-              segments={[
-                { value: effectiveLog.protein || 0, color: '#75c6ac', label: 'Protein' },
-                { value: effectiveLog.carbs || 0, color: '#97f64f', label: 'Carbs' },
-                { value: effectiveLog.fat || 0, color: '#ff6025', label: 'Fat' },
-              ]}
-              height={8}
-            />
-
-            <div className="flex items-center justify-between mt-2 text-[10px] text-slate-400">
-              <span>
-                {macros.protein}% Đạm · {macros.carbs}% Carbs · {macros.fat}% Béo
-              </span>
-              <span className="font-mono">
-                {macroTotal > 0 ? (lang === 'vi' ? `Ước tính từ macro ${macroTotal} kcal` : `Estimated from macros ${macroTotal} kcal`)
-                  : lang === 'vi' ? 'Chưa có dữ liệu' : 'No data'}
-              </span>
-            </div>
-          </div>
-
-          {/* ZENOX Energy Balance (Cân bằng năng lượng & Thâm hụt calo) */}
-          <div className="bg-white dark:bg-white/[0.03] backdrop-blur-xl rounded-2xl border border-slate-200 dark:border-white/[0.08] shadow-xs p-4">
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-orange-500/10 text-orange-500 flex items-center justify-center">
-                  <Flame className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 ">
-                    {lang === 'vi' ? 'Cân Bằng Năng Lượng' : 'Energy Balance'}
-                  </h3>
-                  <p className="text-[10px] text-slate-400">
-                    {lang === 'vi' ? 'Nạp vào vs Tiêu thụ (TDEE + Tập)' : 'Intake vs Total Burn (TDEE + Exercise)'}
-                  </p>
-                </div>
-              </div>
-              {netEnergy !== null && (
-                <span
-                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full  ${
-                    netEnergy < -100
-                      ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-300'
-                      : netEnergy > 100
-                        ? 'bg-amber-50 text-amber-600 dark:bg-amber-950/40 dark:text-amber-300'
-                        : 'bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-300'
-                  }`}
-                >
-                  {netEnergy < -100
-                    ? lang === 'vi'
-                      ? 'Thâm hụt calo'
-                      : 'Caloric Deficit'
-                    : netEnergy > 100
-                      ? lang === 'vi'
-                        ? 'Thặng dư calo'
-                        : 'Caloric Surplus'
-                      : lang === 'vi'
-                        ? 'Cân bằng duy trì'
-                        : 'Maintenance'}
-                </span>
-              )}
-            </div>
-
-            <div className="grid grid-cols-3 gap-2 p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/[0.08] text-center mb-3">
-              <div>
-                <div className="text-[10px] font-semibold text-slate-400 uppercase">Nạp vào</div>
-                <div className="text-base font-extrabold text-slate-900 dark:text-slate-100 font-mono">
-                  {currentIn} <span className="text-[10px] font-normal text-slate-400">kcal</span>
-                </div>
-              </div>
-              <div>
-                <div className="text-[10px] font-semibold text-slate-400 uppercase">Tiêu thụ</div>
-                <div className="text-base font-extrabold text-slate-900 dark:text-slate-100 font-mono">
-                  {totalBurned} <span className="text-[10px] font-normal text-slate-400">kcal</span>
-                </div>
-                <div className="text-[9px] text-slate-400 font-mono">TDEE {estimatedTdee} + Tập {effectiveLog.caloriesBurned || 0}</div>
-              </div>
-              <div>
-                <div className="text-[10px] font-semibold text-slate-400 uppercase">Chênh lệch (Net)</div>
-                <div
-                  className={`text-base font-extrabold font-mono ${
-                    netEnergy === null
-                      ? 'text-slate-400'
-                      : netEnergy < 0
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-amber-600 dark:text-amber-400'
-                  }`}
-                >
-                  {netEnergy === null ? '—' : `${netEnergy > 0 ? '+' : ''}${netEnergy}`}
-                  <span className="text-[10px] font-normal text-slate-400 ml-0.5">kcal</span>
-                </div>
-              </div>
-            </div>
-
-            {netEnergy !== null && currentIn > 0 && (
-              <div className="p-2.5 rounded-xl border border-dashed border-slate-200 dark:border-white/[0.08] text-xs">
-                <div className="flex items-center justify-between text-[11px] mb-1">
-                  <span className="text-slate-500 dark:text-slate-400 font-medium">
-                    {netEnergy < 0 ? '🔥 Tốc độ giảm mỡ ước tính:' : '⚡ Tốc độ tăng cân/cơ ước tính:'}
-                  </span>
-                  <span className="font-bold font-mono text-slate-900 dark:text-slate-100">
-                    ~{((Math.abs(netEnergy) * 7) / 7700).toFixed(2)} kg / tuần
-                  </span>
-                </div>
-                <p className="text-[10px] text-slate-400">
-                  {netEnergy < -100
-                    ? 'Thâm hụt năng lượng lành mạnh giúp kích hoạt đốt mỡ thừa mà vẫn bảo toàn khối cơ nạc.'
-                    : netEnergy > 100
-                      ? 'Thặng dư năng lượng tích cực hỗ trợ tối ưu việc tổng hợp protein và phát triển cơ bắp.'
-                      : 'Năng lượng cân bằng giúp duy trì thể trọng và thúc đẩy quá trình tái cấu trúc cơ thể.'}
-                </p>
-              </div>
-            )}
-          </div>
-
-          {/* BMI / profile */}
-          <div className="bg-white dark:bg-white/[0.03] backdrop-blur-xl rounded-2xl border border-slate-200 dark:border-white/[0.08] shadow-xs p-4">
-            <h3 className="text-[10px] font-semibold  text-slate-400 mb-3">
-              {lang === 'vi' ? 'Chỉ số cơ thể' : 'Body metrics'}
-            </h3>
-            <div className="flex items-center gap-4">
-              <div className="w-14 h-14 rounded-2xl bg-rose-50 dark:bg-rose-950/40 flex flex-col items-center justify-center shrink-0">
-                <Scale className="w-4 h-4 text-rose-600 dark:text-rose-400" />
-                <span className="text-sm font-bold text-rose-600 dark:text-rose-400">{currentBmi || '—'}</span>
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                  BMI · {bmiLabel(currentBmi, lang)}
-                </div>
-                <div className="text-[10px] text-slate-400 mt-0.5">
-                  {lang === 'vi' ? 'Chiều cao' : 'Height'} {healthProfile.heightCm} cm ·{' '}
-                  {lang === 'vi' ? 'Mục tiêu' : 'Target'} {healthProfile.targetWeightKg || '—'} kg
-                </div>
-                <div className="mt-2 flex items-center gap-2">
-                  <input
-                    type="number"
-                    min={100}
-                    step={1}
-                    value={healthProfile.heightCm}
-                    onChange={(e) => onUpdateHealthProfile({ heightCm: Number(e.target.value) || 0 })}
-                    className="w-20 text-xs px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100"
-                  />
-                  <span className="text-[10px] text-slate-400">cm</span>
-                  <input
-                    type="number"
-                    min={0}
-                    step={0.1}
-                    value={healthProfile.targetWeightKg ?? ''}
-                    onChange={(e) => onUpdateHealthProfile({ targetWeightKg: Number(e.target.value) || undefined })}
-                    className="w-20 text-xs px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100"
-                  />
-                  <span className="text-[10px] text-slate-400">kg</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Right: charts + workouts */}
-        <div className="xl:col-span-7 space-y-4">
-          <div className="bg-white dark:bg-white/[0.03] backdrop-blur-xl rounded-2xl border border-slate-200 dark:border-white/[0.08] shadow-xs p-4">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-[10px] font-semibold  text-slate-400">
-                {lang === 'vi' ? 'Xu hướng cân nặng (30 ngày)' : 'Weight trend (30 days)'}
-              </h3>
-              <span className="text-[10px] text-slate-400 font-mono">
-                {lang === 'vi' ? 'TB 7 ngày' : '7-day avg'}: {averages.steps.toLocaleString()} b ·{' '}
-                {averages.sleepHours}h
-              </span>
-            </div>
-            <LineChart
-              data={trend.map((row) => ({ label: row.date.slice(5), value: row.weightKg }))}
-              height={150}
-              color="#E11D48"
-              formatValue={(v) => `${v} kg`}
-              emptyLabel={lang === 'vi' ? 'Chưa có dữ liệu cân nặng' : 'No weight data'}
-            />
-          </div>
-
-          <div className="bg-white dark:bg-white/[0.03] backdrop-blur-xl rounded-2xl border border-slate-200 dark:border-white/[0.08] shadow-xs p-4">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-[10px] font-semibold  text-gray-400 flex items-center gap-1.5">
-                <Dumbbell className="w-3.5 h-3.5" />
-                {lang === 'vi' ? 'Lịch sử tập luyện' : 'Workout log'}
-              </h3>
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] text-gray-400">
-                  {lang === 'vi' ? 'Tuần này' : 'This week'}: {weeklyWorkoutMinutes} min
-                </span>
-                <button
-                  onClick={() => setShowWorkoutForm((v) => !v)}
-                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  {lang === 'vi' ? 'Thêm' : 'Add'}
-                </button>
-              </div>
-            </div>
-
-            {showWorkoutForm && (
-              <form onSubmit={handleSubmitWorkout} className="mb-3 p-3 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-gray-50/60 dark:bg-gray-800/40">
-                <div className="grid grid-cols-2 md:grid-cols-6 gap-2">
-                  <input
-                    className="col-span-2 text-xs px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-white/[0.1] bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100"
-                    placeholder={lang === 'vi' ? 'Tên bài tập' : 'Workout name'}
-                    value={woName}
-                    onChange={(e) => setWoName(e.target.value)}
-                  />
-                  <select
-                    className="text-xs px-2 py-1.5 rounded-lg border border-gray-300 dark:border-white/[0.1] bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100"
-                    value={woType}
-                    onChange={(e) => setWoType(e.target.value as WorkoutType)}
-                  >
-                    {WORKOUT_TYPES.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {lang === 'vi' ? t.labelVi : t.labelEn}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="number"
-                    min={0}
-                    className="text-xs px-2 py-1.5 rounded-lg border border-gray-300 dark:border-white/[0.1] bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100"
-                    placeholder="min"
-                    value={woDuration}
-                    onChange={(e) => setWoDuration(e.target.value)}
-                  />
-                  <input
-                    type="number"
-                    min={0}
-                    className="text-xs px-2 py-1.5 rounded-lg border border-gray-300 dark:border-white/[0.1] bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100"
-                    placeholder="sets"
-                    value={woSets}
-                    onChange={(e) => setWoSets(e.target.value)}
-                  />
-                  <input
-                    type="number"
-                    min={0}
-                    className="text-xs px-2 py-1.5 rounded-lg border border-gray-300 dark:border-white/[0.1] bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100"
-                    placeholder="reps"
-                    value={woReps}
-                    onChange={(e) => setWoReps(e.target.value)}
-                  />
-                  <input
-                    type="number"
-                    min={0}
-                    className="col-span-2 md:col-span-1 text-xs px-2 py-1.5 rounded-lg border border-gray-300 dark:border-white/[0.1] bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100"
-                    placeholder="kcal"
-                    value={woCalories}
-                    onChange={(e) => setWoCalories(e.target.value)}
-                  />
-                  <button
-                    type="submit"
-                    className="col-span-2 md:col-span-1 px-2 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold cursor-pointer"
-                  >
-                    {lang === 'vi' ? 'Lưu' : 'Save'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowWorkoutForm(false)}
-                    className="px-2 py-1.5 rounded-lg border border-gray-300 dark:border-white/[0.1] text-[11px] font-semibold cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {recentWorkouts.length === 0 ? (
-              <p className="text-xs text-gray-400 py-6 text-center">
-                {lang === 'vi' ? 'Chưa có buổi tập nào.' : 'No workouts logged yet.'}
-              </p>
-            ) : (
-              <div className="divide-y divide-gray-100 dark:divide-gray-800 -mx-4">
-                {recentWorkouts.map((wo) => {
-                  const meta = WORKOUT_TYPES.find((t) => t.id === wo.type) || WORKOUT_TYPES[0];
-                  return (
-                    <div key={wo.id} className="flex items-center gap-3 px-4 py-2.5 group hover:bg-gray-50 dark:hover:bg-[#1e293b]">
-                      <span
-                        className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
-                        style={{ backgroundColor: `${meta.color}22`, color: meta.color }}
-                      >
-                        <Activity className="w-4 h-4" />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs font-semibold text-gray-900 dark:text-gray-100 truncate">{wo.name}</div>
-                        <div className="text-[10px] text-gray-400 truncate">
-                          {wo.date} · {lang === 'vi' ? meta.labelVi : meta.labelEn} · {wo.durationMin} min
-                          {wo.sets ? ` · ${wo.sets}×${wo.reps || 0}` : ''}
-                          {wo.caloriesBurned ? ` · ${wo.caloriesBurned} kcal` : ''}
-                        </div>
-                      </div>
-                      <button
-                        onClick={() => onDeleteWorkout(wo.id)}
-                        className="p-1 rounded-lg text-gray-300 hover:text-rose-500 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
-                        aria-label={lang === 'vi' ? 'Xóa buổi tập' : 'Delete workout'}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          <div className="bg-white dark:bg-white/[0.03] backdrop-blur-xl rounded-2xl border border-slate-200 dark:border-white/[0.08] shadow-xs p-4">
-            <h3 className="text-[10px] font-semibold  text-gray-400 mb-2">
-              {lang === 'vi' ? 'Theo dõi thể hình & sức khỏe' : 'Personal Health & Fitness Tracking'}
-            </h3>
-            <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed">
-              {lang === 'vi'
-                ? 'Nhập các chỉ số bước chân, calo tiêu thụ, giấc ngủ, lượng nước và cân nặng hàng ngày trực tiếp vào bảng bên trên để hệ thống tự động tính điểm sức khỏe tổng hợp và vẽ biểu đồ tiến độ chính xác.'
-                : 'Log daily steps, calories burned, sleep, water, and weight directly above to compute your daily health score.'}
-            </p>
-            <div className="mt-2.5 flex flex-wrap gap-1.5">
-              {(['steps', 'caloriesBurned', 'waterMl', 'sleepHours', 'weightKg'] as const).map((k) => (
-                <span
-                  key={k}
-                  className="text-[9px] px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 font-mono font-semibold"
-                >
-                  ✓ {k}
-                </span>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
+        </div>}
+      </section>
       </div>
       )}
     </div>

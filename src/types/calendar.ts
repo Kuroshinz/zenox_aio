@@ -11,8 +11,7 @@ export type CalendarViewType =
   | 'focus'
   | 'finance'
   | 'health'
-  | 'landing'
-  | 'scene';
+  | 'landing';
 
 export type EventType = 'event' | 'task' | 'reminder';
 
