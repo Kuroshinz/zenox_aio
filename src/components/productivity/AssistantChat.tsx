@@ -126,6 +126,18 @@ export function AssistantChat({accountUid, firebaseUid, today, lang, onClose, ..
         <button type="button" disabled={busy} onClick={()=>setHistoryOpen(!historyOpen)} aria-expanded={historyOpen} className="min-h-11 rounded-lg px-2 text-xs font-semibold">{vi?'Lịch sử':'History'}</button>
         <button type="button" disabled={busy} onClick={newChat} aria-label={vi?'Chat mới':'New chat'} className="grid size-11 shrink-0 place-items-center text-rose-500"><Plus size={22}/></button>
       </header>
+      {!providerStatus?.configured && <details className="shrink-0 border-b border-slate-200 px-3 text-xs dark:border-white/10">
+        <summary className="cursor-pointer py-2 font-semibold">{vi?'Cấu hình kết nối AI':'AI connection setup'}</summary>
+        <div className="max-h-[35dvh] overflow-y-auto space-y-2 pb-3">
+          <p>{vi?'Chủ dự án cần đặt các biến trên Vercel. Chỉ hiển thị thông tin Firebase của tài khoản đang đăng nhập. Không nhập khóa Gemini tại đây.':'The project owner must configure Vercel variables. Only the signed-in Firebase account is shown. Never enter a Gemini secret here.'}</p>
+          {firebaseUid && auth.currentUser?.uid === firebaseUid ? <>
+            <label className="block">ZENOX_AI_ALLOWED_UIDS<input readOnly value={firebaseUid} onFocus={e=>e.target.select()} className="mt-1 w-full rounded-md border border-slate-300 bg-transparent p-2 text-base dark:border-white/20"/></label>
+            <label className="block">ZENOX_AI_FIREBASE_API_KEY<input readOnly value={auth.app.options.apiKey ?? ''} onFocus={e=>e.target.select()} className="mt-1 w-full rounded-md border border-slate-300 bg-transparent p-2 text-base dark:border-white/20"/></label>
+            <p>{vi?'Dự án Firebase':'Firebase project'}: {auth.app.options.projectId}</p>
+          </> : <p>{vi?'Đăng nhập Google và đợi đồng bộ Firebase để hiện UID của bạn.':'Sign in with Google and wait for Firebase sync to see your own UID.'}</p>}
+          <p>{vi?'Chế độ Free cần xác nhận dự án chưa bật thanh toán. Chỉ lưu GEMINI_API_KEY dưới dạng Secret trên Vercel.':'Free mode requires an unbilled project. Store GEMINI_API_KEY only as a Vercel Secret.'}</p>
+        </div>
+      </details>}
       {historyOpen ? <div className="min-h-0 flex-1 overflow-y-auto p-3 space-y-2">
         <h3 className="font-bold text-sm">{vi?'Cuộc trò chuyện đã lưu':'Saved conversations'}</h3>
         <p className="text-xs text-slate-500">{vi?'Lưu trên thiết bị này, tách theo tài khoản.':'Stored on this device, separated by account.'}</p>
