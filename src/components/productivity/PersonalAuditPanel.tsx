@@ -11,7 +11,8 @@ export function PersonalAuditPanel({ today, lang, firebaseUid, onNavigate, ...da
   const vi = lang === 'vi';
   const [open, setOpen] = useState(false);
   const providerStatus = useAssistantProvider(open);
-  const providerLabel = providerName(providerStatus?.provider);
+  const freeMode = providerStatus?.mode === 'free';
+  const providerLabel = providerName(providerStatus?.provider) + (freeMode ? ' Free' : '');
   const [days, setDays] = useState<AuditDays>(14);
   const [responseState, setResult] = useState<{ key: string; result: NonNullable<ReturnType<typeof parseAuditResult>> } | null>(null);
   const [error, setError] = useState('');
@@ -41,11 +42,11 @@ export function PersonalAuditPanel({ today, lang, firebaseUid, onNavigate, ...da
       const token = await user.getIdToken();
       const response = await fetch('/api/personal-audit', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-        body: JSON.stringify({ snapshot, lang, consent: true, provider: providerStatus.provider }), signal: AbortSignal.timeout(35000),
+        body: JSON.stringify(freeMode ? { lang, consent: true, provider:'gemini', mode:'free' } : { snapshot, lang, consent: true, provider: providerStatus.provider }), signal: AbortSignal.timeout(35000),
       });
       const body = await response.json().catch(() => null);
       if (!response.ok) throw Error(body?.error || 'model_unavailable');
-      const parsed = parseAuditResult(body, auditFindings(snapshot));
+      const parsed = parseAuditResult(body, freeMode ? [] : auditFindings(snapshot));
       if (!parsed) throw Error('model_unavailable');
       setResult({ key: snapshotKey, result: parsed });
     } catch (e) {
@@ -86,7 +87,7 @@ export function PersonalAuditPanel({ today, lang, firebaseUid, onNavigate, ...da
       </details>
       <h3 className="text-xs font-bold">{vi ? 'Những điểm cần xem lại' : 'Items to review'}</h3>
       {result && <div className="rounded-xl bg-rose-50 p-3 dark:bg-rose-950/30">
-        <p className="text-xs font-bold mb-1">{vi ? 'Nhận xét từ mô hình AI' : 'AI model review'}</p>
+        <p className="text-xs font-bold mb-1">{freeMode ? (vi?'Gemini Free · giải thích chung':'Gemini Free · general explanation') : vi ? 'Nhận xét từ mô hình AI' : 'AI model review'}</p>
         <p className="text-sm break-words whitespace-pre-wrap">{result.summary}</p>
         <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">{vi ? 'AI có thể sai. Đối chiếu với số liệu dưới đây.' : 'AI may be wrong. Check against the evidence below.'}</p>
       </div>}
@@ -98,9 +99,9 @@ export function PersonalAuditPanel({ today, lang, firebaseUid, onNavigate, ...da
         </li>)}
       </ul>
       <div className="rounded-lg border border-slate-200 p-3 dark:border-white/10 space-y-2">
-        <p className="text-xs">{vi ? `${providerLabel} chỉ nhận số lượng bản ghi theo ngày, số hiệp thiếu dữ liệu, số việc quá hạn và trùng lịch, không nhận tên, ghi chú, ảnh, số đo hoặc thông tin đăng nhập. Bấm nút là đồng ý gửi bản tóm tắt một lần; không tự gửi.` : `${providerLabel} receives daily record counts, missing set data, overdue and overlap counts only, without names, notes, photos, measurements, or login data. Pressing the button consents to one request; nothing is sent automatically.`}</p>
+        <p className="text-xs">{freeMode ? (vi?'Gemini Free chỉ nhận một yêu cầu giải thích chung cố định và ngôn ngữ, không nhận số liệu nhật ký. Đối chiếu nhật ký phía trên thực hiện trên thiết bị.':'Gemini Free receives only a fixed generic request and language, no diary values. Evidence above is computed on-device.') : vi ? `${providerLabel} chỉ nhận số lượng bản ghi theo ngày, số hiệp thiếu dữ liệu, số việc quá hạn và trùng lịch, không nhận tên, ghi chú, ảnh, số đo hoặc thông tin đăng nhập. Bấm nút là đồng ý gửi bản tóm tắt một lần; không tự gửi.` : `${providerLabel} receives daily record counts, missing set data, overdue and overlap counts only, without names, notes, photos, measurements, or login data. Pressing the button consents to one request; nothing is sent automatically.`}</p>
         <details className="text-xs"><summary className="cursor-pointer py-2">{vi ? 'Xem chính xác dữ liệu sẽ gửi' : 'Preview exact data to send'}</summary>
-          <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all text-[11px]">{JSON.stringify(snapshot, null, 2)}</pre>
+          <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all text-[11px]">{JSON.stringify(freeMode ? {provider:'gemini',mode:'free',lang,consent:true} : snapshot, null, 2)}</pre>
         </details>
         <button type="button" disabled={busy} onClick={run}
           className="w-full min-h-11 rounded-lg bg-rose-600 px-3 text-sm font-bold text-white disabled:opacity-50">
