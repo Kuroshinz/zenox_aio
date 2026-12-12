@@ -1,5 +1,6 @@
-import type { DailyMacroTemplate } from '../../../types/productivity';
-import { baseDailyMacroTargets, dailyMacroIntake, isUsableDailyTarget } from '../../../utils/dailyMacroTargets';
+import type { DailyMacroTemplate, DailyMacroValues, DayTypeMacroTemplate } from '../../../types/productivity';
+import { baseDailyMacroTargets, dailyMacroIntake, isUsableDailyTarget, manualDayTypeTarget } from '../../../utils/dailyMacroTargets';
+import { DayTypeMacroEditor } from './DayTypeMacroEditor';
 import { activeRoadmapReference } from '../../../utils/roadmapVersion';
 import React, { useMemo, useState } from 'react';
 import {
@@ -300,10 +301,12 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
   const storedDailyTarget = nutritionSettings.targetSnapshots?.[selectedDate];
   const savedTarget = storedDailyTarget && isUsableDailyTarget(storedDailyTarget) ? storedDailyTarget : undefined;
   const targets = savedTarget ?? baseTargets;
+  const manualTraining = manualDayTypeTarget(nutritionSettings, activeGoal, 'training');
+  const manualRest = manualDayTypeTarget(nutritionSettings, activeGoal, 'rest');
   const targetTemplates = {
     standard: baseTargets,
-    training: cyclingTargets.trainingDay,
-    rest: cyclingTargets.restDay,
+    training: manualTraining ?? cyclingTargets.trainingDay,
+    rest: manualRest ?? cyclingTargets.restDay,
     refeed: cyclingTargets.refeedDay,
   };
   const templateLabels: Record<DailyMacroTemplate, string> = {
@@ -434,11 +437,23 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
           fat: target.fat,
           goal: activeGoal,
           template,
-          source: template !== 'standard' ? 'template' : baseTargets.manual
+          source: (template === 'training' && manualTraining) || (template === 'rest' && manualRest) ? 'manual'
+            : template !== 'standard' ? 'template' : baseTargets.manual
             ? nutritionSettings.overrides?.[activeGoal]?.source ?? 'manual'
             : ctgActivePhase ? 'roadmap' : 'estimate',
           roadmapRef: activeRoadmapReference(ctgPeriodizedRoadmap, date),
           updatedAt: Math.max(Date.now(), (nutritionSettings.targetSnapshots?.[date]?.updatedAt ?? 0) + 1),
+        },
+      },
+    });
+  };
+
+  const saveDayTypePreset = (template: DayTypeMacroTemplate, values: DailyMacroValues | null) => {
+    if (values && !isUsableDailyTarget(values)) return;
+    onUpdateNutritionSettings({
+      dayTypeTargets: {
+        [activeGoal]: {
+          [template]: { values, updatedAt: Math.max(Date.now(), (nutritionSettings.dayTypeTargets?.[activeGoal]?.[template]?.updatedAt ?? 0) + 1) },
         },
       },
     });
@@ -1026,10 +1041,18 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
                 <span className="mt-1 block text-xs text-gray-600 dark:text-gray-300">
                   {isUsableDailyTarget(target) ? target.kcal.toLocaleString('vi-VN') + ' kcal' : 'Thiếu mục tiêu'}
                 </span>
+                {((template === 'training' && manualTraining) || (template === 'rest' && manualRest)) && <span className="mt-1 block text-[11px] text-slate-600 dark:text-slate-300">
+                  {target.protein}P · {target.carbs}C · {target.fat}F
+                </span>}
               </button>
             );
           })}
         </div>
+        <DayTypeMacroEditor lang={lang} goal={activeGoal} targets={targetTemplates}
+          custom={{ training: Boolean(manualTraining), rest: Boolean(manualRest) }}
+          revisions={{ training: nutritionSettings.dayTypeTargets?.[activeGoal]?.training?.updatedAt ?? 0,
+            rest: nutritionSettings.dayTypeTargets?.[activeGoal]?.rest?.updatedAt ?? 0 }}
+          onSave={saveDayTypePreset} />
       </section>
 
       {/* Protein Distribution & Leucine / MPS Threshold Tracker (ZENOX Pro) */}

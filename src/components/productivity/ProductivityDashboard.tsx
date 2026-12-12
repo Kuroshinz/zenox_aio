@@ -73,6 +73,12 @@ export interface ProductivityDashboardProps {
   budget: BudgetSettings;
   healthLogs: HealthDayLog[];
   healthProfile: HealthProfile;
+  nutritionSummary: {
+    consumedKcal: number; targetKcal: number;
+    consumedProtein: number; targetProtein: number;
+    consumedCarbs: number; targetCarbs: number;
+    consumedFat: number; targetFat: number;
+  };
   habits?: HabitItem[];
   lang: 'vi' | 'en';
   onNavigate: (view: CalendarViewType) => void;
@@ -96,6 +102,7 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
   budget,
   healthLogs,
   healthProfile,
+  nutritionSummary,
   habits = [],
   lang,
   onNavigate,
@@ -130,13 +137,13 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
   const targetWaterMl = healthProfile?.dailyWaterMl || 2500;
   const waterPct = Math.min(100, Math.round((waterConsumedMl / targetWaterMl) * 100));
 
-  const caloriesConsumed = todayLog?.caloriesIn || 0;
-  const targetCalories = 2000;
-  const calPercent = Math.min(100, Math.round((caloriesConsumed / targetCalories) * 100));
+  const caloriesConsumed = nutritionSummary.consumedKcal;
+  const targetCalories = nutritionSummary.targetKcal;
+  const calPercent = targetCalories > 0 ? Math.min(100, Math.round((caloriesConsumed / targetCalories) * 100)) : 0;
 
-  const proteinG = todayLog?.protein || 0;
-  const carbsG = todayLog?.carbs || 0;
-  const fatG = todayLog?.fat || 0;
+  const proteinG = nutritionSummary.consumedProtein;
+  const carbsG = nutritionSummary.consumedCarbs;
+  const fatG = nutritionSummary.consumedFat;
 
   const sleepHours = todayLog?.sleepHours || 0;
   const stepsTaken = todayLog?.steps || 0;
@@ -144,13 +151,13 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
   // Real Health Score calculation
   const todayHealthScore = useMemo(() => {
     return calculateDailyHealthScore(
-      todayLog || { date: today, source: 'manual' },
+      { ...(todayLog || { date: today, source: 'manual' }), caloriesIn: caloriesConsumed, protein: proteinG, carbs: carbsG, fat: fatG },
       healthProfile?.dailySteps || 8000,
       healthProfile?.dailyWaterMl || 2500,
       targetCalories,
-      140
+      nutritionSummary.targetProtein
     );
-  }, [todayLog, healthProfile, targetCalories, today]);
+  }, [todayLog, healthProfile, targetCalories, caloriesConsumed, proteinG, carbsG, fatG, nutritionSummary.targetProtein, today]);
 
   // 2. REAL EVENTS FROM USER'S CALENDAR
   const todayEvents = useMemo(() => {
@@ -608,15 +615,15 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
                 <div className="pt-2 border-t border-white/[0.08] grid grid-cols-3 gap-2 text-center">
                   <div className="p-1.5 rounded-xl bg-white/[0.03] border border-white/[0.06]">
                     <span className="text-[10px] text-slate-400 block">{lang === 'vi' ? 'Đạm' : 'Protein'}</span>
-                    <span className="text-xs font-bold text-rose-400 font-mono">{proteinG}g</span>
+                    <span className="text-xs font-bold text-rose-400 font-mono">{proteinG} / {nutritionSummary.targetProtein}g</span>
                   </div>
                   <div className="p-1.5 rounded-xl bg-white/[0.03] border border-white/[0.06]">
                     <span className="text-[10px] text-slate-400 block">Carbs</span>
-                    <span className="text-xs font-bold text-amber-400 font-mono">{carbsG}g</span>
+                    <span className="text-xs font-bold text-amber-400 font-mono">{carbsG} / {nutritionSummary.targetCarbs}g</span>
                   </div>
                   <div className="p-1.5 rounded-xl bg-white/[0.03] border border-white/[0.06]">
                     <span className="text-[10px] text-slate-400 block">{lang === 'vi' ? 'Béo' : 'Fat'}</span>
-                    <span className="text-xs font-bold text-sky-400 font-mono">{fatG}g</span>
+                    <span className="text-xs font-bold text-sky-400 font-mono">{fatG} / {nutritionSummary.targetFat}g</span>
                   </div>
                 </div>
               </div>

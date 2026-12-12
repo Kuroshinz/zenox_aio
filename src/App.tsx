@@ -2445,6 +2445,10 @@ export default function App() {
       targetKcal: targets.kcal,
       consumedProtein: intake.protein ?? 0,
       targetProtein: targets.protein,
+      consumedCarbs: intake.carbs ?? 0,
+      targetCarbs: targets.carbs,
+      consumedFat: intake.fat ?? 0,
+      targetFat: targets.fat,
     };
   }, [
     productivity.healthLogs,
@@ -2918,6 +2922,7 @@ export default function App() {
                   budget={productivity.budget}
                   healthLogs={productivity.healthLogs}
                   healthProfile={productivity.healthProfile}
+                  nutritionSummary={nutritionSummary}
                   lang={lang}
                   onNavigate={handleViewChange}
                   onSetTaskStatus={productivity.setTaskStatus}

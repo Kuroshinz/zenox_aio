@@ -1,4 +1,4 @@
-import type { BodyPoint, CtgRoadmapPhase, DailyTargetSnapshot, Goal, HealthDayLog, MealLog, NutritionSettings } from '../types/productivity';
+import type { BodyPoint, CtgRoadmapPhase, DailyTargetSnapshot, DayTypeMacroTemplate, DayTypeTargets, Goal, HealthDayLog, MealLog, NutritionSettings } from '../types/productivity';
 import { calorieTarget, dayTotals, macroTargets } from './fitnessMetrics';
 
 export const dailyMacroFields = ['kcal', 'protein', 'carbs', 'fat'] as const;
@@ -71,4 +71,24 @@ export function mergeDailyTargetSnapshots(
 
 export function isUsableDailyTarget(target: Pick<DailyTargetSnapshot, 'kcal' | 'protein' | 'carbs' | 'fat'>): boolean {
   return target.kcal > 0 && [target.kcal, target.protein, target.carbs, target.fat].every((value) => Number.isFinite(value) && value >= 0);
+}
+
+export function manualDayTypeTarget(settings: NutritionSettings, goal: Goal, template: DayTypeMacroTemplate) {
+  const values = settings.dayTypeTargets?.[goal]?.[template]?.values;
+  return values && isUsableDailyTarget(values) ? values : undefined;
+}
+
+export function mergeDayTypeTargets(existing: DayTypeTargets | undefined, incoming: DayTypeTargets | undefined): DayTypeTargets | undefined {
+  if (!existing || !incoming) return incoming ?? existing;
+  const result = { ...existing };
+  for (const goal of ['bulk', 'maintain', 'cut'] as const) {
+    if (!incoming[goal]) continue;
+    const presets = { ...existing[goal] };
+    for (const template of ['training', 'rest'] as const) {
+      const candidate = incoming[goal]?.[template];
+      if (candidate && (!presets[template] || candidate.updatedAt >= presets[template].updatedAt)) presets[template] = candidate;
+    }
+    result[goal] = presets;
+  }
+  return result;
 }
