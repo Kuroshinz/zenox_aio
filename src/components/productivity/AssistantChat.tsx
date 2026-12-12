@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, MessageCircle, Plus, Send } from 'lucide-react';
+import { useAssistantProvider, providerName } from '../../hooks/useAssistantProvider';
 import { auth } from '../../services/auth';
 import { auditFindings, buildPersonalAudit, parseAuditResult, type AuditData, type AuditDays } from '../../utils/personalAudit';
 import { CHAT_MAX_MESSAGES, CHAT_MAX_QUESTION, CHAT_MAX_THREADS, chatContext, chatId, localDiaryReview, readChatHistory, writeChatHistory, type ChatMessage, type ChatThread } from '../../utils/assistantChat';
@@ -9,6 +10,8 @@ type Props = AuditData & { accountUid: string; firebaseUid?: string; today: stri
 
 export function AssistantChat({accountUid, firebaseUid, today, lang, onClose, ...data}: Props) {
   const vi = lang === 'vi';
+  const providerStatus = useAssistantProvider(true);
+  const providerLabel = providerName(providerStatus?.provider);
   const [threads, setThreads] = useState(() => readChatHistory(accountUid));
   const [selected, setSelected] = useState(() => threads[0]?.id ?? '');
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -75,13 +78,14 @@ export function AssistantChat({accountUid, firebaseUid, today, lang, onClose, ..
     try {
       const user = auth.currentUser;
       if (!user || !firebaseUid || user.uid !== firebaseUid) throw Error('sign_in');
+      if (!providerStatus?.provider || !providerStatus.configured) throw Error('not_configured');
       const token = await user.getIdToken();
       if (abort.signal.aborted) return;
       const timeout = setTimeout(()=>abort.abort(),35000);
       try {
         const response = await fetch('/api/personal-audit',{
           method:'POST', headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
-          body:JSON.stringify({snapshot,lang,consent:true,chat:{question,history:context}}), signal:abort.signal,
+          body:JSON.stringify({snapshot,lang,consent:true,provider:providerStatus.provider,chat:{question,history:context}}), signal:abort.signal,
         });
         const value = await response.json().catch(()=>null);
         if (!response.ok) throw Error(value?.error || 'model_unavailable');
@@ -97,6 +101,7 @@ export function AssistantChat({accountUid, firebaseUid, today, lang, onClose, ..
   const closeChat = () => { dialog.current?.close(); onClose(); };
   const errorText = error === 'sign_in' ? (vi?'Cần đăng nhập Firebase được xác thực để chat AI.':'Verified Firebase sign-in is required.')
     : error === 'not_configured' ? (vi?'AI chưa được cấu hình trên máy chủ. Câu hỏi đã lưu, bạn có thể dùng tóm tắt cục bộ.':'Server AI is not configured. Your question was saved; local review is available.')
+    : error === 'provider_changed' ? (vi?'Cấu hình dịch vụ AI đã thay đổi. Mở lại chat và kiểm tra trước khi gửi.':'AI provider changed. Reopen chat before sending.')
     : error === 'not_allowed' ? (vi?'Tài khoản chưa được cấp quyền AI.':'This account is not enabled for AI.')
     : error === 'rate_limited' ? (vi?'Chờ 30 giây rồi thử lại.':'Wait 30 seconds before trying again.')
     : error === 'capacity' ? (vi?'Đã đạt giới hạn lưu trên thiết bị. Xóa một cuộc trò chuyện hoặc mở cuộc chat khác nếu còn chỗ.':'Device history limit reached. Remove a conversation or open another if space remains.')
@@ -108,7 +113,7 @@ export function AssistantChat({accountUid, firebaseUid, today, lang, onClose, ..
     <div className="flex h-full min-h-0 flex-col pt-[var(--zenox-safe-top,0px)] pb-[var(--zenox-safe-bottom,0px)]">
       <header className="flex items-center justify-between gap-1 border-b border-slate-200 px-2 py-1 dark:border-white/10">
         <button type="button" onClick={e=>{e.stopPropagation();closeChat();}} aria-label={vi?'Đóng trò chuyện':'Close chat'} className="grid size-11 shrink-0 place-items-center"><ArrowLeft size={20}/></button>
-        <div className="min-w-0 flex-1"><h2 className="text-sm font-bold truncate">Zenox AI</h2><p className="text-xs text-slate-500 dark:text-slate-400 truncate">{vi?'Chỉ dựa trên nhật ký Zenox':'Zenox diary only'}</p></div>
+        <div className="min-w-0 flex-1"><h2 className="text-sm font-bold truncate">Zenox AI</h2><p className="text-xs text-slate-500 dark:text-slate-400 truncate">{providerLabel} · {providerStatus?.configured ? (vi?'Đã cấu hình':'Configured') : (vi?'Chưa xác nhận cấu hình':'Not configured')}</p></div>
         <button type="button" disabled={busy} onClick={()=>setHistoryOpen(!historyOpen)} aria-expanded={historyOpen} className="min-h-11 rounded-lg px-2 text-xs font-semibold">{vi?'Lịch sử':'History'}</button>
         <button type="button" disabled={busy} onClick={newChat} aria-label={vi?'Chat mới':'New chat'} className="grid size-11 shrink-0 place-items-center text-rose-500"><Plus size={22}/></button>
       </header>
@@ -152,14 +157,14 @@ export function AssistantChat({accountUid, firebaseUid, today, lang, onClose, ..
           {storageError&&<p role="alert" className="text-xs text-amber-600">{vi?'Không lưu được lịch sử trên thiết bị.':'Could not save history on this device.'}</p>}
           {error&&<p role="status" className="text-xs text-amber-700 dark:text-amber-300">{errorText}</p>}
           <details className="text-xs text-slate-500 dark:text-slate-400"><summary className="cursor-pointer py-1">{vi?'Dữ liệu gửi & quyền riêng tư':'Data and privacy'}</summary>
-            <p className="py-1">{vi?'Mỗi lần gửi, OpenAI nhận câu hỏi, tối đa 6 tin chat gần đây và số lượng bản ghi Zenox. Không gửi tự động nhật ký gốc. Đừng nhập thông tin bí mật. Lịch sử lưu cục bộ, không đồng bộ thiết bị.':'Each send shares your question, up to 6 recent chat messages and numeric diary counts with OpenAI. No raw diary is automatically sent. Avoid secret information. History stays on this device.'}</p>
-            <pre className="max-h-24 overflow-auto whitespace-pre-wrap break-all">{JSON.stringify({snapshot,chat:{question:draft.trim(),history:context}},null,2)}</pre>
+            <p className="py-1">{vi?`Mỗi lần gửi, ${providerLabel} nhận câu hỏi, tối đa 6 tin chat gần đây và số lượng bản ghi Zenox. Không gửi tự động nhật ký gốc. Không nhập thông tin bí mật hay dữ liệu sức khỏe cá nhân. Lịch sử lưu trên thiết bị.`:`Each send shares your question, up to 6 recent chat messages and numeric diary counts with ${providerLabel}. No raw diary is automatically sent. Do not enter secrets or personal health data. History stays on this device.`}</p>
+            <pre className="max-h-24 overflow-auto whitespace-pre-wrap break-all">{JSON.stringify({snapshot,provider:providerStatus?.provider,chat:{question:draft.trim(),history:context}},null,2)}</pre>
           </details>
           <div className="flex items-end gap-2">
             <textarea rows={2} maxLength={CHAT_MAX_QUESTION} disabled={busy} value={draft} onChange={e=>setDraft(e.target.value)} aria-label={vi?'Nhập câu hỏi':'Write a question'} placeholder={vi?'Hỏi về nhật ký của bạn…':'Ask about your diary…'} className="min-w-0 flex-1 resize-none rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-base dark:border-white/10 dark:bg-white/5"/>
             <button type="submit" disabled={busy||!draft.trim()} aria-label={vi?'Đồng ý gửi đến AI':'Consent and send to AI'} className="grid size-12 shrink-0 place-items-center rounded-xl bg-rose-600 text-white disabled:opacity-40"><Send size={20}/></button>
           </div>
-          <p className="text-[10px] text-slate-500">{vi?'Bấm gửi là đồng ý gửi dữ liệu nêu trên. AI có thể sai.':'Sending consents to the data above. AI can be wrong.'}</p>
+          <p className="text-[10px] text-slate-500">{vi?`Bấm gửi là đồng ý gửi dữ liệu nêu trên đến ${providerLabel}. AI có thể sai.`:`Sending consents to sharing the above data with ${providerLabel}. AI can be wrong.`}</p>
         </form>
       </>}
     </div>
