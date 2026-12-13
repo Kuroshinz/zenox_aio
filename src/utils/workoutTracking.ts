@@ -103,6 +103,20 @@ export interface ActiveSessionState {
   restPresetSeconds?: number;
 }
 
+/** A prescription is a target; actual effort starts unknown until explicitly recorded. */
+export function createWorkoutDraftSets(prescriptions: ActiveSessionState['prescriptions']): ActiveSessionState['sets'] {
+  return Object.fromEntries(prescriptions.flatMap(p => Array.from({ length: p.sets }, (_, index) => [
+    `${p.exerciseId}-${index}`,
+    { weightKg: 0, reps: parseInt(p.reps) || 10, completed: false, setType: index === 0 && p.sets > 3 ? 'warmup' : 'normal' } as LiveSet,
+  ])));
+}
+
+/** Historical load is a convenience, not a measurement of today's effort. */
+export function copyPreviousSetLoad(current: LiveSet, previous: SetLog): LiveSet {
+  if (current.completed || !isValidWorkoutSet(previous)) return current;
+  return { ...current, weightKg: previous.weightKg, reps: previous.reps };
+}
+
 interface PreviousExerciseSets {
   date: string;
   sets: Map<number, SetLog>;

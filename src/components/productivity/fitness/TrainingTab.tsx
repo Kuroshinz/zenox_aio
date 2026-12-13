@@ -61,7 +61,6 @@ import {
   calculateBarbellPlates,
   calculateProgressiveOverload,
   calculateMuscleVolumeLandmarks,
-  calculateMesocycleWeekPlan,
   compareProgressiveOverload,
   exerciseById,
   gymCalories,
@@ -95,7 +94,8 @@ import { accountStorage, getActiveUserUid } from '../../../services/accountStora
 import { usePersistentState } from '../../../hooks/usePersistentState';
 import {
   collectCompletedWorkoutSets,
-  workoutSetRir,
+  createWorkoutDraftSets,
+  copyPreviousSetLoad,
   isLegacyQuickWorkoutLog,
   isValidWorkoutSet,
   isPlannedWorkoutCompleted,
@@ -642,27 +642,13 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
       return;
     }
     if (date > todayString()) return;
-    const weekPlan = calculateMesocycleWeekPlan(activeMesoWeek);
-    const initialSets: ActiveSessionState['sets'] = {};
     const effectivePrescriptions = session.prescriptions.map((p) => {
       // If Deload week (Week 5), cut sets by ~45%
       const setsCount = activeMesoWeek === 5 ? Math.max(2, Math.round(p.sets * 0.55)) : p.sets;
       return { ...p, sets: setsCount };
     });
 
-    effectivePrescriptions.forEach((p) => {
-      const defaultReps = parseInt(p.reps) || 10;
-      for (let i = 0; i < p.sets; i++) {
-        initialSets[`${p.exerciseId}-${i}`] = {
-          weightKg: 0,
-          reps: defaultReps,
-          completed: false,
-          setType: i === 0 && p.sets > 3 ? 'warmup' : 'normal',
-          rpe: weekPlan.targetRpe,
-          rir: weekPlan.targetRir,
-        };
-      }
-    });
+    const initialSets = createWorkoutDraftSets(effectivePrescriptions);
     const now = Date.now();
     setActiveSession({
       planned: session,
@@ -771,8 +757,9 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
     oldSetKeys.forEach((key, index) => {
       const val = newSets[key];
       if (val) {
+        const { rir: _rir, rpe: _rpe, ...draft } = val;
         newSets[`${newExerciseId}-${index}`] = {
-          ...val,
+          ...draft,
           weightKg: 0,
           completed: false,
           isPr: false,
@@ -922,16 +909,9 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
     setActiveSession((session) => {
       const current = session?.sets[key];
       if (!session || !current || current.completed || !isValidWorkoutSet(previous)) return session;
-      const rir = workoutSetRir(previous);
       return {
         ...session,
-        sets: {
-          ...session.sets,
-          [key]: {
-            ...current, weightKg: previous.weightKg, reps: previous.reps,
-            ...(rir === undefined ? {} : { rpe: previous.rpe ?? 10 - rir, rir }),
-          },
-        },
+        sets: { ...session.sets, [key]: copyPreviousSetLoad(current, previous) },
       };
     });
   };

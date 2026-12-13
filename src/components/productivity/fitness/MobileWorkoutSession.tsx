@@ -124,8 +124,6 @@ export function MobileWorkoutSession(props: Props) {
   const nextSet = rows[nextSetIndex];
   const focusedIndex = rows.findIndex((set, i) => set && !set.completed && focusedSet === id + '-' + i);
   const quickSetIndex = focusedIndex < 0 ? nextSetIndex : focusedIndex;
-  const quickPrevious = previousMatchingMobileSet(history, quickSetIndex, rows[quickSetIndex]);
-  const quickPreviousRir = quickPrevious && workoutSetRir(quickPrevious.set);
   const plateTarget = nextSet?.weightKg ?? rows[0]?.weightKg ?? 0;
   const totalSets = prescriptions.reduce((sum, item) => sum + item.sets, 0);
   const allCurrentDone = rows.length > 0 && rows.every((set) => Boolean(set?.completed));
@@ -238,6 +236,9 @@ export function MobileWorkoutSession(props: Props) {
           {rows.map((set, i) => {
             if (!set) return null;
             const rir = workoutSetRir(set);
+            const previous = previousMatchingMobileSet(history, i, set);
+            const previousRir = previous && workoutSetRir(previous.set);
+            const previousLabel = previous && `${previous.set.weightKg} kg × ${previous.set.reps}${previousRir != null ? ' · RIR ' + previousRir : ''} · ${previous.workout.date}`;
             const prevSet = i > 0 ? rows[i - 1] : undefined;
             const canCopyPrev = Boolean(!set.completed && prevSet && (prevSet.weightKg !== set.weightKg || prevSet.reps !== set.reps));
             return (
@@ -286,11 +287,11 @@ export function MobileWorkoutSession(props: Props) {
                     )}
                   </div>
                 )}
-                {i === quickSetIndex && quickPrevious && <button type="button" className="zw-last"
-                  onClick={() => props.onApplyPreviousWorkoutSet(id, i, quickPrevious.set)}>
-                  {vi ? 'Dùng lần trước' : 'Use previous'} · {quickPrevious.set.weightKg} kg × {quickPrevious.set.reps}{quickPreviousRir != null ? ' · RIR ' + quickPreviousRir : ''}
-                  {quickPrevious.workout !== lastExercise && ' · ' + quickPrevious.workout.date}
-                </button>}
+                {previous && (i === quickSetIndex ? <button type="button" className="zw-last zw-previous-fill"
+                  aria-label={vi ? `Điền tạ và reps hiệp ${i + 1} từ lần trước` : `Fill weight and reps for set ${i + 1} from previous workout`}
+                  onClick={() => props.onApplyPreviousWorkoutSet(id, i, previous.set)}>
+                  <span>{vi ? 'Dùng tạ/reps lần trước' : 'Use previous weight/reps'}</span><strong>{previousLabel}</strong>
+                </button> : <p className="zw-prev-caption"><span>{vi ? 'Lần trước' : 'Previous'}</span> <strong>{previousLabel}</strong></p>)}
               </div>
             );
           })}
@@ -397,7 +398,7 @@ export function MobileWorkoutSession(props: Props) {
                       props.onApplyPreviousWorkoutSet(id, i, set);
                       setSheet(undefined);
                     }}>
-                    {vi ? 'Điền hiệp' : 'Fill set'}
+                    {vi ? 'Điền tạ/reps' : 'Fill weight/reps'}
                   </button>}
                 </li>;
               })}</ol>
