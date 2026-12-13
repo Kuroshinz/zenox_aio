@@ -45,7 +45,7 @@ import {
   getSwapCandidatesForExercise,
 } from '../../../utils/fitnessMetrics';
 import { usePersistentState } from '../../../hooks/usePersistentState';
-import { isValidWorkoutSet, previousWorkoutSets, type ActiveSessionState } from '../../../utils/workoutTracking';
+import { isValidWorkoutSet, previousWorkoutSets, workoutSetRir, type ActiveSessionState } from '../../../utils/workoutTracking';
 
 export interface LiveWorkoutSessionViewProps {
   activeSession: ActiveSessionState;
@@ -624,8 +624,6 @@ export const LiveWorkoutSessionView: React.FC<LiveWorkoutSessionViewProps> = ({
                     reps: parseInt(pres.reps) || 10,
                     completed: false,
                     setType: sIdx === 0 && pres.sets > 3 ? 'warmup' : 'normal',
-                    rpe: pres.rpe || 8,
-                    rir: pres.rpe ? 10 - pres.rpe : 2,
                   };
 
                   const isPr = curPr ? setItem.weightKg > curPr.weightKg : false;
@@ -633,8 +631,8 @@ export const LiveWorkoutSessionView: React.FC<LiveWorkoutSessionViewProps> = ({
                   const isTargetRow = selectedSetByEx[pres.exerciseId] === sIdx && !setItem.completed;
                   const history = previousByExercise.get(pres.exerciseId);
                   const previousSet = history?.sets.get(sIdx);
-                  const previousRir = previousSet?.rir ?? (previousSet?.rpe === undefined ? undefined : Math.max(0, 10 - previousSet.rpe));
-                  const rir = setItem.rir ?? Math.max(0, 10 - (setItem.rpe ?? pres.rpe));
+                  const previousRir = previousSet && workoutSetRir(previousSet);
+                  const rir = workoutSetRir(setItem);
 
                   return (
                     <div
@@ -705,7 +703,7 @@ export const LiveWorkoutSessionView: React.FC<LiveWorkoutSessionViewProps> = ({
                         {previousSet ? (
                           <button type="button" disabled={setItem.completed}
                             onClick={() => onApplyPreviousWorkoutSet(pres.exerciseId, sIdx, previousSet)}
-                            aria-label={`Điền hiệp ${sIdx + 1} từ lần trước: ${previousSet.weightKg} kg, ${previousSet.reps} reps${previousRir === undefined ? '' : `, RIR ${previousRir}`}`}
+                            aria-label={`Điền tạ và reps hiệp ${sIdx + 1} từ lần trước: ${previousSet.weightKg} kg, ${previousSet.reps} reps`}
                             className="inline-flex min-h-8 flex-wrap items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-white hover:bg-white/10 disabled:opacity-50">
                             <Copy className="h-3 w-3" />
                             <span>{previousSet.weightKg} kg × {previousSet.reps}{previousRir === undefined ? '' : ` · RIR ${previousRir}`}</span>
@@ -796,13 +794,14 @@ export const LiveWorkoutSessionView: React.FC<LiveWorkoutSessionViewProps> = ({
                           <span>RIR</span>
                           <select
                             aria-label={`RIR hiệp ${sIdx + 1} • ${ex?.name ?? pres.exerciseId}`}
-                            value={rir}
+                            value={rir ?? ''}
                             disabled={setItem.completed}
-                            onChange={(event) => onUpdateRir(pres.exerciseId, sIdx, Number(event.target.value))}
+                            onChange={(event) => onUpdateRir(pres.exerciseId, sIdx, event.target.value === '' ? undefined : Number(event.target.value))}
                             className="rounded-lg bg-black/40 border border-white/10 py-1 px-1 text-white disabled:opacity-70"
                           >
+                            <option value="">–</option>
                             {Array.from({ length: 11 }, (_, value) => value)
-                              .concat(Number.isInteger(rir) ? [] : [rir])
+                              .concat(rir === undefined || Number.isInteger(rir) ? [] : [rir])
                               .sort((a, b) => a - b)
                               .map((value) => <option key={value} value={value}>{value}</option>)}
                           </select>

@@ -4,7 +4,7 @@ import type { PlannedSession, SetLog, WorkoutSession } from '../types/productivi
 import { addDays, buildWorkoutEvents, personalRecords } from './fitnessMetrics';
 import {
   applyWorkoutWeekPlacements, getWorkoutWeekOccurrence, moveWorkoutWeekDate,
-  collectCompletedWorkoutSets, isPlannedWorkoutCompleted, plannedWorkoutDates, previousWorkoutSets,
+  collectCompletedWorkoutSets, createWorkoutDraftSets, copyPreviousSetLoad, workoutSetRir, isPlannedWorkoutCompleted, plannedWorkoutDates, previousWorkoutSets,
 } from './workoutTracking';
 
 const exerciseId = 'incline-dumbbell-press';
@@ -115,4 +115,31 @@ test('a completed workout keeps midnight and same-minute boundaries in the calen
   assert.equal(late.endTime, '00:20');
   assert.equal(short.startTime, '08:00');
   assert.equal(short.endTime, '08:01');
+});
+
+
+test('new workout effort is unknown even if the prescription has a target, and a blank RIR remains absent on save', () => {
+  const sets = createWorkoutDraftSets(plan.prescriptions);
+  const key = `${exerciseId}-0`;
+  assert.equal(sets[key].reps, 8);
+  assert.equal(workoutSetRir(sets[key]), undefined);
+  assert.equal(sets[key].rpe, undefined);
+  sets[key] = { ...sets[key], weightKg: 20, completed: true };
+  const recorded = collectCompletedWorkoutSets({ planned: plan, prescriptions: plan.prescriptions, startedAt: 100, sets });
+  assert.equal(recorded.length, 1);
+  assert.equal(recorded[0].rir, undefined);
+  assert.equal(recorded[0].rpe, undefined);
+});
+
+test('using a previous set copies weight and reps, not historical effort or completed status', () => {
+  const draft = createWorkoutDraftSets(plan.prescriptions)[`${exerciseId}-0`];
+  const last = { ...loggedSet(0, 22.5), rpe: 10, rir: 0 };
+  const filled = copyPreviousSetLoad(draft, last);
+  assert.deepEqual(filled, { ...draft, weightKg: 22.5, reps: 8 });
+  assert.equal(workoutSetRir(filled), undefined);
+  const chosen = { ...draft, rir: 0, rpe: 10 };
+  assert.equal(workoutSetRir(copyPreviousSetLoad(chosen, { ...last, rir: 3, rpe: 7 })), 0);
+  const completed = { ...draft, completed: true };
+  assert.equal(copyPreviousSetLoad(completed, last), completed);
+  assert.equal(copyPreviousSetLoad(draft, { ...last, reps: 0 }), draft);
 });

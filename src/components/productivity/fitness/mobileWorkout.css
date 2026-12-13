@@ -142,3 +142,9 @@ html:has(.zw-live[open]) #root { visibility: hidden; }
 .zw-plates-visual { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; padding: 10px; border-radius: 12px; background: var(--zw-field); border: 1px solid var(--zw-border); }
 .zw-bar-core { padding: 4px 8px; border-radius: 6px; background: var(--zw-border); font-size: 12px; font-weight: 700; }
 .zw-plate-chip { min-width: 34px; padding: 6px 8px; border-radius: 8px; color: #fff; font-size: 12px; font-weight: 800; text-align: center; text-shadow: 0 1px 2px #0006; }
+
+/* Compact previous-set evidence; the active row alone gets a full touch target. */
+.zw-prev-caption,.zw-previous-fill { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 7px; width:100%; overflow-wrap:anywhere; }
+.zw-prev-caption { padding:3px 7px 1px; font-size:11px; color:var(--zw-muted); }
+.zw-prev-caption strong,.zw-previous-fill strong { font-variant-numeric:tabular-nums; font-weight:600; }
+.zw-previous-fill span { font-weight:700; }
