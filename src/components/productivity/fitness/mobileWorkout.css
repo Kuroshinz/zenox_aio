@@ -148,3 +148,6 @@ html:has(.zw-live[open]) #root { visibility: hidden; }
 .zw-prev-caption { padding:3px 7px 1px; font-size:11px; color:var(--zw-muted); }
 .zw-prev-caption strong,.zw-previous-fill strong { font-variant-numeric:tabular-nums; font-weight:600; }
 .zw-previous-fill span { font-weight:700; }
+
+/* Keep the next-set context available without taking over the workout content. */
+.zw-rest-next { flex-basis:100%; min-width:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; color:var(--zw-muted); margin:0; }

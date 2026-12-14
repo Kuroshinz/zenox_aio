@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { SetLog, WorkoutSession } from '../types/productivity';
 import { workoutSetRir, type ActiveSessionState } from './workoutTracking';
-import { adjustWorkoutRestDeadline, canFillMobileSet, nextSetProgression, previousMatchingMobileSet, previousRoutineWorkout, recentExerciseWorkouts, summarizeWorkout, workoutActivitySnapshot, workoutRestStatus } from './mobileWorkout';
+import { adjustWorkoutRestDeadline, canFillMobileSet, mobileWorkoutFocusIndex, nextSetProgression, previousMatchingMobileSet, previousRoutineWorkout, recentExerciseWorkouts, summarizeWorkout, workoutActivitySnapshot, workoutRestStatus } from './mobileWorkout';
 
 const planned = { id: 'upper', title: 'Upper', weekIndex: 0, dayIndex: 0, prescriptions: [
   { exerciseId: 'bench-press', sets: 2, reps: '8–12', rpe: 8, restSeconds: 90 },
@@ -109,4 +109,34 @@ test('RIR preserves zero, accepts older RPE-only values, and stays blank without
   assert.equal(workoutSetRir({ rpe: 7.5 }), 2.5);
   assert.equal(workoutSetRir({}), undefined);
   assert.equal(workoutSetRir({ rpe: 11 }), undefined);
+});
+
+
+const secondExercise = { exerciseId: 'lat-pulldown', sets: 2, reps: '8', rpe: 8, restSeconds: 60 };
+const twoExerciseDraft: ActiveSessionState = {
+  ...session, prescriptions: [...session.prescriptions, secondExercise],
+  sets: { ...session.sets, 'lat-pulldown-0': { completed: false, weightKg: 35, reps: 8 }, 'lat-pulldown-1': { completed: false, weightKg: 35, reps: 8 } },
+};
+test('mobile cursor resolves a saved exercise, unfinished legacy draft and removed exercise safely', () => {
+  assert.equal(mobileWorkoutFocusIndex(twoExerciseDraft), 0);
+  assert.equal(mobileWorkoutFocusIndex({ ...twoExerciseDraft, focusedExerciseId: 'lat-pulldown' }), 1);
+  const firstDone = { ...twoExerciseDraft, sets: { ...twoExerciseDraft.sets, 'bench-press-1': { ...twoExerciseDraft.sets['bench-press-1'], completed: true } } };
+  assert.equal(mobileWorkoutFocusIndex(firstDone), 1);
+  assert.equal(mobileWorkoutFocusIndex({ ...firstDone, focusedExerciseId: 'removed-exercise' }), 1);
+  assert.equal(mobileWorkoutFocusIndex({ ...firstDone, focusedExerciseId: 'bench-press' }), 0); // keep explicitly viewed completed exercise
+  const allDone = { ...firstDone, sets: Object.fromEntries(Object.entries(firstDone.sets).map(([key,value])=>[key,{...value,completed:true}])) };
+  assert.equal(mobileWorkoutFocusIndex(allDone), 1);
+  assert.equal(mobileWorkoutFocusIndex({ ...allDone, prescriptions: [] }), 0);
+});
+
+test('next set and rest context prefer the viewed exercise and wrap to remaining sets', () => {
+  const focused = { ...twoExerciseDraft, focusedExerciseId: 'lat-pulldown' };
+  const snapshot = workoutActivitySnapshot(focused, () => undefined, 5000, 'vi');
+  assert.equal(snapshot.total,4); assert.equal(snapshot.completed,1);
+  assert.deepEqual(snapshot.next, { exercise:'lat-pulldown', position:'Bài 2 · Hiệp 1', target:'35 kg × 8' });
+  const oneDone: ActiveSessionState = { ...focused, sets:{...focused.sets,'lat-pulldown-0':{...focused.sets['lat-pulldown-0'],completed:true}} };
+  assert.equal(workoutActivitySnapshot(oneDone,()=>undefined,5000,'vi').next?.position,'Bài 2 · Hiệp 2');
+  const bothDone = { ...oneDone, sets:{...oneDone.sets,'lat-pulldown-1':{...oneDone.sets['lat-pulldown-1'],completed:true}} };
+  assert.equal(workoutActivitySnapshot(bothDone,()=>undefined,5000,'en').next?.position,'Exercise 1 · Set 2');
+  assert.equal(workoutActivitySnapshot(bothDone,()=>undefined,5000,'en').restEnd,5000);
 });

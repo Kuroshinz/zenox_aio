@@ -656,6 +656,7 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
       startedAt: now,
       date,
       sets: initialSets,
+      focusedExerciseId: effectivePrescriptions[0]?.exerciseId,
     });
     setClockNow(now);
     stopRestTimer();
@@ -1454,6 +1455,9 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({
           onFinishSession={() => handleFinishActiveSession()}
           onReviewFinish={handleFinishActiveSession}
           onApplyPreviousExercise={handleApplyPreviousExercise}
+          onSelectExercise={(exerciseId: string) => setActiveSession(session =>
+            session && session.focusedExerciseId !== exerciseId && session.prescriptions.some(p => p.exerciseId === exerciseId)
+              ? { ...session, focusedExerciseId: exerciseId } : session)}
           onUpdateSessionNote={(note: string) => setActiveSession((session) => session ? { ...session, note } : session)}
           onCancelSession={() => {
             setActiveSession(null);
