@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Disc, Dumbbell, History, List, Plus, Timer, X } from 'lucide-react';
 import { calculateBarbellPlates, exerciseById, EXERCISES } from '../../../utils/fitnessMetrics';
 import { collectCompletedWorkoutSets, isValidWorkoutSet, workoutSetRir } from '../../../utils/workoutTracking';
-import { canFillMobileSet, nextSetProgression, previousMatchingMobileSet, previousRoutineWorkout, recentExerciseWorkouts, summarizeWorkout } from '../../../utils/mobileWorkout';
+import { canFillMobileSet, hasPendingWorkoutSet, mobileWorkoutFocusIndex, nextSetProgression, previousMatchingMobileSet, previousRoutineWorkout, recentExerciseWorkouts, summarizeWorkout } from '../../../utils/mobileWorkout';
 import { usePersistentState } from '../../../hooks/usePersistentState';
 import type { SetLog } from '../../../types/productivity';
 import type { LiveWorkoutSessionViewProps } from './LiveWorkoutSessionView';
@@ -28,6 +28,7 @@ type Props = LiveWorkoutSessionViewProps & {
   onReviewFinish: (rpe?: number) => void;
   onApplyPreviousExercise: (exerciseId: string, sets: ReadonlyMap<number, SetLog>) => void;
   onUpdateSessionNote: (note: string) => void;
+  onSelectExercise: (exerciseId: string) => void;
 };
 
 function clock(seconds: number) {
@@ -85,7 +86,6 @@ function SetNumericFields({ index, weightKg, reps, completed, vi, onUpdate }: {
 export function MobileWorkoutSession(props: Props) {
   const { activeSession: session, workoutSessions, customExercises = [], restSecondsLeft, restReady, restNextLabel, elapsedSeconds, lang, prs } = props;
   const vi = lang !== 'en';
-  const [selected, setSelected] = useState<string>();
   const [sheet, setSheet] = useState<'rest' | 'review' | 'cancel' | 'queue' | 'exercises' | 'plates' | 'progress' | 'note' | 'history'>();
   const [focusedSet, setFocusedSet] = useState<string>();
   const [sameRoutine, setSameRoutine] = usePersistentState('gcal_workout_mobile_history_same_routine', false);
@@ -98,9 +98,10 @@ export function MobileWorkoutSession(props: Props) {
   const workoutDialog = useRef<HTMLDialogElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const prescriptions = session.prescriptions;
-  const index = Math.max(0, prescriptions.findIndex((item) => item.exerciseId === selected));
+  const index = mobileWorkoutFocusIndex(session);
   const current = prescriptions[index];
   const id = current?.exerciseId ?? '';
+  const setSelected = props.onSelectExercise;
   const exerciseName = (exerciseId: string) => exerciseById(exerciseId, customExercises)?.name ?? exerciseId;
   const logged = useMemo(() => collectCompletedWorkoutSets(session), [session]);
   const totals = useMemo(() => summarizeWorkout(logged), [logged]);
@@ -128,8 +129,7 @@ export function MobileWorkoutSession(props: Props) {
   const totalSets = prescriptions.reduce((sum, item) => sum + item.sets, 0);
   const allCurrentDone = rows.length > 0 && rows.every((set) => Boolean(set?.completed));
   const nextPendingExercise = useMemo(() => {
-    const hasPending = (item: typeof prescriptions[number]) =>
-      Array.from({ length: item.sets }, (_, i) => session.sets[item.exerciseId + '-' + i]).some((s) => !s?.completed);
+    const hasPending = (item: typeof prescriptions[number]) => hasPendingWorkoutSet(session, item);
     return prescriptions.find((item, pos) => pos > index && hasPending(item))
       ?? prescriptions.find((item) => item.exerciseId !== id && hasPending(item));
   }, [prescriptions, index, id, session.sets]);
@@ -147,6 +147,10 @@ export function MobileWorkoutSession(props: Props) {
   useEffect(() => {
     content.current?.scrollTo({ top: 0 });
   }, [id]);
+  // Initialize a cursor for legacy drafts (or a removed exercise) without rewriting logged sets.
+  useEffect(() => {
+    if (id && session.focusedExerciseId !== id) setSelected(id);
+  }, [id, session.focusedExerciseId, setSelected]);
   useLayoutEffect(() => {
     const element = workoutDialog.current;
     if (!element) return;
@@ -209,6 +213,7 @@ export function MobileWorkoutSession(props: Props) {
               {restReady ? (vi ? 'Đã hiểu' : 'Dismiss') : (vi ? 'Bỏ qua' : 'Skip')}
             </button>
           </div>
+          {restNextLabel && <p className="zw-rest-next" title={restNextLabel}>{vi ? 'Tiếp:' : 'Next:'} {restNextLabel}</p>}
         </div>
       )}
       <div ref={content} className="zw-content">

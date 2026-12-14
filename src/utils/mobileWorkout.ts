@@ -87,6 +87,20 @@ export function nextSetProgression(
   }
 }
 
+/** An invalid completed row is not counted as a logged set. */
+export function hasPendingWorkoutSet(session: ActiveSessionState, prescription: ActiveSessionState['prescriptions'][number]) {
+  return Array.from({ length: prescription.sets }, (_, i) => session.sets[`${prescription.exerciseId}-${i}`])
+    .some(set => !set?.completed || !isValidWorkoutSet(set));
+}
+
+/** Resume the last viewed exercise; old drafts without a cursor resume the first unfinished one. */
+export function mobileWorkoutFocusIndex(session: ActiveSessionState) {
+  const saved = session.prescriptions.findIndex(p => p.exerciseId === session.focusedExerciseId);
+  if (saved >= 0) return saved;
+  const pending = session.prescriptions.findIndex(p => hasPendingWorkoutSet(session, p));
+  return pending >= 0 ? pending : Math.max(0, session.prescriptions.length - 1);
+}
+
 export function workoutActivitySnapshot(
   session: ActiveSessionState,
   getExercise: (id: string) => Exercise | undefined,
@@ -95,21 +109,25 @@ export function workoutActivitySnapshot(
 ) {
   let completed = 0;
   let total = 0;
-  let next: { exercise: string; position: string; target?: string } | undefined;
+  const pending: { exerciseIndex: number; exercise: string; position: string; target?: string }[] = [];
   session.prescriptions.forEach((prescription, exerciseIndex) => {
     for (let index = 0; index < prescription.sets; index++) {
       total++;
       const entry = session.sets[`${prescription.exerciseId}-${index}`];
       if (entry?.completed && isValidWorkoutSet(entry)) {
         completed++;
-      } else if (!next) {
-        next = {
+      } else {
+        pending.push({
+          exerciseIndex,
           exercise: getExercise(prescription.exerciseId)?.name ?? prescription.exerciseId,
           position: lang === 'vi' ? `Bài ${exerciseIndex + 1} · Hiệp ${index + 1}` : `Exercise ${exerciseIndex + 1} · Set ${index + 1}`,
           target: entry && isValidWorkoutSet(entry) ? `${entry.weightKg} kg × ${entry.reps}` : undefined,
-        };
+        });
       }
     }
   });
+  const focusIndex = mobileWorkoutFocusIndex(session);
+  const nextPending = pending.find(item => item.exerciseIndex >= focusIndex) ?? pending[0];
+  const next = nextPending && { exercise: nextPending.exercise, position: nextPending.position, target: nextPending.target };
   return { sessionId: String(session.startedAt), startedAt: session.startedAt, title: session.planned.title, completed, total, restEnd, next, lang };
 }

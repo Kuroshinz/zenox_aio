@@ -101,6 +101,8 @@ export interface ActiveSessionState {
   note?: string;
   structureChanged?: boolean;
   restPresetSeconds?: number;
+  /** Local workout cursor; absent from legacy drafts. */
+  focusedExerciseId?: string;
 }
 
 /** A prescription is a target; actual effort starts unknown until explicitly recorded. */
