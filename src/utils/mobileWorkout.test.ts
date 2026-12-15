@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { SetLog, WorkoutSession } from '../types/productivity';
 import { workoutSetRir, type ActiveSessionState } from './workoutTracking';
-import { adjustWorkoutRestDeadline, canFillMobileSet, mobileWorkoutFocusIndex, nextSetProgression, previousMatchingMobileSet, previousRoutineWorkout, recentExerciseWorkouts, summarizeWorkout, workoutActivitySnapshot, workoutRestStatus } from './mobileWorkout';
+import { adjustMobileLoad, adjustWorkoutRestDeadline, canFillMobileSet, mobileLoadIncrement, reconcileMobileNumericDraft, mobileWorkoutFocusIndex, nextSetProgression, previousMatchingMobileSet, previousRoutineWorkout, recentExerciseWorkouts, summarizeWorkout, workoutActivitySnapshot, workoutRestStatus } from './mobileWorkout';
 
 const planned = { id: 'upper', title: 'Upper', weekIndex: 0, dayIndex: 0, prescriptions: [
   { exerciseId: 'bench-press', sets: 2, reps: '8–12', rpe: 8, restSeconds: 90 },
@@ -139,4 +139,25 @@ test('next set and rest context prefer the viewed exercise and wrap to remaining
   const bothDone = { ...oneDone, sets:{...oneDone.sets,'lat-pulldown-1':{...oneDone.sets['lat-pulldown-1'],completed:true}} };
   assert.equal(workoutActivitySnapshot(bothDone,()=>undefined,5000,'en').next?.position,'Exercise 1 · Set 2');
   assert.equal(workoutActivitySnapshot(bothDone,()=>undefined,5000,'en').restEnd,5000);
+});
+
+
+test('mobile load steps preserve microplate precision and never reduce below zero', () => {
+  assert.equal(adjustMobileLoad(20,1.25),21.25);
+  assert.equal(adjustMobileLoad(21.25,-1.25),20);
+  assert.equal(adjustMobileLoad(20,0.125),20.125);
+  assert.equal(adjustMobileLoad(0.125,-1.25),0);
+  assert.equal(adjustMobileLoad(10.2,0.125),10.325);
+  assert.equal(mobileLoadIncrement(1.25),1.25);
+  assert.equal(mobileLoadIncrement(null),2.5);
+  assert.equal(mobileLoadIncrement(-1),2.5);
+  assert.equal(mobileLoadIncrement('1.25'),2.5);
+});
+
+test('numeric draft preserves comma and trailing separators, but external steppers invalidate stale text', () => {
+  assert.equal(reconcileMobileNumericDraft('42,5',42.5),'42,5');
+  assert.equal(reconcileMobileNumericDraft('42.',42),'42.');
+  assert.equal(reconcileMobileNumericDraft('42,5',43.75),null);
+  assert.equal(reconcileMobileNumericDraft('',12),null);
+  assert.equal(reconcileMobileNumericDraft('.',0),null);
 });

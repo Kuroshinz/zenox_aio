@@ -67,6 +67,24 @@ export function previousMatchingMobileSet(history: readonly ExerciseWorkoutHisto
   }
 }
 
+/** Microplates and machines can use fractional kg increments; keep gram precision. */
+export const MOBILE_LOAD_INCREMENTS = [0.125, 0.25, 0.5, 1, 1.25, 2, 2.5, 5] as const;
+export function mobileLoadIncrement(value: unknown) {
+  return typeof value === 'number' && MOBILE_LOAD_INCREMENTS.some(step => step === value) ? value : 2.5;
+}
+
+export function adjustMobileLoad(weightKg: number, deltaKg: number) {
+  if (!Number.isFinite(weightKg) || !Number.isFinite(deltaKg)) return weightKg;
+  const next = Math.max(0, weightKg + deltaKg);
+  return Number.isFinite(next) ? Math.round(next * 1000) / 1000 : weightKg;
+}
+
+/** Keep comma decimals/trailing separators while typing, unless an external control changes the value. */
+export function reconcileMobileNumericDraft(draft: string | null, value: number): string | null {
+  if (draft === null || draft.trim() === '') return null;
+  return Number(draft.replace(',', '.')) === value ? draft : null;
+}
+
 export function nextSetProgression(
   target: Pick<ActiveSessionState['prescriptions'][number], 'reps' | 'rpe'>,
   previous: WorkoutSession['sets'][number],
@@ -83,7 +101,7 @@ export function nextSetProgression(
 
   if (previous.reps < upper) return { weightKg: previous.weightKg, reps: previous.reps + 1 };
   if (previous.weightKg > 0 && Number.isFinite(incrementKg) && incrementKg > 0) {
-    return { weightKg: Math.round((previous.weightKg + incrementKg) * 1000) / 1000, reps: lower };
+    return { weightKg: adjustMobileLoad(previous.weightKg, incrementKg), reps: lower };
   }
 }
 

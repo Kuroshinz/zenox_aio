@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Disc, Dumbbell, History, List, Plus, Timer, X } from 'lucide-react';
 import { calculateBarbellPlates, exerciseById, EXERCISES } from '../../../utils/fitnessMetrics';
 import { collectCompletedWorkoutSets, isValidWorkoutSet, workoutSetRir } from '../../../utils/workoutTracking';
-import { canFillMobileSet, hasPendingWorkoutSet, mobileWorkoutFocusIndex, nextSetProgression, previousMatchingMobileSet, previousRoutineWorkout, recentExerciseWorkouts, summarizeWorkout } from '../../../utils/mobileWorkout';
+import { adjustMobileLoad, canFillMobileSet, hasPendingWorkoutSet, MOBILE_LOAD_INCREMENTS, mobileLoadIncrement, mobileWorkoutFocusIndex, reconcileMobileNumericDraft, nextSetProgression, previousMatchingMobileSet, previousRoutineWorkout, recentExerciseWorkouts, summarizeWorkout } from '../../../utils/mobileWorkout';
 import { usePersistentState } from '../../../hooks/usePersistentState';
 import type { SetLog } from '../../../types/productivity';
 import type { LiveWorkoutSessionViewProps } from './LiveWorkoutSessionView';
@@ -45,6 +45,9 @@ function NumericField({ value, label, decimal, disabled, inputRef, onNext, onCha
   onChange: (value: number) => void;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
+  useEffect(() => {
+    setDraft(current => reconcileMobileNumericDraft(current, value));
+  }, [value]);
   return (
     <input ref={inputRef} aria-label={label} inputMode={decimal ? 'decimal' : 'numeric'}
       enterKeyHint={onNext ? 'next' : 'done'} disabled={disabled}
@@ -93,7 +96,8 @@ export function MobileWorkoutSession(props: Props) {
   const [search, setSearch] = useState('');
   const [swap, setSwap] = useState(false);
   const [barWeight, setBarWeight] = useState(20);
-  const [increment, setIncrement] = useState(2.5);
+  const [storedIncrement, setIncrement] = usePersistentState<number>('gcal_workout_mobile_load_increment', 2.5);
+  const increment = mobileLoadIncrement(storedIncrement);
   const content = useRef<HTMLDivElement>(null);
   const workoutDialog = useRef<HTMLDialogElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -281,8 +285,8 @@ export function MobileWorkoutSession(props: Props) {
                 </div>
                 {i === quickSetIndex && (
                   <div className="zw-steppers">
-                    <button type="button" onClick={() => props.onUpdateSet(id, i, Math.max(0, Math.round((set.weightKg - increment) * 10) / 10), set.reps)}>−{increment}kg</button>
-                    <button type="button" onClick={() => props.onUpdateSet(id, i, Math.round((set.weightKg + increment) * 10) / 10, set.reps)}>+{increment}kg</button>
+                    <button type="button" onClick={() => props.onUpdateSet(id, i, adjustMobileLoad(set.weightKg, -increment), set.reps)}>−{increment}kg</button>
+                    <button type="button" onClick={() => props.onUpdateSet(id, i, adjustMobileLoad(set.weightKg, increment), set.reps)}>+{increment}kg</button>
                     <button type="button" onClick={() => props.onUpdateSet(id, i, set.weightKg, Math.max(0, set.reps - 1))}>−1 rep</button>
                     <button type="button" onClick={() => props.onUpdateSet(id, i, set.weightKg, set.reps + 1)}>+1 rep</button>
                     {canCopyPrev && prevSet && (
@@ -329,6 +333,12 @@ export function MobileWorkoutSession(props: Props) {
             {(canApplyLast || progression) && <button type="button" onClick={() => setSheet('progress')}>{vi ? 'Mục tiêu hiệp' : 'Set targets'}</button>}
           </div>
           <details className="zw-more"><summary>{vi ? 'Tùy chọn buổi tập' : 'Workout options'}</summary>
+            <label className="zw-bar-weight">
+              {vi ? 'Bước tăng/giảm tạ' : 'Weight step'}
+              <select aria-label={vi ? 'Bước tăng/giảm tạ' : 'Weight step'} value={increment} onChange={event => setIncrement(mobileLoadIncrement(Number(event.target.value)))}>
+                {MOBILE_LOAD_INCREMENTS.map(kg => <option key={kg} value={kg}>{kg} kg</option>)}
+              </select>
+            </label>
             <div className="zw-actions">
               {props.onSwapExercise && !rows.some((row) => row?.completed) && <button type="button" onClick={() => openPicker(true)}>{vi ? 'Đổi bài' : 'Swap exercise'}</button>}
               {props.onMoveExercise && prescriptions.length > 1 && <>
@@ -447,8 +457,8 @@ export function MobileWorkoutSession(props: Props) {
             <p className="zw-muted">{vi ? 'Lần trước' : 'Previous'} ({progressionHistory.date}) · {progressionBaseline.weightKg} kg × {progressionBaseline.reps}</p>
             {progression.weightKg > progressionBaseline.weightKg && <label className="zw-bar-weight">
               {vi ? 'Mức tăng tải' : 'Load increment'}
-              <select value={increment} onChange={(event) => setIncrement(Number(event.target.value))}>
-                {[0.5, 1, 2, 2.5, 5].map((kg) => <option key={kg} value={kg}>{kg} kg</option>)}
+              <select value={increment} onChange={(event) => setIncrement(mobileLoadIncrement(Number(event.target.value)))}>
+                {MOBILE_LOAD_INCREMENTS.map((kg) => <option key={kg} value={kg}>{kg} kg</option>)}
               </select>
             </label>}
             <button type="button" className="zw-primary" onClick={() => {
