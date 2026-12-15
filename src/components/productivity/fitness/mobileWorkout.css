@@ -130,9 +130,9 @@ html:has(.zw-live[open]) #root { visibility: hidden; }
 .zw-rest-btns { display: flex; gap: 6px; margin-inline-start: auto; }
 .zw-rest-btns button { min-width: 44px; min-height: 44px; padding: 0 8px; border-radius: 10px; border: 1px solid var(--zw-border); background: var(--zw-field); font-size: 12px; font-weight: 700; }
 .zw-rest-btns .zw-rest-skip { background: var(--zw-accent); color: var(--zw-surface); border-color: transparent; }
-.zw-steppers { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; padding-left: 2px; }
-.zw-steppers button { min-height: 44px; padding: 2px 9px; border-radius: 9px; border: 1px solid var(--zw-border); background: var(--zw-field); font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }
-.zw-steppers .zw-copy-prev { color: var(--zw-accent); background: var(--zw-selected); border-color: transparent; }
+.zw-steppers { display: grid; grid-template-columns: repeat(2, minmax(0, 1.2fr)) repeat(2, minmax(0, 1fr)); gap: 5px; margin-top: 6px; padding-left: 2px; }
+.zw-steppers button { min-height: 44px; padding: 2px; overflow-wrap: anywhere; border-radius: 9px; border: 1px solid var(--zw-border); background: var(--zw-field); font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.zw-steppers .zw-copy-prev { grid-column: 1 / -1; color: var(--zw-accent); background: var(--zw-selected); border-color: transparent; }
 .zw-next-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px; margin-top: 12px; border-radius: 14px; background: var(--zw-selected); border: 1px solid var(--zw-accent); }
 .zw-next-banner > div { display: grid; gap: 2px; min-width: 0; }
 .zw-next-banner span { font-size: 11px; font-weight: 700; color: var(--zw-accent); text-transform: uppercase; letter-spacing: .04em; }

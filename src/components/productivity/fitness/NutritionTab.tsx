@@ -1,3 +1,4 @@
+import { directMacros } from '../../../utils/directMacros';
 import type { DailyMacroTemplate, DailyMacroValues, DayTypeMacroTemplate } from '../../../types/productivity';
 import { baseDailyMacroTargets, dailyMacroIntake, isUsableDailyTarget, manualDayTypeTarget } from '../../../utils/dailyMacroTargets';
 import { DayTypeMacroEditor } from './DayTypeMacroEditor';
@@ -142,23 +143,15 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
 
   // Direct Macro Input State
   const [macroTitle, setMacroTitle] = useState('');
-  const [macroProtein, setMacroProtein] = useState('30');
-  const [macroCarbs, setMacroCarbs] = useState('45');
-  const [macroFat, setMacroFat] = useState('10');
-
-  const directKcal = useMemo(() => {
-    const p = Number(macroProtein) || 0;
-    const c = Number(macroCarbs) || 0;
-    const f = Number(macroFat) || 0;
-    return Math.round(p * 4 + c * 4 + f * 9);
-  }, [macroProtein, macroCarbs, macroFat]);
+  const [macroProtein, setMacroProtein] = useState('');
+  const [macroCarbs, setMacroCarbs] = useState('');
+  const [macroFat, setMacroFat] = useState('');
+  const macros = directMacros(macroProtein, macroCarbs, macroFat);
 
   const handleAddDirectMacro = (e: React.FormEvent) => {
     e.preventDefault();
-    const p = Number(macroProtein) || 0;
-    const c = Number(macroCarbs) || 0;
-    const f = Number(macroFat) || 0;
-    if (p <= 0 && c <= 0 && f <= 0) return;
+    if (!macros) return;
+    const { p, c, f, kcal: directKcal } = macros;
 
     const title = macroTitle.trim() || `Bữa ${MEAL_LABEL[selectedSlot]}`;
     const newItem: FoodItem = {
@@ -179,6 +172,9 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
     });
 
     setMacroTitle('');
+    setMacroProtein('');
+    setMacroCarbs('');
+    setMacroFat('');
     setComboToast(`Đã ghi nhận ${title} (${directKcal} kcal · ${p}g P, ${c}g C, ${f}g F)!`);
     setTimeout(() => setComboToast(null), 3000);
     notifySuccess('Đã lưu macro bữa ăn!', `${title}: +${directKcal} kcal (${p}g Đạm / ${c}g Carb / ${f}g Fat)!`);
@@ -1863,8 +1859,8 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
         {/* Mode Selector Display */}
         {inputMode === 'direct_macro' ? (
           <form onSubmit={handleAddDirectMacro} className="space-y-3 pt-1">
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-              <div className="sm:col-span-4">
+            <div className="grid grid-cols-3 sm:grid-cols-12 gap-2 items-end">
+              <div className="col-span-3 sm:col-span-4">
                 <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block mb-1">
                   Mô tả bữa ăn (không bắt buộc)
                 </label>
@@ -1873,68 +1869,65 @@ export const NutritionTab: React.FC<NutritionTabProps> = ({
                   placeholder={`Ví dụ: Bữa ${MEAL_LABEL[selectedSlot]} ngoài quán, Whey...`}
                   value={macroTitle}
                   onChange={(e) => setMacroTitle(e.target.value)}
-                  className="w-full text-base sm:text-xs px-3 py-2 rounded-xl border border-gray-300 dark:border-white/[0.1] bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100"
+                  className="w-full text-base sm:text-xs min-h-11 px-2 py-2 rounded-xl border border-gray-300 dark:border-white/[0.1] bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100"
                 />
               </div>
 
-              <div className="sm:col-span-2">
+              <div className="min-w-0 sm:col-span-2">
                 <label className="text-[10px] font-bold text-rose-500 uppercase tracking-wider block mb-1">
-                  Đạm / Protein (g)
+                  Đạm (g)
                 </label>
                 <input
-                  type="number"
-                  inputMode="decimal"
-                  step="0.5"
-                  min="0"
+                  type="text" aria-label="Đạm (g)"
+                  inputMode="decimal" placeholder="—"
+                  pattern="([0-9]+([.,][0-9]*)?|[.,][0-9]+)"
                   value={macroProtein}
                   onChange={(e) => setMacroProtein(e.target.value)}
-                  className="w-full text-base sm:text-xs px-3 py-2 rounded-xl border border-rose-300 dark:border-rose-900 bg-rose-50/30 dark:bg-rose-950/20 text-gray-800 dark:text-gray-100 font-bold font-mono"
+                  className="w-full text-base sm:text-xs min-h-11 px-2 py-2 rounded-xl border border-rose-300 dark:border-rose-900 bg-rose-50/30 dark:bg-rose-950/20 text-gray-800 dark:text-gray-100 font-bold font-mono"
                   required
                 />
               </div>
 
-              <div className="sm:col-span-2">
+              <div className="min-w-0 sm:col-span-2">
                 <label className="text-[10px] font-bold text-amber-500 uppercase tracking-wider block mb-1">
                   Carbs (g)
                 </label>
                 <input
-                  type="number"
-                  inputMode="decimal"
-                  step="0.5"
-                  min="0"
+                  type="text" aria-label="Carbs (g)"
+                  inputMode="decimal" placeholder="—"
+                  pattern="([0-9]+([.,][0-9]*)?|[.,][0-9]+)"
                   value={macroCarbs}
                   onChange={(e) => setMacroCarbs(e.target.value)}
-                  className="w-full text-base sm:text-xs px-3 py-2 rounded-xl border border-amber-300 dark:border-amber-900 bg-amber-50/30 dark:bg-amber-950/20 text-gray-800 dark:text-gray-100 font-bold font-mono"
+                  className="w-full text-base sm:text-xs min-h-11 px-2 py-2 rounded-xl border border-amber-300 dark:border-amber-900 bg-amber-50/30 dark:bg-amber-950/20 text-gray-800 dark:text-gray-100 font-bold font-mono"
                   required
                 />
               </div>
 
-              <div className="sm:col-span-2">
+              <div className="min-w-0 sm:col-span-2">
                 <label className="text-[10px] font-bold text-purple-500 uppercase tracking-wider block mb-1">
-                  Béo / Fat (g)
+                  Béo (g)
                 </label>
                 <input
-                  type="number"
-                  inputMode="decimal"
-                  step="0.5"
-                  min="0"
+                  type="text" aria-label="Béo (g)"
+                  inputMode="decimal" placeholder="—"
+                  pattern="([0-9]+([.,][0-9]*)?|[.,][0-9]+)"
                   value={macroFat}
                   onChange={(e) => setMacroFat(e.target.value)}
-                  className="w-full text-base sm:text-xs px-3 py-2 rounded-xl border border-purple-300 dark:border-purple-900 bg-purple-50/30 dark:bg-purple-950/20 text-gray-800 dark:text-gray-100 font-bold font-mono"
+                  className="w-full text-base sm:text-xs min-h-11 px-2 py-2 rounded-xl border border-purple-300 dark:border-purple-900 bg-purple-50/30 dark:bg-purple-950/20 text-gray-800 dark:text-gray-100 font-bold font-mono"
                   required
                 />
               </div>
 
-              <div className="sm:col-span-2 flex items-center gap-2">
+              <div className="col-span-3 sm:col-span-2 flex items-center gap-2">
                 <div className="text-center flex-1">
                   <span className="text-[10px] font-bold uppercase text-gray-400 block">Tự tính:</span>
                   <span className="text-sm font-black font-mono text-emerald-600 dark:text-emerald-400">
-                    {directKcal} <span className="text-[10px]">kcal</span>
+                    {macros?.kcal ?? '—'} <span className="text-[10px]">kcal</span>
                   </span>
                 </div>
                 <button
-                  type="submit"
-                  className="px-3.5 py-2.5 sm:py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer transition-colors shadow-xs flex items-center gap-1"
+                  type="submit" disabled={!macros}
+                  className="disabled:opacity-50 min-h-11 px-5 py-2.5 sm:py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer transition-colors shadow-xs flex items-center gap-1"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Lưu</span>
