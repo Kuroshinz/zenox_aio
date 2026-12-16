@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { SetLog, WorkoutSession } from '../types/productivity';
 import { workoutSetRir, type ActiveSessionState } from './workoutTracking';
-import { adjustMobileLoad, adjustWorkoutRestDeadline, canFillMobileSet, mobileLoadIncrement, reconcileMobileNumericDraft, mobileWorkoutFocusIndex, nextSetProgression, previousMatchingMobileSet, previousRoutineWorkout, recentExerciseWorkouts, summarizeWorkout, workoutActivitySnapshot, workoutRestStatus } from './mobileWorkout';
+import { completedSetComparison, adjustMobileLoad, adjustWorkoutRestDeadline, canFillMobileSet, mobileLoadIncrement, reconcileMobileNumericDraft, mobileWorkoutFocusIndex, nextSetProgression, previousMatchingMobileSet, previousRoutineWorkout, recentExerciseWorkouts, summarizeWorkout, workoutActivitySnapshot, workoutRestStatus } from './mobileWorkout';
 
 const planned = { id: 'upper', title: 'Upper', weekIndex: 0, dayIndex: 0, prescriptions: [
   { exerciseId: 'bench-press', sets: 2, reps: '8–12', rpe: 8, restSeconds: 90 },
@@ -160,4 +160,15 @@ test('numeric draft preserves comma and trailing separators, but external steppe
   assert.equal(reconcileMobileNumericDraft('42,5',43.75),null);
   assert.equal(reconcileMobileNumericDraft('',12),null);
   assert.equal(reconcileMobileNumericDraft('.',0),null);
+});
+
+test('completed sets compare only matching rows and preserve unknown effort', () => {
+  const old = { id: 's', exerciseId: 'bench-press', setIndex: 0, weightKg: 40.1, reps: 9, rpe: 8 };
+  const history = [{ id: 'a', date: '2026-01-01', title: 'Upper', sets: new Map([[0, old]]) }];
+  const row = { completed: true, weightKg: 40.225, reps: 8 };
+  assert.equal(completedSetComparison(history, 0, row)?.delta, '+0.125 kg · -1 rep');
+  assert.equal(completedSetComparison(history, 0, { ...row, rir: 0 })?.delta, '+0.125 kg · -1 rep · RIR -2');
+  assert.equal(completedSetComparison(history, 0, { ...row, completed: false }), undefined);
+  assert.equal(completedSetComparison(history, 0, { ...row, setType: 'warmup' }), undefined);
+  assert.equal(completedSetComparison(history, 1, row), undefined);
 });

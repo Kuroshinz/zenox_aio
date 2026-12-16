@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Disc, Dumbbell, History, List, Plus, Timer, X } from 'lucide-react';
 import { calculateBarbellPlates, exerciseById, EXERCISES } from '../../../utils/fitnessMetrics';
 import { collectCompletedWorkoutSets, isValidWorkoutSet, workoutSetRir } from '../../../utils/workoutTracking';
-import { adjustMobileLoad, canFillMobileSet, hasPendingWorkoutSet, MOBILE_LOAD_INCREMENTS, mobileLoadIncrement, mobileWorkoutFocusIndex, reconcileMobileNumericDraft, nextSetProgression, previousMatchingMobileSet, previousRoutineWorkout, recentExerciseWorkouts, summarizeWorkout } from '../../../utils/mobileWorkout';
+import { completedSetComparison, adjustMobileLoad, canFillMobileSet, hasPendingWorkoutSet, MOBILE_LOAD_INCREMENTS, mobileLoadIncrement, mobileWorkoutFocusIndex, reconcileMobileNumericDraft, nextSetProgression, previousMatchingMobileSet, previousRoutineWorkout, recentExerciseWorkouts, summarizeWorkout } from '../../../utils/mobileWorkout';
 import { usePersistentState } from '../../../hooks/usePersistentState';
 import type { SetLog } from '../../../types/productivity';
 import type { LiveWorkoutSessionViewProps } from './LiveWorkoutSessionView';
@@ -245,6 +245,7 @@ export function MobileWorkoutSession(props: Props) {
           {rows.map((set, i) => {
             if (!set) return null;
             const rir = workoutSetRir(set);
+            const comparison = completedSetComparison(history, i, set);
             const previous = previousMatchingMobileSet(history, i, set);
             const previousRir = previous && workoutSetRir(previous.set);
             const previousLabel = previous && `${previous.set.weightKg} kg × ${previous.set.reps}${previousRir != null ? ' · RIR ' + previousRir : ''} · ${previous.workout.date}`;
@@ -296,6 +297,10 @@ export function MobileWorkoutSession(props: Props) {
                     )}
                   </div>
                 )}
+                {comparison && <p className="zw-prev-caption">
+                  <span>{vi ? 'So với' : 'vs'} {comparison.date}</span>
+                  <strong>{comparison.delta}</strong>
+                </p>}
                 {previous && (i === quickSetIndex ? <button type="button" className="zw-last zw-previous-fill"
                   aria-label={vi ? `Điền tạ và reps hiệp ${i + 1} từ lần trước` : `Fill weight and reps for set ${i + 1} from previous workout`}
                   onClick={() => props.onApplyPreviousWorkoutSet(id, i, previous.set)}>
