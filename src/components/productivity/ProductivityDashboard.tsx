@@ -88,9 +88,10 @@ export interface ProductivityDashboardProps {
   onToggleHabit?: (id: string, dateStr: string) => void;
   onScheduleTask?: (taskId: string, dateStr: string, startTime: string, endTime: string) => void;
   currentUser?: { uid?: string; displayName?: string | null; email?: string | null; photoURL?: string | null } | null;
+  onTrackHealth?: (log: HealthDayLog) => void;
   onQuickAddWater?: (ml: number) => void;
   onOpenMacroModal?: () => void;
-  auditData: Pick<AuditData, 'workouts' | 'meals' | 'bodyPoints' | 'checkins'> & Pick<import('../../utils/localModelPrompt').LocalModelData, 'customExercises' | 'plannedSessions' | 'roadmap'>;
+  auditData: Pick<AuditData, 'workouts' | 'meals' | 'bodyPoints' | 'checkins'> & Pick<import('../../utils/localModelPrompt').LocalModelData, 'customExercises' | 'plannedSessions' | 'roadmap' | 'nutritionSettings'>;
   firebaseUid?: string;
 }
 
@@ -114,6 +115,7 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
   onToggleHabit,
   onScheduleTask,
   currentUser,
+  onTrackHealth,
   onQuickAddWater,
   onOpenMacroModal,
   auditData, firebaseUid,
@@ -277,7 +279,7 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
           <span className="rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white">{lang === 'vi' ? 'Mở chat' : 'Open chat'}</span>
         </button>
       </section>}
-      {assistantOpen && currentUser?.uid && <AssistantChat key={currentUser.uid} accountUid={currentUser.uid} {...auditData} goals={goals} goalProgress={goalProgress} events={events} tasks={tasks} logs={healthLogs} today={today} lang={lang} onClose={() => setAssistantOpen(false)} />}
+      {assistantOpen && currentUser?.uid && <AssistantChat key={currentUser.uid} accountUid={currentUser.uid} {...auditData} onTrack={onTrackHealth} habits={habits} goals={goals} goalProgress={goalProgress} events={events} tasks={tasks} logs={healthLogs} today={today} lang={lang} onClose={() => setAssistantOpen(false)} />}
       <PersonalAuditPanel key={currentUser?.uid ?? firebaseUid ?? "local"} {...auditData} events={events} tasks={tasks} logs={healthLogs} today={today} lang={lang} firebaseUid={firebaseUid} onNavigate={onNavigate} />
 
       <section className="rounded-2xl border border-slate-200 bg-white p-3 dark:border-white/10 dark:bg-white/[0.03]" aria-label={lang === 'vi' ? 'Lộ trình của bạn' : 'Your roadmaps'}>
