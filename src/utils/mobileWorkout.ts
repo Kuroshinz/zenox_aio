@@ -67,6 +67,20 @@ export function previousMatchingMobileSet(history: readonly ExerciseWorkoutHisto
   }
 }
 
+export function completedSetComparison(history: readonly ExerciseWorkoutHistory[], index: number, current: LiveSet) {
+  if (!current.completed || !isValidWorkoutSet(current)) return;
+  const match = previousMatchingMobileSet(history, index, { ...current, completed: false });
+  if (!match) return;
+  const before = workoutSetRir(match.set);
+  const now = workoutSetRir(current);
+  const signed = (n: number) => (n > 0 ? '+' : '') + n;
+  const kg = Math.round((current.weightKg - match.set.weightKg) * 1000) / 1000;
+  const reps = current.reps - match.set.reps;
+  const parts = [signed(kg) + ' kg', signed(reps) + (Math.abs(reps) === 1 ? ' rep' : ' reps')];
+  if (before != null && now != null) parts.push('RIR ' + signed(Number((now - before).toFixed(3))));
+  return { date: match.workout.date, delta: parts.join(' · ') };
+}
+
 /** Microplates and machines can use fractional kg increments; keep gram precision. */
 export const MOBILE_LOAD_INCREMENTS = [0.125, 0.25, 0.5, 1, 1.25, 2, 2.5, 5] as const;
 export function mobileLoadIncrement(value: unknown) {
