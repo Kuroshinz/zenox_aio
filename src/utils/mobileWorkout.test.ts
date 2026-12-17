@@ -73,6 +73,12 @@ test('mobile set history scopes by routine and keeps valid historical sets in wo
   ];
   const match = { exerciseId: set.exerciseId, date: session.date, before: session.startedAt };
   assert.deepEqual(recentExerciseWorkouts(history, match).map(({ id }) => id), ['latest', 'older']);
+  const archive = Array.from({ length: 12 }, (_, i) => ({ ...older, startedAt: i, id: String(i) }));
+  assert.equal(recentExerciseWorkouts(archive, match).length, 5);
+  const expanded = recentExerciseWorkouts([...history, ...archive], { ...match, routineId: planned.id }, 11);
+  assert.equal(expanded.length, 11);
+  assert.deepEqual(expanded.slice(5).map(row => row.id), ['7', '6', '5', '4', '3', '2']);
+  assert.equal(expanded[10].sets.get(0)?.rir, 0);
   const same = recentExerciseWorkouts(history, { ...match, routineId: planned.id });
   assert.deepEqual(same.map(({ id }) => id), ['older']);
   assert.deepEqual(same[0].sets.get(0), set);

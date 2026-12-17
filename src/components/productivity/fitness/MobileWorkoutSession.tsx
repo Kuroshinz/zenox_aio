@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Disc, Dumbbell, History, List, Plus, Timer, X } from 'lucide-react';
 import { calculateBarbellPlates, exerciseById, EXERCISES } from '../../../utils/fitnessMetrics';
 import { collectCompletedWorkoutSets, isValidWorkoutSet, workoutSetRir } from '../../../utils/workoutTracking';
-import { completedSetComparison, adjustMobileLoad, canFillMobileSet, hasPendingWorkoutSet, MOBILE_LOAD_INCREMENTS, mobileLoadIncrement, mobileWorkoutFocusIndex, reconcileMobileNumericDraft, nextSetProgression, previousMatchingMobileSet, previousRoutineWorkout, recentExerciseWorkouts, summarizeWorkout } from '../../../utils/mobileWorkout';
+import { completedSetComparison, adjustMobileLoad, canFillMobileSet, hasPendingWorkoutSet, MOBILE_LOAD_INCREMENTS, mobileLoadIncrement, mobileWorkoutFocusIndex, reconcileMobileNumericDraft, nextSetProgression, previousMatchingMobileSet, previousRoutineWorkout, HISTORY_PAGE_SIZE, recentExerciseWorkouts, summarizeWorkout } from '../../../utils/mobileWorkout';
 import { usePersistentState } from '../../../hooks/usePersistentState';
 import type { SetLog } from '../../../types/productivity';
 import type { LiveWorkoutSessionViewProps } from './LiveWorkoutSessionView';
@@ -111,10 +111,13 @@ export function MobileWorkoutSession(props: Props) {
   const totals = useMemo(() => summarizeWorkout(logged), [logged]);
   const previous = useMemo(() => previousRoutineWorkout(session, workoutSessions), [session, workoutSessions]);
   const previousStats = previous && summarizeWorkout(previous.sets);
-  const history = useMemo(() => id ? recentExerciseWorkouts(workoutSessions, {
+  const [historyLimit, setHistoryLimit] = useState(HISTORY_PAGE_SIZE);
+  const visibleLimit = sheet === 'history' ? historyLimit : HISTORY_PAGE_SIZE;
+  const historyWindow = useMemo(() => id ? recentExerciseWorkouts(workoutSessions, {
     exerciseId: id, date: session.date, before: session.startedAt,
     routineId: sameRoutine === true ? session.planned.id : undefined,
-  }) : [], [workoutSessions, id, sameRoutine, session.startedAt, session.date, session.planned.id]);
+  }, visibleLimit + 1) : [], [visibleLimit, workoutSessions, id, sameRoutine, session.startedAt, session.date, session.planned.id]);
+  const history = historyWindow.slice(0, HISTORY_PAGE_SIZE);
   const lastExercise = history[0];
   const lastSets = lastExercise?.sets;
   const rows = Array.from({ length: current?.sets ?? 0 }, (_, i) => session.sets[id + '-' + i]);
@@ -231,7 +234,7 @@ export function MobileWorkoutSession(props: Props) {
                 {plateTarget >= 20 && <button type="button" className="zw-touch" aria-label={vi ? 'Tính đĩa tạ' : 'Plate calculator'} onClick={() => setSheet('plates')}>
                   <Disc size={19} aria-hidden="true" />
                 </button>}
-                <button type="button" className="zw-touch" aria-label={vi ? 'Lịch sử các hiệp' : 'Set history'} onClick={() => setSheet('history')}>
+                <button type="button" className="zw-touch" aria-label={vi ? 'Lịch sử các hiệp' : 'Set history'} onClick={() => { setHistoryLimit(HISTORY_PAGE_SIZE); setSheet('history'); }}>
                   <History size={20} aria-hidden="true" />
                 </button>
               </div>
@@ -396,12 +399,12 @@ export function MobileWorkoutSession(props: Props) {
             {bestCurrentE1rm > 0 && <span>e1RM · {bestCurrentE1rm} kg</span>}
           </p>}
           <div className="zw-actions" role="group" aria-label={vi ? 'Nguồn hiệp trước' : 'Previous set source'}>
-            <button type="button" aria-pressed={sameRoutine !== true} onClick={() => setSameRoutine(false)}>{vi ? 'Mọi giáo án' : 'All routines'}</button>
-            <button type="button" aria-pressed={sameRoutine === true} onClick={() => setSameRoutine(true)}>{vi ? 'Giáo án này' : 'This routine'}</button>
+            <button type="button" aria-pressed={sameRoutine !== true} onClick={() => { setHistoryLimit(HISTORY_PAGE_SIZE); setSameRoutine(false); }}>{vi ? 'Mọi giáo án' : 'All routines'}</button>
+            <button type="button" aria-pressed={sameRoutine === true} onClick={() => { setHistoryLimit(HISTORY_PAGE_SIZE); setSameRoutine(true); }}>{vi ? 'Giáo án này' : 'This routine'}</button>
           </div>
           {!history.length && <p className="zw-muted">{vi ? 'Chưa có hiệp đã ghi trong phạm vi này.' : 'No sets logged in this scope.'}</p>}
           <ul className="zw-history-list">
-            {history.map((workout) => <li key={workout.id}>
+            {historyWindow.slice(0, visibleLimit).map((workout) => <li key={workout.id}>
               <strong>{workout.title}</strong>
               <time dateTime={workout.date}>{workout.date}</time>
               <ol>{[...workout.sets].sort(([a], [b]) => a - b).map(([i, set]) => {
@@ -424,6 +427,10 @@ export function MobileWorkoutSession(props: Props) {
               })}</ol>
             </li>)}
           </ul>
+          {historyWindow.length > visibleLimit && <button type="button" className="zw-primary"
+            onClick={() => setHistoryLimit(limit => limit + HISTORY_PAGE_SIZE)}>
+            {vi ? 'Xem thêm buổi cũ' : 'Show older workouts'}
+          </button>}
           {props.onInspectExercise && <button type="button" className="zw-primary" onClick={() => {
             setSheet(undefined);
             props.onInspectExercise?.(id);
