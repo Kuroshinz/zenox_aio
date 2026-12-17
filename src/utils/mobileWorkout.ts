@@ -36,9 +36,12 @@ export function previousRoutineWorkout(session: ActiveSessionState, history: Wor
   ).sort((a, b) => (b.finishedAt ?? b.startedAt) - (a.finishedAt ?? a.startedAt))[0];
 }
 
+export const HISTORY_PAGE_SIZE = 5;
+
 export function recentExerciseWorkouts(
   history: WorkoutSession[],
   match: { exerciseId: string; date?: string; before: number; routineId?: string },
+  limit = HISTORY_PAGE_SIZE,
 ) {
   const matching = history.filter((workout) => (!match.routineId || workout.sessionId === match.routineId) &&
     (!match.date || workout.date <= match.date) &&
@@ -50,7 +53,7 @@ export function recentExerciseWorkouts(
       .map((set) => [set.setIndex, set]));
     if (!sets.size) continue;
     recent.push({ id: workout.id, date: workout.date, title: workout.title, sets });
-    if (recent.length === 5) break;
+    if (recent.length >= limit) break;
   }
   return recent;
 }
