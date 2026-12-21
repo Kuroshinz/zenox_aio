@@ -176,6 +176,10 @@ export function MobileWorkoutSession(props: Props) {
     props.onMoveExercise?.(index, direction);
   };
   const openPicker = (replace: boolean) => { setSearch(''); setSwap(replace); setSheet('exercises'); };
+  const extraRest = (
+    <button type="button" aria-label={vi ? 'Nghỉ thêm 30 giây' : 'Rest another 30 seconds'}
+      onClick={() => props.onStartCustomRest(30)}>+30s</button>
+  );
   const restAdjustments = [-15, 15].map((seconds) => {
     const label = seconds < 0
       ? (vi ? 'Giảm 15 giây nghỉ' : 'Subtract 15 seconds of rest')
@@ -215,7 +219,7 @@ export function MobileWorkoutSession(props: Props) {
           </div>
           {restSecondsLeft != null && <time className="zw-rest-clock" dateTime={`PT${restSecondsLeft}S`}>{clock(restSecondsLeft)}</time>}
           <div className="zw-rest-btns">
-            {restSecondsLeft != null && restAdjustments}
+            {restSecondsLeft != null ? restAdjustments : extraRest}
             <button type="button" className="zw-rest-skip" onClick={props.onSkipRestTimer}>
               {restReady ? (vi ? 'Đã hiểu' : 'Dismiss') : (vi ? 'Bỏ qua' : 'Skip')}
             </button>
@@ -499,7 +503,10 @@ export function MobileWorkoutSession(props: Props) {
               <button type="button" onClick={dismissRest}>{vi ? 'Bỏ qua' : 'Skip'}</button>
             </div>
           </> : restReady ? (
-            <button type="button" className="zw-primary" onClick={dismissRest}>{vi ? 'Đã hiểu' : 'Dismiss'}</button>
+            <div className="zw-actions">
+              {extraRest}
+              <button type="button" onClick={dismissRest}>{vi ? 'Đã hiểu' : 'Dismiss'}</button>
+            </div>
           ) : <>
             <p className="zw-muted">{vi ? 'Mức nhanh áp dụng cho các hiệp sau trong buổi này.' : 'Quick durations also apply to later sets in this workout.'}</p>
             <div className="zw-actions">{[30, 60, 90, 120, 180, 300].map((seconds) =>
