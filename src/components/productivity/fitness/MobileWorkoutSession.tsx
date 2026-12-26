@@ -86,6 +86,8 @@ function SetNumericFields({ index, weightKg, reps, completed, vi, onUpdate }: {
   </>;
 }
 
+const RIR_OPTIONS = [0, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 7, 8, 9, 10];
+
 export function MobileWorkoutSession(props: Props) {
   const { activeSession: session, workoutSessions, customExercises = [], restSecondsLeft, restReady, restNextLabel, elapsedSeconds, lang, prs } = props;
   const vi = lang !== 'en';
@@ -279,8 +281,8 @@ export function MobileWorkoutSession(props: Props) {
                         props.onUpdateRir(id, i, value === '' ? undefined : Number(value));
                       }}>
                       <option value="" aria-label={vi ? 'Bỏ trống RIR' : 'Leave RIR blank'}>–</option>
-                      {Array.from({ length: 11 }, (_, n) => <option key={n} value={n}>{n}</option>)}
-                      {rir != null && !Number.isInteger(rir) && <option value={rir}>{rir}</option>}
+                      {RIR_OPTIONS.map(n => <option key={n} value={n}>{n}</option>)}
+                      {rir != null && !RIR_OPTIONS.includes(rir) && <option value={rir}>{rir}</option>}
                     </select>
                     {!set.completed && <ChevronDown size={12} aria-hidden="true" />}
                   </div>
