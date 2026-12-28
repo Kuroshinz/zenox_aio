@@ -166,3 +166,15 @@ export function workoutActivitySnapshot(
   const next = nextPending && { exercise: nextPending.exercise, position: nextPending.position, target: nextPending.target };
   return { sessionId: String(session.startedAt), startedAt: session.startedAt, title: session.planned.title, completed, total, restEnd, next, lang };
 }
+
+export function previousLoggedSet(rows: readonly (LiveSet | undefined)[], index: number) {
+  const target = rows[index];
+  if (!target || target.completed) return;
+  for (let i = index - 1; i >= 0; i--) {
+    const source = rows[i];
+    if (!source?.completed || !isValidWorkoutSet(source) ||
+      (source.setType ?? 'normal') !== (target.setType ?? 'normal')) continue;
+    if (source.weightKg === target.weightKg && source.reps === target.reps) return;
+    return { number: i + 1, weightKg: source.weightKg, reps: source.reps };
+  }
+}

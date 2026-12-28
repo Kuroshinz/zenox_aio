@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { SetLog, WorkoutSession } from '../types/productivity';
 import { workoutSetRir, type ActiveSessionState } from './workoutTracking';
-import { completedSetComparison, adjustMobileLoad, adjustWorkoutRestDeadline, canFillMobileSet, mobileLoadIncrement, reconcileMobileNumericDraft, mobileWorkoutFocusIndex, nextSetProgression, previousMatchingMobileSet, previousRoutineWorkout, recentExerciseWorkouts, summarizeWorkout, workoutActivitySnapshot, workoutRestStatus } from './mobileWorkout';
+import { previousLoggedSet, completedSetComparison, adjustMobileLoad, adjustWorkoutRestDeadline, canFillMobileSet, mobileLoadIncrement, reconcileMobileNumericDraft, mobileWorkoutFocusIndex, nextSetProgression, previousMatchingMobileSet, previousRoutineWorkout, recentExerciseWorkouts, summarizeWorkout, workoutActivitySnapshot, workoutRestStatus } from './mobileWorkout';
 
 const planned = { id: 'upper', title: 'Upper', weekIndex: 0, dayIndex: 0, prescriptions: [
   { exerciseId: 'bench-press', sets: 2, reps: '8–12', rpe: 8, restSeconds: 90 },
@@ -177,4 +177,14 @@ test('completed sets compare only matching rows and preserve unknown effort', ()
   assert.equal(completedSetComparison(history, 0, { ...row, completed: false }), undefined);
   assert.equal(completedSetComparison(history, 0, { ...row, setType: 'warmup' }), undefined);
   assert.equal(completedSetComparison(history, 1, row), undefined);
+});
+
+test('copy only load and reps from the latest valid logged set of the same type', () => {
+  const logged = { completed: true, weightKg: 42.625, reps: 8, rir: 0 };
+  const target = { completed: false, weightKg: 30, reps: 10, rir: 1.5, setType: 'normal' as const };
+  assert.deepEqual(previousLoggedSet([logged, { ...logged, setType: 'warmup' }, undefined,
+    { ...logged, reps: 0 }, target, target], 5), { number: 1, weightKg: 42.625, reps: 8 });
+  assert.equal(previousLoggedSet([logged, { ...target, completed: true }, target], 2), undefined);
+  assert.equal(previousLoggedSet([logged, { ...target, completed: true }], 1), undefined);
+  assert.equal(previousLoggedSet([target, { ...target, reps: 9 }], 1), undefined);
 });
