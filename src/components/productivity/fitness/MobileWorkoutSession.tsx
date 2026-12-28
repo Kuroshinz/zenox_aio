@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Disc, Dumbbell, History, List, Plus, Timer, X } from 'lucide-react';
 import { calculateBarbellPlates, exerciseById, EXERCISES } from '../../../utils/fitnessMetrics';
 import { collectCompletedWorkoutSets, isValidWorkoutSet, workoutSetRir } from '../../../utils/workoutTracking';
-import { completedSetComparison, adjustMobileLoad, canFillMobileSet, hasPendingWorkoutSet, MOBILE_LOAD_INCREMENTS, mobileLoadIncrement, mobileWorkoutFocusIndex, reconcileMobileNumericDraft, nextSetProgression, previousMatchingMobileSet, previousRoutineWorkout, HISTORY_PAGE_SIZE, recentExerciseWorkouts, summarizeWorkout } from '../../../utils/mobileWorkout';
+import { previousLoggedSet, completedSetComparison, adjustMobileLoad, canFillMobileSet, hasPendingWorkoutSet, MOBILE_LOAD_INCREMENTS, mobileLoadIncrement, mobileWorkoutFocusIndex, reconcileMobileNumericDraft, nextSetProgression, previousMatchingMobileSet, previousRoutineWorkout, HISTORY_PAGE_SIZE, recentExerciseWorkouts, summarizeWorkout } from '../../../utils/mobileWorkout';
 import { usePersistentState } from '../../../hooks/usePersistentState';
 import type { SetLog } from '../../../types/productivity';
 import type { LiveWorkoutSessionViewProps } from './LiveWorkoutSessionView';
@@ -258,8 +258,7 @@ export function MobileWorkoutSession(props: Props) {
             const previous = previousMatchingMobileSet(history, i, set);
             const previousRir = previous && workoutSetRir(previous.set);
             const previousLabel = previous && `${previous.set.weightKg} kg × ${previous.set.reps}${previousRir != null ? ' · RIR ' + previousRir : ''} · ${previous.workout.date}`;
-            const prevSet = i > 0 ? rows[i - 1] : undefined;
-            const canCopyPrev = Boolean(!set.completed && prevSet && (prevSet.weightKg !== set.weightKg || prevSet.reps !== set.reps));
+            const prevSet = i === quickSetIndex ? previousLoggedSet(rows, i) : undefined;
             return (
               <div key={id + '-' + i} className="zw-set" data-completed={set.completed} data-next={i === quickSetIndex}
                 onFocusCapture={(event) => {
@@ -299,9 +298,9 @@ export function MobileWorkoutSession(props: Props) {
                     <button type="button" onClick={() => props.onUpdateSet(id, i, adjustMobileLoad(set.weightKg, increment), set.reps)}>+{increment}kg</button>
                     <button type="button" onClick={() => props.onUpdateSet(id, i, set.weightKg, Math.max(0, set.reps - 1))}>−1 rep</button>
                     <button type="button" onClick={() => props.onUpdateSet(id, i, set.weightKg, set.reps + 1)}>+1 rep</button>
-                    {canCopyPrev && prevSet && (
+                    {prevSet && (
                       <button type="button" className="zw-copy-prev" onClick={() => props.onUpdateSet(id, i, prevSet.weightKg, prevSet.reps)}>
-                        = H{i} ({prevSet.weightKg}×{prevSet.reps})
+                        {vi ? "Dùng hiệp" : "Copy set"} {prevSet.number} · {prevSet.weightKg} kg × {prevSet.reps}
                       </button>
                     )}
                   </div>
