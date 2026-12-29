@@ -177,6 +177,10 @@ test('completed sets compare only matching rows and preserve unknown effort', ()
   assert.equal(completedSetComparison(history, 0, { ...row, completed: false }), undefined);
   assert.equal(completedSetComparison(history, 0, { ...row, setType: 'warmup' }), undefined);
   assert.equal(completedSetComparison(history, 1, row), undefined);
+  const older = { ...history[0], date: "2025-12-25", sets: new Map([[0, { ...old, weightKg: 41, reps: 6, rir: 0 }]]) };
+  assert.deepEqual(completedSetComparison([older], 0, { ...row, rir: 1.5 }), {
+    date: older.date, delta: "-0.775 kg · +2 reps · RIR +1.5",
+  });
 });
 
 test('copy only load and reps from the latest valid logged set of the same type', () => {
