@@ -414,12 +414,17 @@ export function MobileWorkoutSession(props: Props) {
               <time dateTime={workout.date}>{workout.date}</time>
               <ol>{[...workout.sets].sort(([a], [b]) => a - b).map(([i, set]) => {
                 const rir = workoutSetRir(set);
+                const currentRow = rows[i];
+                const difference = currentRow?.completed && completedSetComparison([workout], i, currentRow);
                 const label = (vi ? 'Hiệp ' : 'Set ') + (i + 1);
                 return <li key={i}>
                   <div className="zw-history-set">
                     <span>{label}{set.setType === 'warmup' ? ' · W' : set.setType === 'dropset' ? ' · D' : set.setType === 'failure' ? ' · F' : ''}</span>
                     <strong>{set.weightKg} kg × {set.reps}{rir != null ? ' · RIR ' + rir : ''}</strong>
                   </div>
+                  {difference && <p className="zw-muted">
+                    {vi ? 'Buổi này so với hiệp trên' : 'Current vs above'} · {difference.delta}
+                  </p>}
                   {canFillMobileSet(rows[i], set) && <button type="button" className="zw-last"
                     aria-label={vi ? `Điền hiệp ${i + 1} từ ${workout.title}, ${workout.date}` : `Fill set ${i + 1} from ${workout.title}, ${workout.date}`}
                     onClick={() => {
