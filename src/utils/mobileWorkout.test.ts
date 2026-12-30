@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { SetLog, WorkoutSession } from '../types/productivity';
 import { workoutSetRir, type ActiveSessionState } from './workoutTracking';
-import { previousLoggedSet, completedSetComparison, adjustMobileLoad, adjustWorkoutRestDeadline, canFillMobileSet, mobileLoadIncrement, reconcileMobileNumericDraft, mobileWorkoutFocusIndex, nextSetProgression, previousMatchingMobileSet, previousRoutineWorkout, recentExerciseWorkouts, summarizeWorkout, workoutActivitySnapshot, workoutRestStatus } from './mobileWorkout';
+import { firstEditableWorkoutSet, previousLoggedSet, completedSetComparison, adjustMobileLoad, adjustWorkoutRestDeadline, canFillMobileSet, mobileLoadIncrement, reconcileMobileNumericDraft, mobileWorkoutFocusIndex, nextSetProgression, previousMatchingMobileSet, previousRoutineWorkout, recentExerciseWorkouts, summarizeWorkout, workoutActivitySnapshot, workoutRestStatus } from './mobileWorkout';
 
 const planned = { id: 'upper', title: 'Upper', weekIndex: 0, dayIndex: 0, prescriptions: [
   { exerciseId: 'bench-press', sets: 2, reps: '8–12', rpe: 8, restSeconds: 90 },
@@ -191,4 +191,13 @@ test('copy only load and reps from the latest valid logged set of the same type'
   assert.equal(previousLoggedSet([logged, { ...target, completed: true }, target], 2), undefined);
   assert.equal(previousLoggedSet([logged, { ...target, completed: true }], 1), undefined);
   assert.equal(previousLoggedSet([target, { ...target, reps: 9 }], 1), undefined);
+});
+
+test('finish review returns to the first editable set in plan order', () => {
+  const other = { ...planned.prescriptions[0], exerciseId: 'row' };
+  const draft = { ...session, prescriptions: [...session.prescriptions, other],
+    sets: { ...session.sets, 'row-1': session.sets['bench-press-1'] } };
+  assert.deepEqual(firstEditableWorkoutSet(draft), { exerciseId: 'bench-press', index: 1 });
+  assert.deepEqual(firstEditableWorkoutSet({ ...draft, prescriptions: [other] }), { exerciseId: 'row', index: 1 });
+  assert.equal(firstEditableWorkoutSet({ ...session, sets: { 'bench-press-0': session.sets['bench-press-0'] } }), undefined);
 });
