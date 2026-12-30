@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Disc, Dumbbell, History, List, Plus, Timer, X } from 'lucide-react';
 import { calculateBarbellPlates, exerciseById, EXERCISES } from '../../../utils/fitnessMetrics';
 import { collectCompletedWorkoutSets, isValidWorkoutSet, workoutSetRir } from '../../../utils/workoutTracking';
-import { previousLoggedSet, completedSetComparison, adjustMobileLoad, canFillMobileSet, hasPendingWorkoutSet, MOBILE_LOAD_INCREMENTS, mobileLoadIncrement, mobileWorkoutFocusIndex, reconcileMobileNumericDraft, nextSetProgression, previousMatchingMobileSet, previousRoutineWorkout, HISTORY_PAGE_SIZE, recentExerciseWorkouts, summarizeWorkout } from '../../../utils/mobileWorkout';
+import { firstEditableWorkoutSet, previousLoggedSet, completedSetComparison, adjustMobileLoad, canFillMobileSet, hasPendingWorkoutSet, MOBILE_LOAD_INCREMENTS, mobileLoadIncrement, mobileWorkoutFocusIndex, reconcileMobileNumericDraft, nextSetProgression, previousMatchingMobileSet, previousRoutineWorkout, HISTORY_PAGE_SIZE, recentExerciseWorkouts, summarizeWorkout } from '../../../utils/mobileWorkout';
 import { usePersistentState } from '../../../hooks/usePersistentState';
 import type { SetLog } from '../../../types/productivity';
 import type { LiveWorkoutSessionViewProps } from './LiveWorkoutSessionView';
@@ -135,6 +135,8 @@ export function MobileWorkoutSession(props: Props) {
   const focusedIndex = rows.findIndex((set, i) => set && !set.completed && focusedSet === id + '-' + i);
   const quickSetIndex = focusedIndex < 0 ? nextSetIndex : focusedIndex;
   const plateTarget = nextSet?.weightKg ?? rows[0]?.weightKg ?? 0;
+  const resumeSet = sheet === 'review' ? firstEditableWorkoutSet(session) : undefined;
+  const scrollToSet = useRef(false);
   const totalSets = prescriptions.reduce((sum, item) => sum + item.sets, 0);
   const allCurrentDone = rows.length > 0 && rows.every((set) => Boolean(set?.completed));
   const nextPendingExercise = useMemo(() => {
@@ -156,6 +158,11 @@ export function MobileWorkoutSession(props: Props) {
   useEffect(() => {
     content.current?.scrollTo({ top: 0 });
   }, [id]);
+  useEffect(() => {
+    if (sheet || !scrollToSet.current) return;
+    scrollToSet.current = false;
+    content.current?.querySelector('.zw-set[data-next="true"]')?.scrollIntoView({ block: 'center' });
+  }, [sheet, id]);
   // Initialize a cursor for legacy drafts (or a removed exercise) without rewriting logged sets.
   useEffect(() => {
     if (id && session.focusedExerciseId !== id) setSelected(id);
@@ -452,6 +459,14 @@ export function MobileWorkoutSession(props: Props) {
             {vi ? `Còn ${totalSets - logged.length} hiệp chưa ghi. Lưu buổi tập sẽ chỉ lưu các hiệp đã ghi.`
               : `${totalSets - logged.length} sets remain. Saving records the sets you logged.`}
           </p>}
+          {resumeSet && <button type="button" className="zw-last" onClick={() => {
+            scrollToSet.current = true;
+            setSelected(resumeSet.exerciseId);
+            setFocusedSet(resumeSet.exerciseId + '-' + resumeSet.index);
+            setSheet(undefined);
+          }}>
+            {vi ? 'Ghi tiếp' : 'Resume'} · {exerciseName(resumeSet.exerciseId)} · {vi ? 'Hiệp' : 'Set'} {resumeSet.index + 1}
+          </button>}
           <div className="zw-review">
             {([['exercises', vi ? 'Bài' : 'Exercises'], ['sets', vi ? 'Hiệp chính' : 'Working sets'], ['reps', 'Reps'], ['volume', vi ? 'Tổng tải (kg)' : 'Volume (kg)']] as const).map(([key, label]) => {
               const delta = previousStats ? Math.round((totals[key] - previousStats[key]) * 10) / 10 : null;

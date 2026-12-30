@@ -178,3 +178,12 @@ export function previousLoggedSet(rows: readonly (LiveSet | undefined)[], index:
     return { number: i + 1, weightKg: source.weightKg, reps: source.reps };
   }
 }
+
+export function firstEditableWorkoutSet(session: ActiveSessionState) {
+  for (const { exerciseId, sets } of session.prescriptions) {
+    for (let index = 0; index < sets; index++) {
+      const row = session.sets[exerciseId + '-' + index];
+      if (row && !row.completed) return { exerciseId, index };
+    }
+  }
+}
