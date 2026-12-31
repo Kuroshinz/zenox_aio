@@ -136,7 +136,14 @@ export function MobileWorkoutSession(props: Props) {
   const quickSetIndex = focusedIndex < 0 ? nextSetIndex : focusedIndex;
   const plateTarget = nextSet?.weightKg ?? rows[0]?.weightKg ?? 0;
   const resumeSet = sheet === 'review' ? firstEditableWorkoutSet(session) : undefined;
+  const restSet = sheet === 'rest' && restNextLabel ? firstEditableWorkoutSet(session, index) : undefined;
   const scrollToSet = useRef(false);
+  const jumpToSet = (target: { exerciseId: string; index: number }) => {
+    scrollToSet.current = true;
+    setSelected(target.exerciseId);
+    setFocusedSet(target.exerciseId + '-' + target.index);
+    setSheet(undefined);
+  };
   const totalSets = prescriptions.reduce((sum, item) => sum + item.sets, 0);
   const allCurrentDone = rows.length > 0 && rows.every((set) => Boolean(set?.completed));
   const nextPendingExercise = useMemo(() => {
@@ -459,12 +466,7 @@ export function MobileWorkoutSession(props: Props) {
             {vi ? `Còn ${totalSets - logged.length} hiệp chưa ghi. Lưu buổi tập sẽ chỉ lưu các hiệp đã ghi.`
               : `${totalSets - logged.length} sets remain. Saving records the sets you logged.`}
           </p>}
-          {resumeSet && <button type="button" className="zw-last" onClick={() => {
-            scrollToSet.current = true;
-            setSelected(resumeSet.exerciseId);
-            setFocusedSet(resumeSet.exerciseId + '-' + resumeSet.index);
-            setSheet(undefined);
-          }}>
+          {resumeSet && <button type="button" className="zw-last" onClick={() => jumpToSet(resumeSet)}>
             {vi ? 'Ghi tiếp' : 'Resume'} · {exerciseName(resumeSet.exerciseId)} · {vi ? 'Hiệp' : 'Set'} {resumeSet.index + 1}
           </button>}
           <div className="zw-review">
@@ -513,6 +515,9 @@ export function MobileWorkoutSession(props: Props) {
         {sheet === 'rest' && <>
           <h2 aria-live="polite">{restReady ? (vi ? 'Hết giờ nghỉ' : 'Rest complete') : (vi ? 'Đồng hồ nghỉ' : 'Rest timer')}</h2>
           {restNextLabel && <p className="zw-muted">{restNextLabel}</p>}
+          {restSet && <button type="button" className="zw-last" onClick={() => jumpToSet(restSet)}>
+            {vi ? 'Đến hiệp tiếp theo' : 'Go to next set'} · {exerciseName(restSet.exerciseId)} · {restSet.index + 1}
+          </button>}
           {props.restPreset !== undefined && <div className="zw-actions">
             <button type="button" onClick={props.onResetRestPreset}>
               {vi ? `Đang dùng ${props.restPreset}s · Về mức giáo án` : `Using ${props.restPreset}s · Use plan rest`}
