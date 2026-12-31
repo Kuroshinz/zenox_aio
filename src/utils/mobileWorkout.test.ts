@@ -144,6 +144,9 @@ test('next set and rest context prefer the viewed exercise and wrap to remaining
   assert.equal(workoutActivitySnapshot(oneDone,()=>undefined,5000,'vi').next?.position,'Bài 2 · Hiệp 2');
   const bothDone = { ...oneDone, sets:{...oneDone.sets,'lat-pulldown-1':{...oneDone.sets['lat-pulldown-1'],completed:true}} };
   assert.equal(workoutActivitySnapshot(bothDone,()=>undefined,5000,'en').next?.position,'Exercise 1 · Set 2');
+  assert.deepEqual(firstEditableWorkoutSet(focused, 1), { exerciseId: 'lat-pulldown', index: 0 });
+  assert.deepEqual(firstEditableWorkoutSet(oneDone, 1), { exerciseId: 'lat-pulldown', index: 1 });
+  assert.deepEqual(firstEditableWorkoutSet(bothDone, 1), { exerciseId: 'bench-press', index: 1 });
   assert.equal(workoutActivitySnapshot(bothDone,()=>undefined,5000,'en').restEnd,5000);
 });
 

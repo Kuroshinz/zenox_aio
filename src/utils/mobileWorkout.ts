@@ -179,8 +179,10 @@ export function previousLoggedSet(rows: readonly (LiveSet | undefined)[], index:
   }
 }
 
-export function firstEditableWorkoutSet(session: ActiveSessionState) {
-  for (const { exerciseId, sets } of session.prescriptions) {
+export function firstEditableWorkoutSet(session: ActiveSessionState, start = 0) {
+  const plan = session.prescriptions;
+  for (let offset = 0; offset < plan.length; offset++) {
+    const { exerciseId, sets } = plan[(start + offset) % plan.length];
     for (let index = 0; index < sets; index++) {
       const row = session.sets[exerciseId + '-' + index];
       if (row && !row.completed) return { exerciseId, index };
