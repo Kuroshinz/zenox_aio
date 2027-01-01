@@ -443,9 +443,9 @@ export function MobileWorkoutSession(props: Props) {
                     aria-label={vi ? `Điền hiệp ${i + 1} từ ${workout.title}, ${workout.date}` : `Fill set ${i + 1} from ${workout.title}, ${workout.date}`}
                     onClick={() => {
                       props.onApplyPreviousWorkoutSet(id, i, set);
-                      setSheet(undefined);
+                      jumpToSet({ exerciseId: id, index: i });
                     }}>
-                    {vi ? 'Điền tạ/reps' : 'Fill weight/reps'}
+                    {vi ? "Điền tạ/reps vào hiệp " : "Fill weight/reps into set "}{i + 1}
                   </button>}
                 </li>;
               })}</ol>
