@@ -58,10 +58,15 @@ import {
 import { formatDateString, doesEventOccurOnDate } from '../../utils/calendarUtils';
 import { calculateDailyHealthScore } from '../../utils/fitnessMetrics';
 import { notifySuccess } from '../../utils/notify';
-import { AssistantChat } from './AssistantChat';
+import { Capacitor } from '@capacitor/core';
 import { PersonalAuditPanel } from './PersonalAuditPanel';
 import type { AuditData } from '../../utils/personalAudit';
 import { orderedGoalTasks } from '../../utils/personalRoadmaps';
+
+// Keep the iOS chat available without loading its model code in a browser.
+const NativeChat = Capacitor.isNativePlatform()
+  ? React.lazy(() => import('./AssistantChat').then(m => ({ default: m.AssistantChat })))
+  : null;
 
 export interface ProductivityDashboardProps {
   events: CalendarEvent[];
@@ -273,13 +278,13 @@ export const ProductivityDashboard: React.FC<ProductivityDashboardProps> = ({
         </div>
       </div>
 
-      {currentUser?.uid && <section className="rounded-2xl border border-slate-200 bg-white p-3 dark:border-white/10 dark:bg-white/[0.03]">
+      {NativeChat && currentUser?.uid && <section className="rounded-2xl border border-slate-200 bg-white p-3 dark:border-white/10 dark:bg-white/[0.03]">
         <button type="button" onClick={() => setAssistantOpen(true)} className="flex w-full min-h-12 items-center justify-between gap-3 text-left">
           <span><span className="block font-bold text-sm">Zenox AI</span><span className="block text-xs text-slate-500 dark:text-slate-300">{lang === 'vi' ? 'Trò chuyện với nhật ký · Lịch sử đã lưu' : 'Chat with your diary · Saved history'}</span></span>
           <span className="rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white">{lang === 'vi' ? 'Mở chat' : 'Open chat'}</span>
         </button>
       </section>}
-      {assistantOpen && currentUser?.uid && <AssistantChat key={currentUser.uid} accountUid={currentUser.uid} {...auditData} onTrack={onTrackHealth} habits={habits} goals={goals} goalProgress={goalProgress} events={events} tasks={tasks} logs={healthLogs} today={today} lang={lang} onClose={() => setAssistantOpen(false)} />}
+      {NativeChat && assistantOpen && currentUser?.uid && <React.Suspense fallback={null}><NativeChat key={currentUser.uid} accountUid={currentUser.uid} {...auditData} onTrack={onTrackHealth} habits={habits} goals={goals} goalProgress={goalProgress} events={events} tasks={tasks} logs={healthLogs} today={today} lang={lang} onClose={() => setAssistantOpen(false)} /></React.Suspense>}
       <PersonalAuditPanel key={currentUser?.uid ?? firebaseUid ?? "local"} {...auditData} events={events} tasks={tasks} logs={healthLogs} today={today} lang={lang} firebaseUid={firebaseUid} onNavigate={onNavigate} />
 
       <section className="rounded-2xl border border-slate-200 bg-white p-3 dark:border-white/10 dark:bg-white/[0.03]" aria-label={lang === 'vi' ? 'Lộ trình của bạn' : 'Your roadmaps'}>
