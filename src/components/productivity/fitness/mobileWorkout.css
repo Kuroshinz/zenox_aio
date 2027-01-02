@@ -152,3 +152,12 @@ html:has(.zw-live[open]) #root { visibility: hidden; }
 /* Keep the next-set context available without taking over the workout content. */
 .zw-rest-next { flex-basis:100%; min-width:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; color:var(--zw-muted); margin:0; }
 .zw-set-grid .zw-rir select:not(:disabled) { font-size: 16px; padding-inline: 1px 12px; }
+
+/* Keep three-decimal loads readable without shrinking the touch targets. */
+@media (max-width: 374px) {
+  .zw-set-grid {
+    grid-template-columns: 44px minmax(0, 1.7fr) minmax(44px, 1fr) minmax(46px, .9fr) 46px;
+    gap: 4px;
+  }
+  .zw-set-grid input[inputmode="decimal"] { font-size: 16px; }
+}
